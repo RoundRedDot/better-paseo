@@ -354,6 +354,13 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await expect.poll(() => steps.getByTestId("work-step-cell").filter({ visible: true }).count()).toBe(2);
       if (process.env.BP_WEB_HOST_DEBUG) await page.screenshot({ path: path.join(process.env.BP_WEB_HOST_DEBUG, "preview-work.png") });
       const panel = chat.getByTestId("details-floating");
+      const checkWidth = async () => {
+        const pane = (await chat.boundingBox())!;
+        const box = (await panel.boundingBox())!;
+        expect(box.width).toBeCloseTo(Math.min(760, pane.width - 32), 0);
+        expect(box.x + box.width / 2).toBeCloseTo(pane.x + pane.width / 2, 0);
+      };
+      await checkWidth();
       const handle = chat.getByTestId("details-handle");
       const top = async () => Math.round((await panel.boundingBox())!.y);
       const limit = () => chat.getByTestId("agent-chat-scroll")
@@ -415,6 +422,33 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await expect.poll(top).toBe(await limit());
       await page.setViewportSize({ width: 1490, height: 780 });
       await expect.poll(top).toBe(await limit());
+      const back = page.getByTestId("detail-chat-back");
+      for (const action of ["Escape", "Backspace", "outside"]) {
+        await checkWidth();
+        if (action === "outside") {
+          const button = (await back.boundingBox())!;
+          await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+        } else {
+          await page.keyboard.press(action);
+        }
+        await panel.waitFor({ state: "hidden", timeout: 3000 });
+        expect(await chat.isVisible(), action).toBe(true);
+        if (action === "Escape") {
+          const edge = (await page.getByTestId("sidebar-resize").boundingBox())!;
+          const before = (await chat.boundingBox())!.width;
+          await page.mouse.move(edge.x + edge.width / 2, edge.y + 60);
+          await page.mouse.down();
+          await page.mouse.move(edge.x - 160, edge.y + 60, { steps: 10 });
+          await page.mouse.up();
+          await expect.poll(async () => (await chat.boundingBox())!.width).toBeGreaterThan(before + 50);
+        }
+        if (action !== "outside") {
+          await row.click();
+          await steps.waitFor();
+        }
+      }
+      await page.keyboard.press("Escape");
+      await chat.waitFor({ state: "hidden", timeout: 3000 });
       expect(errors).toEqual([]);
     } finally {
       await client.close();

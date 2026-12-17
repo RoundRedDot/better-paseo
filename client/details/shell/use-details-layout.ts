@@ -20,6 +20,7 @@ export interface DetailsLayout {
   stage: { width: number; height: number; sideSpace?: number; gutter?: number; viewportTop?: number };
   form: DetailsForm;
   ready: boolean;
+  sidebarChat: boolean;
   left: number;
   measure(): void;
 }
@@ -36,7 +37,7 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
   const { width, height } = useWindowDimensions();
   const [settled, setSettled] = useState({ width, height });
   const [measurement, setMeasurement] = useState<{
-    bounds: { left: number; right: number; contentRight?: number; canReserveTimeline?: boolean; content?: boolean; viewportTop?: number } | null; ready: boolean;
+    bounds: { left: number; right: number; contentRight?: number; canReserveTimeline?: boolean; content?: boolean; sidebarChat: boolean; viewportTop?: number } | null; ready: boolean;
   }>({ bounds: null, ready: false });
   const measure = useCallback(() => {
     // Portrait phone drawers always span the full window (left: 0, width: window.width),
@@ -54,8 +55,13 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
         setMeasurement((current) => current.ready ? current : { ...current, ready: true });
         return;
       }
-      const left = Math.max(0, viewport ? box.left : Math.ceil(box.left));
-      const right = Math.min(width, viewport ? box.right : Math.floor(box.right));
+      const element = node as unknown as HTMLElement | null;
+      const preview = Platform.OS === "web" && pointer && element?.closest?.('[data-testid="detail-chat"]');
+      const sidebarChat = !!preview && !!element?.closest?.("[data-bcdetailchat]");
+      // A nested scroller can be narrower than the conversation that owns the panel.
+      const chat = sidebarChat ? preview.getBoundingClientRect() : null;
+      const left = Math.max(0, chat?.left ?? (viewport ? box.left : Math.ceil(box.left)));
+      const right = Math.min(width, chat?.right ?? (viewport ? box.right : Math.floor(box.right)));
       if (right <= left) {
         setMeasurement((current) => current.ready ? current : { ...current, ready: true });
         return;
@@ -63,11 +69,9 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
       const contentRight = "contentRight" in box ? box.contentRight : undefined;
       const canReserveTimeline = "canReserveTimeline" in box ? box.canReserveTimeline : undefined;
       const content = !host && !viewport;
-      const preview = Platform.OS === "web" && pointer &&
-        (node as unknown as HTMLElement | null)?.closest?.('[data-testid="detail-chat"]');
       const viewportTop = (Platform.OS !== "web" || preview) && "top" in box ? box.top : undefined;
-      setMeasurement((current) => current.ready && current.bounds?.left === left && current.bounds.right === right && current.bounds.contentRight === contentRight && current.bounds.canReserveTimeline === canReserveTimeline && current.bounds.content === content && current.bounds.viewportTop === viewportTop
-        ? current : { bounds: { left, right, contentRight, canReserveTimeline, content, viewportTop }, ready: true });
+      setMeasurement((current) => current.ready && current.bounds?.left === left && current.bounds.right === right && current.bounds.sidebarChat === sidebarChat && current.bounds.contentRight === contentRight && current.bounds.canReserveTimeline === canReserveTimeline && current.bounds.content === content && current.bounds.viewportTop === viewportTop
+        ? current : { bounds: { left, right, sidebarChat, contentRight, canReserveTimeline, content, viewportTop }, ready: true });
     });
   }, [host, probe, width, pointer]);
   useEffect(measure, [measure, height]);
@@ -96,5 +100,5 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
   }, [settled.width, settled.height, sidebar, pointer, sideSpace]);
   const ready = !(Platform.OS === "web" && pointer && width >= DETAILS_BREAKPOINTS.sideEnter && host) || measurement.ready;
   const gutter = bounds?.content ? 0 : Platform.OS === "web" ? undefined : TABLET_SHEET.sideGap;
-  return { stage: { width: paneWidth, height, sideSpace, gutter, viewportTop: bounds?.viewportTop }, left, form, ready, measure };
+  return { stage: { width: paneWidth, height, sideSpace, gutter, viewportTop: bounds?.viewportTop }, left, form, ready, sidebarChat: bounds?.sidebarChat === true, measure };
 }

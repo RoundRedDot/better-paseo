@@ -2,8 +2,7 @@
  * What lies behind the details panel. The phone drawer dims the timeline and
  * closes on a tap there; the floating and side panels on iOS and Android sit
  * on a clear catcher that closes them the same way, since nothing under a
- * Modal reaches the timeline anyway (host facts §1). On web those two have
- * neither: the timeline behind stays live.
+ * Modal reaches the timeline anyway (host facts §1). On web only the sidebar chat catches outside clicks.
  */
 import React from "react";
 import { Animated, Pressable, StyleSheet } from "react-native";
@@ -40,7 +39,7 @@ export function Scrim({ tokens, opacity, onPress }: {
   );
 }
 
-/** A clear full-screen press target under a panel with no scrim. Native only. */
+/** A clear full-screen press target under a panel with no scrim. */
 export function OutsideCatcher({ onPress }: { onPress(): void }) {
   return (
     <Pressable

@@ -276,6 +276,7 @@ const web = {
   row: 0,
   pane: null as { left: number; right: number; contentRight: number } | null,
   preview: false,
+  previewWidth: 0,
   handle: new EventTarget(),
   reserveHost: false,
   timelinePadding: "16px",
@@ -335,7 +336,14 @@ function fakeElement(testID?: string): unknown {
   content.ownerDocument = doc;
   return {
     setAttribute() {}, ownerDocument: doc,
-    closest: (selector: string) => web.preview && selector === '[data-testid="detail-chat"]' ? column : null,
+    closest: (selector: string) => {
+      if (!web.preview) return null;
+      if (selector === '[data-bcdetailchat]' || selector === '[data-bckeyowner]') return column;
+      if (selector === '[data-testid="detail-chat"]') return {
+        getBoundingClientRect: () => ({ left: web.pane!.right - (web.previewWidth || web.pane!.right - web.pane!.left), right: web.pane!.right }),
+      };
+      return null;
+    },
     get parentElement() {
       if (testID !== "details-pane-probe") return null;
       if (nativeViewport.current) {
@@ -482,6 +490,7 @@ beforeEach(() => {
   web.hidden = false;
   web.pane = null;
   web.preview = false;
+  web.previewWidth = 0;
   web.handle = new EventTarget();
   web.reserveHost = false;
   web.timelinePadding = "16px";
@@ -682,6 +691,21 @@ describe("form", () => {
     act(() => byTestId(renderer, "details-handle")!.props.onPress());
     const height = value(flat(byTestId(renderer, "details-floating")!.props.style).height);
     expect(screen.height - 12 - Number(height)).toBe(preview ? 112 : 24);
+  });
+
+  it.each([360, 640, 798])("aligns the popup to a %i px chat even above a narrower scroller", async (width) => {
+    const keys = webDesktop();
+    web.preview = true;
+    web.previewWidth = width;
+    web.pane = { left: 1140, right: 1440, contentRight: 1440 };
+    const renderer = render(slot());
+    await act(async () => fake.api.open(AGENT, "a"));
+    layOut(renderer, "details-floating", 220);
+    expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 1440 - width, width });
+    const panelWidth = Math.min(width - 32, 760);
+    expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ width: panelWidth, left: (width - panelWidth) / 2 });
+    expect(byTestId(renderer, "details-outside")).not.toBeNull();
+    expect(keys.press("Backspace").defaultPrevented).toBe(true);
   });
 
   it.each([420, 460])("uses the release position after a move to %i and accepts the next click before timers run", async (lastY) => {

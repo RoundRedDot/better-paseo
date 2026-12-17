@@ -44,6 +44,8 @@ import { revealWithSetting } from "../../i18n/file-open-error";
 import { DETAILS_MOTION, animate, useNativeAnimatedValue } from "./motion";
 import { OVERDRAG, panelResponder, type DragTarget } from "./gestures";
 import { useSafeInsets } from "./safe-area";
+import { KEY_OWNER } from "../../ui/key-owner";
+import { OutsideCatcher } from "./scrim";
 import { useDetailsLayout } from "./use-details-layout";
 import { bindDetailsLayer, bindTimelineSpace, bindWorkOutsideClick, keepOffWindowDrag, layerTakesKey, webBodyAtTop } from "./web-layer";
 import { bindDetailsKeys, registerDetailsKeyboardActions } from "../keyboard";
@@ -420,12 +422,13 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
         if (primary?.text) void keys.current.copy(primary.text, { label: primary.label });
       },
     });
-    const unbind = bindDetailsKeys(agentId, (event) => layerTakesKey(layerRef.current, event));
+    const owner = layout.sidebarChat ? (layerRef.current as unknown as HTMLElement)?.closest(KEY_OWNER) : null;
+    const unbind = bindDetailsKeys(agentId, (event) => layerTakesKey(layerRef.current, event), owner);
     return () => {
       unbind();
       unregister();
     };
-  }, [agentId, leaving, zoomControls]);
+  }, [agentId, leaving, zoomControls, layout.sidebarChat]);
   const bodyAtTop = useCallback(() => (Platform.OS === "web" ? webBodyAtTop(layerRef.current) : bodyScroll.atTop()), [bodyScroll]);
 
   const shellValue = useMemo<DetailsShellValue>(() => ({
@@ -562,9 +565,13 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     </Animated.View>
   );
   if (Platform.OS === "web") {
+    const catchOutside = layout.sidebarChat && form === "floating";
     return <>
       <View ref={paneRef} testID="details-pane-probe" onLayout={layout.measure} collapsable={false} style={styles.paneProbe} />
-      <WebLayer layerRef={layerRef} catches={form === "drawer"}>{stage}</WebLayer>
+      <WebLayer layerRef={layerRef} catches={form === "drawer" || catchOutside}>
+        {catchOutside ? <OutsideCatcher onPress={close} /> : null}
+        {stage}
+      </WebLayer>
     </>;
   }
   return (
@@ -582,7 +589,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
 
 /**
  * The web layer: raised to the top layer over the window on mount. It lets
- * the pointer through outside the panel, except for the drawer's scrim.
+ * the pointer through outside the panel, except for the drawer and sidebar chat.
  */
 function WebLayer({ layerRef, catches, children }: {
   layerRef: React.RefObject<View | null>;
@@ -590,7 +597,6 @@ function WebLayer({ layerRef, catches, children }: {
   children: React.ReactNode;
 }) {
   useLayoutEffect(() => bindDetailsLayer(layerRef.current), [layerRef]);
-  // The drawer's scrim catches the whole window, title bar included; the other forms let it through.
   useLayoutEffect(() => (catches ? keepOffWindowDrag(layerRef.current) : undefined), [layerRef, catches]);
   return (
     <View ref={layerRef} testID="details-layer" pointerEvents={catches ? "auto" : "box-none"} style={styles.webLayer}>

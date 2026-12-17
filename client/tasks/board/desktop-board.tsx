@@ -589,6 +589,8 @@ export function DesktopBoard(props: {
   // while the board is on screen and focus is not somewhere else in the app.
   useEffect(() => {
     if (Platform.OS !== "web" || typeof document === "undefined" || !board.visible) return;
+    const chatPanelOpen = () => (rootRef.current as unknown as HTMLElement | null)
+      ?.querySelector?.('[data-bcdetailchat] [data-testid="details-layer"]');
     const onKey = (event: KeyboardEvent, ownsActivation = false) => {
       if (event.metaKey || event.ctrlKey || event.altKey || (event.defaultPrevented && !ownsActivation)) return;
       if (isBoardMoveKey(event.key) && (hostOwnsNavigation() || event.isComposing)) return;
@@ -619,6 +621,7 @@ export function DesktopBoard(props: {
       }
       // Enter and Space on toolbar/sidebar/inner-card controls belong to those controls.
       if ((event.key === "Enter" || event.key === " ") && active && active !== document.body && active !== root && !domCardId) return;
+      if ((event.key === "Escape" || event.key === "Backspace") && chatPanelOpen()) return;
       if (event.key === "Escape" && now.menu) {
         setMenu(null);
         event.preventDefault();
@@ -715,7 +718,7 @@ export function DesktopBoard(props: {
     };
     // Esc reaches us before TextInput stops it from bubbling.
     const onCaptureKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key !== "Escape" || event.metaKey || event.ctrlKey || event.altKey || chatPanelOpen()) return;
       const root = rootRef.current as unknown as HTMLElement | null;
       if (root?.querySelector?.('[data-testid="task-card-menu"]')) return;
       const active = document.activeElement as HTMLElement | null;

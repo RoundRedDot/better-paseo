@@ -2637,7 +2637,9 @@ describe("Tasks board, desktop", () => {
       const card = cards().find((node) => node.props.card.id === "sample-running")!;
       await act(async () => card.props.onSelect(card.props.card));
       const messages = hostsById("detail-tab-messages")[0]!;
+      let panelOpen = false;
       Object.assign(browser.root, { querySelector: (selector: string) => {
+        if (selector === '[data-bcdetailchat] [data-testid="details-layer"]' && panelOpen) return {};
         const back = hostsById("detail-chat-back")[0];
         return selector === '[data-testid="detail-chat-back"]' && back ? { click: back.props.onPress } : null;
       } });
@@ -2652,6 +2654,10 @@ describe("Tasks board, desktop", () => {
         browser.key(key, false, flags);
         expect(hostsById("detail-chat")).toHaveLength(1);
       }
+      panelOpen = true;
+      expect(browser.key(key).preventDefault).not.toHaveBeenCalled();
+      expect(hostsById("detail-chat")).toHaveLength(1);
+      panelOpen = false;
       await act(async () => { expect(browser.key(key).preventDefault).toHaveBeenCalled(); });
       expect(hostsById("detail-chat")).toHaveLength(0);
       browser.key(key, false, { repeat: true });

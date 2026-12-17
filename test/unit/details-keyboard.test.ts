@@ -135,6 +135,22 @@ describe("details keyboard routing", () => {
     dropPager();
   });
 
+  it("gives sidebar details both back keys without stealing edits or board shortcuts", () => {
+    const { key, target } = setup();
+    const close = vi.spyOn(detailsApi, "close").mockImplementation(() => {});
+    vi.spyOn(detailsApi, "back").mockReturnValue(false);
+    const owner = {};
+    target.closest.mockImplementation(((selector: string) => selector === "[data-bckeyowner]" ? owner : null) as never);
+    const release = bindDetailsKeys("agent-1", () => true, owner as HTMLElement);
+    expect(key("Backspace", { ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(key("Backspace", { target: { ...target, isContentEditable: true } }).defaultPrevented).toBe(false);
+    expect(key("w").defaultPrevented).toBe(false);
+    expect(key("Escape").immediateStopped).toBe(true);
+    expect(key("Backspace").immediateStopped).toBe(true);
+    expect(close).toHaveBeenCalledTimes(2);
+    release();
+  });
+
   it("returns Escape to the view a link opened over before it closes the panel", () => {
     const { key } = setup();
     const close = vi.spyOn(detailsApi, "close").mockImplementation(() => {});
