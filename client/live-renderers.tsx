@@ -1275,6 +1275,7 @@ function LiveUserMessageRendererBody({
         <SystemCard envelope={envelope} tokens={tokens} compact={layout.compact} />
       ) : (
         <SelectionTranslationScope agentId={agentId} kind="user_message" streaming={false}><UserMessage
+          agentId={agentId}
           text={item.data.text}
           images={item.data.images}
           timestamp={timestamp}

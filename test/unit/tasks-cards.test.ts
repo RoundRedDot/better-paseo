@@ -4898,6 +4898,16 @@ describe("TaskDetailCards", () => {
     expect(texts(hostByTestId(tree.root, "detail-message")).join("")).not.toContain("[完成]");
   });
 
+  it("previews uploads in both human messages and leaves the reply untouched", async () => {
+    const text = "[图片 1]\nUploaded file: pic.png\nPath: /home/alice/.paseo/uploads/upload_01234567-0123-4123-8123-0123456789ab/pic.png\nMIME: image/png\nSize: 12 bytes";
+    const read = { prompt: { state: "ready", text } as const, load: vi.fn() };
+    const tree = await render(details(sample("sample-failed"), { firstPrompt: read, humanMessage: { ...read, prompt: { state: "ready", text: "Again\n" + text.replaceAll("pic.png", "two.png") } }, lastMessage: read }, "zh"));
+    for (const id of ["detail-prompt", "detail-human"]) {
+      expect(hostByTestId(tree.root, id).findAll(node => node.props.testID === "timeline-image-wrapper").length).toBeGreaterThan(0);
+    }
+    expect(tree.root.findAllByType(MarkdownView).map(node => node.props.text)).toEqual(["Again", text]);
+  });
+
   it("shows a bridge message's own words in the prompt and sent message, the bridge's text folded", async () => {
     const load = vi.fn();
     const read = (text: string) => ({ prompt: { state: "ready", text } as const, load });

@@ -135,7 +135,7 @@ afterEach(async () => {
 
 async function bubble(text: string, foldKey?: string) {
   await act(async () => {
-    renderer = TestRenderer.create(<UserMessage text={text} tokens={tokens} timestamp={new Date(0)} foldKey={foldKey} />);
+    renderer = TestRenderer.create(<UserMessage agentId="a" text={text} tokens={tokens} timestamp={new Date(0)} foldKey={foldKey} />);
   });
   return renderer!;
 }
@@ -143,6 +143,21 @@ const hosts = (testID: string) => renderer!.root.findAll((node) => node.props.te
 const drawnText = () => JSON.stringify(renderer!.toJSON());
 
 describe("a bridge message in the user bubble", () => {
+  it("groups upload previews without changing copied text or non-image records", async () => {
+    const path = "/home/alice/.paseo/uploads/upload_01234567-0123-4123-8123-0123456789ab/";
+    const one = "[图片 1] Uploaded file: one.png Path: " + path + "one.png MIME: image/png Size: 42 bytes";
+    const two = "Uploaded file: two.jpg\r\nPath: " + path + "two.jpg\r\nMIME: image/jpeg\r\nSize: 64 bytes";
+    const note = "Uploaded file: notes.txt Path: " + path + "notes.txt MIME: text/plain Size: 4 bytes";
+    const text = ["before", one, note, two, "after", "---\n飞书桥接规则：\ncontext"].join("\n\n");
+    await bubble(text);
+    expect(hosts("timeline-image-wrapper")).toHaveLength(2);
+    expect(drawnText()).toContain(note);
+    expect(drawnText()).not.toContain("Size: 42 bytes");
+    expect(drawnText()).toContain("after");
+    await act(async () => renderer!.root.findAll(node => node.props.accessibilityLabel === "Copy prompt")[0]!.props.onPress());
+    expect(copied.text).toEqual([text]);
+  });
+
   it("shows the user's words, folds the bridge's text, and copies the whole message", async () => {
     await bubble(FOLLOW_UP, "prompt:a:1:fold");
     expect(drawnText()).toContain("把测试服这条绑定清掉");

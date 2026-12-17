@@ -36,6 +36,7 @@ const TRANSFORMERS = [
   "omp-enhanced-compaction",
   "omp-enhanced-reasoning",
   "omp-enhanced-todo",
+  "omp-upload-images",
   "omp-enhanced-assistant",
   "omp-enhanced-notification",
   "omp-enhanced-error",
@@ -99,6 +100,22 @@ describe("preferences read while the plugin loads", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     host.settings = { status: "loading" };
+  });
+
+  it("projects only text uploads, preserving anchors and leaving native attachments to Paseo", async () => {
+    const { contribute } = await load();
+    const plugin = fakeClient(() => new Promise(() => {}));
+    const cleanup = contribute(plugin.client as never);
+    const transform = plugin.active("omp-upload-images")[0]!.transform;
+    const text = "Uploaded file: photo.png\nPath: /home/alice/.paseo/uploads/upload_01234567-0123-4123-8123-0123456789ab/photo.png\nMIME: image/png\nSize: 10 bytes";
+    const data = { text, messageId: "m", clientMessageId: "c" };
+    const project = (changes = {}) => transform({ item: { type: "user_message", ...data, ...changes }, phase: "complete" });
+    expect(project()?.items).toEqual([{ type: "plugin", kind: "omp-user-message", version: 1, data }]);
+    expect(project({ text: "hello" })).toBeUndefined();
+    expect(project({ text: text.replace("image/png", "image/jpeg") })).toBeUndefined();
+    expect(project({ hasAttachments: true })).toBeUndefined();
+    expect(project({ images: ["data:image/png;base64,AA=="] })).toBeUndefined();
+    cleanup();
   });
 
   it("hands closed browser prompts to the next transformer during streaming and history", async () => {

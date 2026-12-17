@@ -20,6 +20,8 @@ import { resolveLanguage } from "../i18n/settings-strings";
 import { useEnhancerPreferences } from "../preferences";
 import { useDisclosure } from "../state/disclosure-store";
 import { parseBridgePrompt } from "./bridge-prompt";
+import { renderPromptImages } from "./prompt-images";
+import { PathProvider } from "../ui/path-text";
 import { BridgeNote } from "./bridge-note";
 
 export interface TurnUsage {
@@ -31,6 +33,7 @@ export interface TurnUsage {
 }
 
 interface UserMessageProps {
+  agentId?: string;
   text: string;
   timestamp?: Date;
   /** Pasted or attached images, as anything `<Image>` accepts. */
@@ -85,6 +88,7 @@ const IS_WEB = Platform.OS === "web";
  * in place, below that line.
  */
 export function UserMessage({
+  agentId,
   text,
   timestamp,
   images,
@@ -200,6 +204,11 @@ export function UserMessage({
   }, [tokens, compact]);
 
   const Column = IS_WEB ? View : Pressable;
+  const renderBody = (body: string) => (
+    <Text ref={scopeData ? bindScope : undefined} selectable {...selectionColorProps()} {...contentTextProps()} {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : {})} style={[styles.text, contentTextStyle()]}>
+      {body}
+    </Text>
+  );
   const bridgeNote = bridge ? (
     <View style={bridge.kind === "handoff" ? (shown ? styles.bridgeAbove : null) : (shown ? styles.bridgeBelow : null)}>
       <BridgeNote prompt={bridge} language={resolveLanguage(language)} expanded={bridgeOpen} onToggle={toggleBridge}
@@ -227,9 +236,9 @@ export function UserMessage({
           animate={false}
           onToggle={toggleExpanded}
         >
-          <Text ref={scopeData ? bindScope : undefined} selectable {...selectionColorProps()} {...contentTextProps()} {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : {})} style={[styles.text, contentTextStyle()]}>
-            {shown}
-          </Text>
+          {agentId && shown.includes("Uploaded file:") ? (
+            <PathProvider agentId={agentId}>{renderPromptImages(shown, tokens, renderBody)}</PathProvider>
+          ) : renderBody(shown)}
         </FoldedText> : null}
         {bridge && bridge.kind !== "handoff" ? bridgeNote : null}
         {images?.length ? (

@@ -47,6 +47,7 @@ import { TodoRow } from "./todo-row";
 import type { FirstPrompt } from "../data/first-prompt";
 import type { LastHumanMessage } from "../data/last-human-message";
 import type { LastMessage } from "../data/last-message";
+import { renderPromptImages } from "../../components/prompt-images";
 import { bridgeOwnText, parseBridgePrompt } from "../../components/bridge-prompt";
 import { BridgeNote } from "../../components/bridge-note";
 import { formatClockTime, formatDuration, formatRelative, formatTokenTotal, since, tildePath } from "./format";
@@ -2180,8 +2181,12 @@ function TimelineTextBody(props: Inner & {
         renderText={renderText} touch={props.touch === true} />
     </View>
   ) : null;
-  const markdown = <PathContext.Provider value={imagePaths}>
-    <MarkdownView text={text} codexDirectives={codex} assistantReply={id === "detail-message"} tone={id === "detail-message" ? "default" : "user"} streaming={streaming || translationStreaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={paths.reveal} />
+  const renderBody = (body: string) => (
+    <MarkdownView text={body} codexDirectives={codex} assistantReply={id === "detail-message"} tone={id === "detail-message" ? "default" : "user"} streaming={streaming || translationStreaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={paths.reveal} />
+  );
+  const uploads = userText && text.includes("Uploaded file:");
+  const markdown = <PathContext.Provider value={uploads ? { ...paths, agentId: props.card.id } : imagePaths}>
+    {uploads ? renderPromptImages(text, prose, renderBody) : renderBody(text)}
   </PathContext.Provider>;
   return (
     <View style={{ paddingHorizontal: 6, paddingTop: 4 }}>

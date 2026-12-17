@@ -8,7 +8,7 @@ function hash(value: string | Buffer) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function matches(bytes: Buffer, mime: string) {
+export function matchesImage(bytes: Buffer, mime: string) {
   switch (mime) {
     case "image/png": return bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"));
     case "image/jpeg": return bytes.toString("hex", 0, 3) === "ffd8ff";
@@ -71,7 +71,7 @@ export function replyAttachment(agentId: string, at: number, target: string) {
       if (!entry.isFile() || entry.size > limit) throw new Error("Image file changed");
       const bytes = Buffer.alloc(entry.size);
       const result = await file.read(bytes, 0, bytes.length, 0);
-      if (result.bytesRead !== bytes.length || !matches(bytes, mime)) throw new Error("Invalid image file");
+      if (result.bytesRead !== bytes.length || !matchesImage(bytes, mime)) throw new Error("Invalid image file");
       const digest = hash(bytes);
       await mkdir(dir, { recursive: true, mode: 0o700 });
       await publish(dir, digest, bytes);

@@ -18,6 +18,7 @@ import { homeDirectoryRpc, isHtmlPath, installedEditorsRpc, MISSING_PREFIX, reve
 import { embeddedFontsRpc } from "./shared/font-rpc";
 import { highlightRpc } from "./shared/highlight-rpc";
 import { replyAttachment } from "./server/image-attachments";
+import { readUploadImage } from "./server/upload-images";
 import { readCodexImage } from "./server/codex-image";
 import { imageRpc } from "./shared/image-rpc";
 import { fileStatRpc } from "./shared/file-stat-rpc";
@@ -465,7 +466,9 @@ export default function contribute(server: PluginServerContext) {
     const target = isAbsolute(requested) ? requested : resolve(input.cwd, requested);
     let handle: FileHandle | null = null;
     try {
-      const confined = await resolveInsideWorkspace(target, input.cwd)
+      const home = expandHome(process.env.PASEO_HOME || join(homedir(), ".paseo"));
+      const upload = dirname(dirname(target)) === join(home, "uploads") && basename(dirname(target)).startsWith("upload_");
+      const confined = upload ? null : await resolveInsideWorkspace(target, input.cwd)
         ?? await resolveMaterializedProviderImage(target);
       if (!confined) {
         const denied = { ...empty, error: "Image is outside the workspace" };
@@ -475,12 +478,14 @@ export default function contribute(server: PluginServerContext) {
         if (!agent || agent.cwd !== input.cwd) return denied;
         const attachment = input.imageReplyAt !== undefined && input.imageBatch?.includes(input.path)
           ? replyAttachment(input.agentId, input.imageReplyAt, target) : null;
-        let bytes: Buffer | null | undefined = await attachment?.read();
+        let bytes: Buffer | null | undefined = upload
+          ? await readUploadImage(owner.timeline, home, target, mime, MAX_IMAGE_BYTES)
+          : await attachment?.read();
         if (!bytes && input.importPath) {
           if (!attachment) return denied;
           bytes = await attachment.save(input.importPath, mime, MAX_IMAGE_BYTES);
         }
-        const source = bytes ? "attachment:" : "codex:";
+        const source = upload ? "upload:" : bytes ? "attachment:" : "codex:";
         bytes ??= await readCodexImage(agent, target, mime, MAX_IMAGE_BYTES, input.imageBatch, input.imageReplyAt, owner.timeline);
         if (!bytes) {
           const importPath = await attachment?.offer(mime, MAX_IMAGE_BYTES);
