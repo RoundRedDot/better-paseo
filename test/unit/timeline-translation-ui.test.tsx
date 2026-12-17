@@ -614,16 +614,18 @@ const markdownRoots = () => renderer!.root.findAll((node) =>
 describe("timeline translation", () => {
   it.each([
     { label: "plain paragraph", text: "Reply body" },
+    { label: "task sidebar paragraph", text: "Reply body", sidebar: true },
     { label: "one opening rule", text: "---\n\nReply body" },
     { label: "two opening rules", text: "---\n\n***\n\nReply body" },
     { label: "continued block", text: "---\n\nReply body", blockIndex: 1 },
-  ])("centers the right-click highlight on a $label without moving the text", async ({ text, blockIndex }) => {
+  ])("shows the available right-click actions and centers the highlight on a $label", async ({ text, blockIndex, sidebar }) => {
     const listeners = new Map<string, (event: MouseEvent) => void>();
     await act(async () => {
       renderer = TestRenderer.create(
         React.createElement(LiveAssistantRenderer, assistantProps({ text, phase: "complete", blockIndex }) as never),
         {
           createNodeMock: (node) => (node.props as { testID?: string }).testID ? {} : {
+            closest: (selector: string) => sidebar && selector === "[data-bcnocomposer]" ? {} : null,
             addEventListener: (name: string, listener: (event: MouseEvent) => void) => listeners.set(name, listener),
             removeEventListener: (name: string) => listeners.delete(name),
           },
@@ -640,6 +642,8 @@ describe("timeline translation", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+    const menu = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-block-menu");
+    expect(collectTexts(menu)).toEqual(sidebar ? ["Copy", "C", "Translate", "T"] : ["Copy", "C", "Quote", "Q", "Translate", "T"]);
     const highlight = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-block-menu-highlight");
     const frames = measureHostTree(renderer!.root, { width: 640 });
     const after = frames.get(paragraph)!;

@@ -12,7 +12,7 @@ type View = NonNullable<State["view"]>;
 const actions = () => ({ copy: vi.fn(), quote: vi.fn(() => true), quoteFallback: vi.fn(), quoted: vi.fn(), quoteImagesFailed: vi.fn() });
 const state = (active: boolean, view: Partial<View> | null): State => ({ active, view: view as View | null, toggle: vi.fn() });
 const menu = (input: Partial<Parameters<typeof replyBlockMenu>[0]> = {}) => replyBlockMenu({
-  language: "zh", selection: null, markdown: "这些 **grok** 进程都是 `daemon` 的子进程。", codexDirectives: false,
+  language: "zh", canQuote: true, selection: null, markdown: "这些 **grok** 进程都是 `daemon` 的子进程。", codexDirectives: false,
   translation: state(false, null), iconColor: "#737373", actions: actions(), ...input,
 });
 const rows = (sections: ReturnType<typeof replyBlockMenu>) => sections.flatMap((section) => section.items);
@@ -28,6 +28,12 @@ describe("reply block menu", () => {
     expect(rows(zh).map((item) => item.icon ?? "leading")).toEqual(["Copy", "TextQuote", "leading"]);
     expect((row(zh, "block-menu-translate").leading as { props: { icon: unknown } }).props.icon).toBe(TRANSLATE_ICON);
     expect(rows(menu({ language: "en" })).map((item) => item.label)).toEqual(["Copy", "Quote", "Translate"]);
+  });
+
+  it("omits Quote and its shortcut for selections and images in task details", () => {
+    const selection = { text: "selected", quote: () => true, translate: vi.fn() };
+    expect(rows(menu({ canQuote: false, selection })).map((item) => item.shortcut)).toEqual(["C", "T"]);
+    expect(rows(menu({ canQuote: false, quoteImages: async () => true, translation: null })).map((item) => item.shortcut)).toEqual(["C"]);
   });
 
   it("copies the block's visible text and quotes the same text as it is", () => {

@@ -51,6 +51,7 @@ const TRANSLATE_KEY = "T";
  */
 export function replyBlockMenu(input: {
   language: SettingsLanguagePreference;
+  canQuote: boolean;
   /** The live selection under the click, if any. */
   selection: SelectionMenuTarget | null;
   /** Plain visible text for non-Markdown blocks; overrides `markdown` when set. */
@@ -75,7 +76,7 @@ export function replyBlockMenu(input: {
   const sections = (copy: MenuItem[], translate: MenuItem[]): MenuSection[] =>
     [{ key: "copy", items: copy }, { key: "translate", items: translate }].filter((section) => section.items.length > 0);
   if (selection) {
-    const quote = selection.quote;
+    const quote = input.canQuote && selection.quote;
     return sections([
       { key: "block-menu-copy", icon: "Copy", label: label("Copy selected"), shortcut: COPY_KEY, onSelect: () => actions.copy(selection.text) },
       ...(quote ? [{ key: "block-menu-quote", icon: "TextQuote", label: label("Quote selected"), shortcut: QUOTE_KEY, onSelect: () => {
@@ -98,14 +99,14 @@ export function replyBlockMenu(input: {
   }
   return sections([
     { key: "block-menu-copy", icon: "Copy", label: label("Copy"), shortcut: COPY_KEY, onSelect: () => actions.copy(copy.text) },
-    { key: "block-menu-quote", icon: "TextQuote", label: label("Quote"), shortcut: QUOTE_KEY, onSelect: () => {
+    ...(input.canQuote ? [{ key: "block-menu-quote", icon: "TextQuote", label: label("Quote"), shortcut: QUOTE_KEY, onSelect: () => {
       const images = input.quoteImages;
       if (images) {
         void images().then((taken) => { if (taken) actions.quoted(); else actions.quoteImagesFailed(); }, actions.quoteImagesFailed);
         return;
       }
       if (actions.quote(copy.text)) actions.quoted(); else actions.quoteFallback(copy.text);
-    } },
+    } }] : []),
   ], translate);
 }
 
@@ -132,6 +133,7 @@ export function ReplyBlockMenu(props: {
   const { language } = useEnhancerPreferences();
   const theme = props.tokens.hostTheme;
   const sections = replyBlockMenu({
+    canQuote: !props.element?.closest?.("[data-bcnocomposer]"),
     language, selection: props.selection, plainText: props.plainText, markdown: props.markdown, codexDirectives: props.codexDirectives, quoteImages: props.quoteImages, translation: props.translation,
     iconColor: theme.colors.foregroundMuted,
     actions: {
