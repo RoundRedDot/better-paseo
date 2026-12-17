@@ -56,7 +56,9 @@ import { taskTokens, type TaskTokens } from "./tokens";
 import { TagMark } from "./tag-mark";
 import { SheetFoot, SheetScrollRoom, useAfterSheetMotion } from "../sheet-motion";
 import { modeIcon, THINKING_ICON } from "./mode-icons";
-import { BrandMark } from "./brand-mark";
+import { BrandMark, hostPillColors } from "./brand-mark";
+import { DEFAULT_HOST_BADGE } from "../board/host-badges";
+import { hostHint } from "./pill-hints";
 import { SubtaskRow } from "./subtask-row";
 import { SubagentLabel } from "./subagent-label";
 import { TitleUndo } from "./title-undo";
@@ -858,6 +860,9 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
   const chipFont = F.sm * (11 / 12);
   const iconSize = props.compact ? 12 : 11;
   const chipHeight = props.compact ? TOUCH_CARD.chip : DETAIL_CARD.chip;
+  const { host } = card;
+  const badge = host?.badge ?? DEFAULT_HOST_BADGE;
+  const hostColors = host?.online ? hostPillColors(tokens, badge.color) : null;
   const hero = detailHero(card);
   const questionInHeader = props.questionActionsInHeader === true && !!props.onPermission && requestInSection(card, props.permissionButtons ?? []);
   const mode = card.modeLabel ? modeIcon(card.provider, card.modeLabel) : null;
@@ -1026,6 +1031,22 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
         </View>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 }} testID="detail-agent">
+        {host && badge.display !== "hidden" ? (
+          <Chip
+            tokens={tokens}
+            compact={props.compact}
+            height={chipHeight}
+            font={chipFont}
+            muted
+            colors={hostColors}
+            lead={<Icon name={badge.glyph} size={iconSize} color={hostColors?.icon ?? tokens.foregroundMuted} />}
+            text={badge.display === "name" ? host.label : null}
+            suffix={host.online ? undefined : cardText.hostOffline}
+            accessibilityLabel={host.online ? host.label : `${host.label} ${cardText.hostOffline}`}
+            tip={hostHint(host, cardText)}
+            testID="detail-host"
+          />
+        ) : null}
         <Chip
           tokens={tokens}
           compact={props.compact}

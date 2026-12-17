@@ -5520,6 +5520,29 @@ describe("TaskDetailCards", () => {
     expect(modeIcon("claude", "Something new")).toBe("Bot");
   });
 
+  it("shows the detail host pill only for visible multi-host badges", async () => {
+    const host: TaskHost = { id: "studio", label: "Studio", local: false, online: true };
+    const row = async (value?: TaskHost) => hostByTestId((await render(details({ ...sample("sample-running"), host: value }))).root, "detail-agent");
+    const badge = { color: "emerald", glyph: "Laptop", display: "icon" } as const;
+    for (const agent of [await row(), await row({ ...host, badge: { ...badge, display: "hidden" } })]) {
+      expect(agent.findAllByProps({ testID: "detail-host" })).toHaveLength(0);
+    }
+    const named = await row(host);
+    expect(texts(hostByTestId(named, "detail-host"))).toEqual(["Studio"]);
+    expect(texts(named)[0]).toBe("Studio");
+    const icon = hostByTestId(await row({ ...host, badge }), "detail-host");
+    expect(icons(icon)).toEqual(["Laptop"]);
+    expect(texts(icon)).toEqual([]);
+    expect(icon.props.accessibilityLabel).toBe("Studio");
+    const label = "Build workstation — development environment 02";
+    const offline = hostByTestId(await row({ ...host, label, online: false }), "detail-host");
+    expect(texts(offline)).toEqual([label, "离线"]);
+    const [name, state] = offline.findAll((node) => String(node.type) === "Text");
+    expect(name!.props.numberOfLines).toBe(1);
+    expect(state!.props.numberOfLines).toBe(1);
+    expect(flat(state!.props.style)).toMatchObject({ flexShrink: 0 });
+  });
+
   it("lists model, thinking and mode with icons", async () => {
     const tree = await render(details(sample("sample-input")));
     const agent = hostByTestId(tree.root, "detail-agent");
