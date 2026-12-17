@@ -18,6 +18,7 @@ import { ProgressRing } from "../ui/progress-ring";
 import { FadeIn } from "../ui/fade-in";
 import { DISCLOSURE_HEADER, DisclosureHeader, RowIcon } from "../ui/disclosure-header";
 import { HoverPreview, HoverPreviewBody, HoverPreviewHeader, useHoverPreview, usePreviewWraps } from "../ui/hover-preview";
+import { blockMetrics } from "../ui/tokens/typography";
 import { TextZoomContext, zoomBlockMetrics } from "../ui/text-zoom";
 import { TimelineToolbarContext, ToolbarCopyButton, ToolbarButton, TooltipAlignContext, TooltipSideContext } from "../ui/toolbar-button";
 import { useHover } from "../ui/use-hover";
@@ -245,7 +246,11 @@ function TaskListContent({
   const allDone = totalCount > 0 && completedCount === totalCount;
   // In the details panel the list follows its text size (pinch, toolbar, badge).
   const zoom = useContext(TextZoomContext);
-  const block = useMemo(() => zoomBlockMetrics(tokens.typography.block, zoom), [tokens.typography.block, zoom]);
+  const block = useMemo(() => {
+    const { block } = tokens.typography;
+    const reading = full && !web && zoom !== 0 && block.size < 15;
+    return zoomBlockMetrics(reading ? blockMetrics(15) : block, zoom);
+  }, [tokens.typography, full, web, zoom]);
   const rowHeight = compact ? block.rowHeight.compact : block.rowHeight.desktop;
 
   const styles = useMemo(
