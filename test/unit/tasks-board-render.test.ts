@@ -7131,6 +7131,15 @@ describe("Tasks board, tablet filters", () => {
     if (search) expect(search.find((node) => (node.type as unknown) === "TextInput").props.value).toBe("no-such-result");
   });
 
+  it("disables Reset in the label menu when params.labels holds only blank entries", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    act(() => { renderer = TestRenderer.create(screen(false)); });
+    layOut(2400);
+    act(() => renderer!.root.findAll((node) => node.type === DesktopFilterBar)[0]!.props.board.setParams((params: BoardParams) => ({ ...params, labels: ["   ", "\t"] })));
+    act(() => renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.dataSet?.bctip === "Filter by label").props.onPress());
+    expect(menuOption("Reset").props.disabled).toBe(true);
+  });
+
   it.each(["Agent", "label", "project", "workspace"])("lists the sidebar's groups with no active task until the %s menu's switch hides them, and saves it", async (menu) => {
     const handle = (data as unknown as { __handle: { providers: object[] } }).__handle;
     const saved = handle.providers;

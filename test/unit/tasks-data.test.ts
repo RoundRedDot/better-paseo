@@ -6922,6 +6922,50 @@ describe("Tasks data store", () => {
       }
     });
 
+    it("propagates a live label recolor onto cards cached in counts.hidden", async () => {
+      const fake = createFakePaseo({
+        agents: [
+          activeAgent("visible", { status: "running", provider: "claude", workspaceId: "ws-1" }),
+          activeAgent("hidden", { status: "running", provider: "codex", workspaceId: "ws-2" }),
+        ],
+        workspaces: [
+          makeWorkspace({ id: "ws-1", labels: ["bug"] }),
+          makeWorkspace({ id: "ws-2", labels: ["bug"] }),
+        ],
+        projects: [PROJECT],
+        withLabelsAndIcons: true,
+        labels: [{ name: "bug", color: "red" }],
+      });
+      const scope: CountScope = { filters: { ...EMPTY_FILTERS, providers: ["claude"] } };
+      let current!: ReturnType<typeof useTaskCounts>;
+      function Counts() {
+        current = useTaskCounts(fake.paseo, false, scope);
+        return null;
+      }
+      // Mount the board alongside counts so the live label subscription runs.
+      const board = await mountTasks(fake, "24h", false);
+      let renderer!: Renderer;
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(Counts));
+        for (let index = 0; index < 8; index += 1) await Promise.resolve();
+      });
+      try {
+        expect(current.hidden?.map((card) => ({ id: card.id, labels: card.labels }))).toEqual([
+          { id: "hidden", labels: [{ name: "bug", color: "#d88381" }] },
+        ]);
+        await act(async () => {
+          fake.upsertLabel({ name: "bug", color: "blue" });
+          await Promise.resolve();
+        });
+        expect(current.hidden?.map((card) => ({ id: card.id, labels: card.labels }))).toEqual([
+          { id: "hidden", labels: [{ name: "bug", color: "#7ba1d5" }] },
+        ]);
+      } finally {
+        act(() => renderer.unmount());
+        board.unmount();
+      }
+    });
+
     it("follow live updates and re-render only when a number changes", async () => {
       const fake = createFakePaseo({ agents: [activeAgent("a", { status: "running" })] });
       const counts = await mountCounts(fake);

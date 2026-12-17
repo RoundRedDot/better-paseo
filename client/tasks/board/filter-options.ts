@@ -1,5 +1,5 @@
 import { filterLanes, withSubagentCards, type TasksHandle, type WorkspaceOption } from "../data";
-import { fallbackLabelColor, labelKey, normalizeLabelName } from "../label-colors";
+import { fallbackLabelColor, labelKey } from "../label-colors";
 import { EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../model";
 import { canonicalizeLabels, toggleItem, toggleLabelItem, type BoardDefaults, type BoardParams } from "./params";
 import { matchesSearch, searchWords } from "./search";
@@ -139,12 +139,11 @@ export function buildFilterOptions(tasks: TasksHandle, params: BoardParams, host
     };
   });
   const listedLabelKeys = new Set(labels.map((label) => labelKey(label.id)).filter(Boolean));
-  for (const rawName of params.labels) {
-    const name = normalizeLabelName(rawName);
-    const key = name.toLowerCase();
+  for (const name of canonicalizeLabels(params.labels)) {
+    const key = labelKey(name);
     if (!key || listedLabelKeys.has(key)) continue;
     listedLabelKeys.add(key);
-    labels.push({ id: rawName, label: name, color: fallbackLabelColor(name), count: byLabel.get(key) ?? 0, on: true });
+    labels.push({ id: name, label: name, color: fallbackLabelColor(name), count: byLabel.get(key) ?? 0, on: true });
   }
 
   // Picked, a host's task under an id the board shows already stays with the

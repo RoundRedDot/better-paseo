@@ -605,8 +605,9 @@ function DesktopFilterBarView(props: {
     />
   );
   const filterFooter = (field: "hosts" | "providers" | "labels" | "workspaceIds"): MenuItem[] => {
+    const pickedCount = field === "labels" ? canonicalizeLabels(params.labels).length : params[field].length;
     const reset: MenuItem = {
-      key: "reset", label: strings.reset, keepOpen: true, disabled: !params[field].length,
+      key: "reset", label: strings.reset, keepOpen: true, disabled: pickedCount === 0,
       onSelect: () => setParams((p) => ({ ...p, [field]: [] })),
     };
     if (field === "hosts") return [reset];

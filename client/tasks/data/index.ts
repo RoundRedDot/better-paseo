@@ -867,7 +867,8 @@ function hiddenListChanged(previous: TaskCard, card: TaskCard): boolean {
     || was.projectName !== location.projectName || was.workspaceName !== location.workspaceName || was.workspaceTitle !== location.workspaceTitle
     || was.branch !== location.branch || was.folder !== location.folder
     || previous.error !== card.error || previous.children.length !== card.children.length
-    || previous.labels.length !== card.labels.length || previous.labels.some((label, index) => label.name !== card.labels[index]?.name);
+    || previous.labels.length !== card.labels.length
+    || previous.labels.some((label, index) => label.name !== card.labels[index]?.name || label.color !== card.labels[index]?.color);
 }
 
 /** A parent's provider subagents as cards, in the workspace, labels and agent of the parent. */

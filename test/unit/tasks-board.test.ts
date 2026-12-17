@@ -242,6 +242,11 @@ describe("board params", () => {
     expect(chips[0]!.clear(rawParams).labels).toEqual([]);
     expect(activeChips({ ...EMPTY_PARAMS, labels: ["   "] }, defaults, options, BOARD_STRINGS.en)).toEqual([]);
 
+    // Unknown selected labels use the normalized name for both option id and label.
+    const unknownOptions = buildFilterOptions(tasks, { ...EMPTY_PARAMS, labels: ["  foo   bar  "] });
+    const unknown = unknownOptions.labels.find((option) => option.label === "foo bar");
+    expect(unknown).toMatchObject({ id: "foo bar", label: "foo bar", on: true });
+
     // toggleLabelItem normalizes on add, ignores blanks, and collapses duplicates on toggle.
     expect(toggleLabelItem(["  "], "  New   Tag  ")).toEqual(["New Tag"]);
     expect(toggleLabelItem(["Urgent"], "   ")).toEqual(["Urgent"]);
