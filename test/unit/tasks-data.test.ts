@@ -4913,10 +4913,9 @@ describe("Tasks data store", () => {
         { name: "urgent", color: "#6cae96" },
       ]);
 
-      // Rename a label: old name is gone, new name carries its color (and workspace updates to the new name).
+      // Rename a label: daemon rewrites affected workspaces and pushes workspace_update + workspace.label.update.
       await act(async () => {
         host.renameLabel("bug", { name: "defect", color: "amber" });
-        host.upsertWorkspace(workspace(["defect"]));
         await Promise.resolve();
       });
       expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "defect", color: "#b29d64" }]);
@@ -4925,14 +4924,92 @@ describe("Tasks data store", () => {
         { name: "urgent", color: "#6cae96" },
       ]);
 
-      // Remove a label: card falls back to stand-in color, definition leaves filter list unless a workspace carries it.
+      // Remove a label whose workspace still carries it (e.g. label.update arrives ahead of workspace_update):
+      // card falls back to stand-in color until workspace_update clears it.
       await act(async () => {
+        host.removeLabel("defect", { rewriteWorkspaces: false });
+        await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "defect", color: fallbackLabelColor("defect") }]);
+      expect(mounted.current.labels).toEqual([
+        { name: "defect", color: fallbackLabelColor("defect") },
+        { name: "urgent", color: "#6cae96" },
+      ]);
+
+      // Normal daemon removal rewrites affected workspaces and drops the label from both cards and filter options.
+      await act(async () => {
+        host.upsertLabel({ name: "defect", color: "amber" });
         host.removeLabel("defect");
         host.removeLabel("urgent");
         await Promise.resolve();
       });
-      expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "defect", color: fallbackLabelColor("defect") }]);
-      expect(mounted.current.labels).toEqual([{ name: "defect", color: fallbackLabelColor("defect") }]);
+      expect(mounted.current.byId.get("a")?.labels).toEqual([]);
+      expect(mounted.current.labels).toEqual([]);
+    } finally {
+      mounted.unmount();
+    }
+  });
+
+  it("matches label identity by daemon key across case-only renames and internal whitespace", async () => {
+    const host = createFakePaseo({
+      agents: [activeAgent("a", { status: "running" })],
+      workspaces: [workspace(["Urgent", "Needs   Review"])],
+      projects: [PROJECT],
+      withLabelsAndIcons: true,
+      labels: [
+        { name: "Urgent", color: "red" },
+        { name: "Needs Review", color: "teal" },
+      ],
+    });
+    const mounted = await mountTasks(host, "24h", false);
+    try {
+      // Internal whitespace difference resolves against the normalized catalog key and dedupes in snapshot.labels.
+      expect(mounted.current.byId.get("a")?.labels).toEqual([
+        { name: "Needs   Review", color: "#6cacab" },
+        { name: "Urgent", color: "#d88381" },
+      ]);
+      expect(mounted.current.labels).toEqual([
+        { name: "Needs Review", color: "#6cacab" },
+        { name: "Urgent", color: "#d88381" },
+      ]);
+
+      // Case-only rename whose workspace.label.update arrives before workspace_update:
+      // card keeps the defined color instead of falling back, and snapshot.labels lists the label once.
+      await act(async () => {
+        host.renameLabel("Urgent", { name: "URGENT", color: "red" }, { rewriteWorkspaces: false });
+        await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("a")?.labels).toEqual([
+        { name: "Needs   Review", color: "#6cacab" },
+        { name: "Urgent", color: "#d88381" },
+      ]);
+      expect(mounted.current.labels).toEqual([
+        { name: "Needs Review", color: "#6cacab" },
+        { name: "URGENT", color: "#d88381" },
+      ]);
+    } finally {
+      mounted.unmount();
+    }
+  });
+
+  it("skips rebuilding cards and notifying when a label reconnect snapshot is unchanged", async () => {
+    const host = createFakePaseo({
+      agents: [activeAgent("a", { status: "running" })],
+      workspaces: [workspace(["bug"])],
+      projects: [PROJECT],
+      withLabelsAndIcons: true,
+      labels: [{ name: "bug", color: "red" }],
+    });
+    const mounted = await mountTasks(host, "24h", false);
+    try {
+      const beforeCard = mounted.current.byId.get("a");
+      const beforeSnapshot = mounted.current;
+      await act(async () => {
+        host.reconnectOldestLabelSubscription();
+        for (let index = 0; index < 8; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current).toBe(beforeSnapshot);
+      expect(mounted.current.byId.get("a")).toBe(beforeCard);
     } finally {
       mounted.unmount();
     }
@@ -5072,6 +5149,133 @@ describe("Tasks data store", () => {
       expect(mounted.current.error).toBeNull();
       expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "bug", color: "#d88381" }]);
       expect(host.calls.filter((call) => call.method === "workspaces.listLabels")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+      mounted.unmount();
+    }
+  });
+
+  it("does not arm a second concurrent recovery timer when a list's first open fails during an in-flight recovery refresh", async () => {
+    const host = createFakePaseo({
+      agents: [activeAgent("a", { status: "running" })],
+      workspaces: [workspace(["bug"])],
+      projects: [PROJECT],
+      withLabelsAndIcons: true,
+      labels: [{ name: "bug", color: "red" }],
+    });
+    // Start with counts only (status/waiting/workspaces); fail workspaces so recovery is scheduled.
+    host.failWorkspacePages(new Error("workspaces down"));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    function Counts() {
+      useTaskCounts(host.paseo, false);
+      return null;
+    }
+    let countsRenderer!: Renderer;
+    await act(async () => {
+      countsRenderer = TestRenderer.create(React.createElement(Counts));
+      for (let index = 0; index < 8; index += 1) await Promise.resolve();
+    });
+    try {
+      // Allow workspaces to answer again, but hold the recovery refresh's workspace list in flight.
+      host.failWorkspacePages(null);
+      const releaseWorkspaces = host.holdWorkspaceLists();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[0]! + 10);
+        for (let index = 0; index < 8; index += 1) await Promise.resolve();
+      });
+      const wsCallsDuringRecovery = host.calls.filter((call) => call.method === "workspaces.list").length;
+      const attnCallsBefore = host.calls.filter((call) => call.method === "agents.list" && (call.input as { filter?: { requiresAttention?: boolean } })?.filter?.requiresAttention === true).length;
+
+      // While that recovery refresh is in flight, open the board and fail attention's first open.
+      host.failNextAgentList((options) => options.filter?.requiresAttention === true, "attention first open failed");
+      const board = await mountTasks(host, "24h", false);
+      try {
+        expect(host.calls.filter((call) => call.method === "agents.list" && (call.input as { filter?: { requiresAttention?: boolean } })?.filter?.requiresAttention === true).length).toBe(attnCallsBefore + 1);
+
+        // While the first recovery refresh is still in flight, no second recovery timer may be
+        // armed (only the in-flight refresh timeout timer is active).
+        expect(vi.getTimerCount()).toBe(1);
+
+        // Advance past the first recovery delay while the in-flight recovery refresh is still held.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[0]! + 100);
+          for (let index = 0; index < 8; index += 1) await Promise.resolve();
+        });
+        expect(host.calls.filter((call) => call.method === "workspaces.list").length).toBe(wsCallsDuringRecovery);
+        expect(host.calls.filter((call) => call.method === "agents.list" && (call.input as { filter?: { requiresAttention?: boolean } })?.filter?.requiresAttention === true).length).toBe(attnCallsBefore + 1);
+
+        // Release the held recovery refresh: it ends cleanly and arms a single next backoff timer (delay[1]).
+        releaseWorkspaces();
+        await act(async () => {
+          for (let index = 0; index < 16; index += 1) await Promise.resolve();
+        });
+        expect(vi.getTimerCount()).toBe(1);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[1]! + 10);
+          for (let index = 0; index < 16; index += 1) await Promise.resolve();
+        });
+        expect(host.calls.filter((call) => call.method === "agents.list" && (call.input as { filter?: { requiresAttention?: boolean } })?.filter?.requiresAttention === true).length).toBe(attnCallsBefore + 2);
+        expect(board.current.error).toBeNull();
+      } finally {
+        board.unmount();
+      }
+    } finally {
+      vi.useRealTimers();
+      act(() => countsRenderer.unmount());
+    }
+  });
+
+  it("does not arm a second concurrent recovery timer when a resubscribe fails during an in-flight recovery refresh", async () => {
+    const host = createFakePaseo({
+      agents: [activeAgent("a", { status: "running" })],
+      workspaces: [workspace(["bug"])],
+      projects: [PROJECT],
+      withLabelsAndIcons: true,
+      labels: [{ name: "bug", color: "red" }],
+    });
+    // Fail initial labels so recovery is scheduled, while workspaces/status stay live.
+    host.failLabelLists(new Error("labels down"));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const mounted = await mountTasks(host, "24h", false);
+    try {
+      host.failLabelLists(null);
+      const releaseWorkspaces = host.holdWorkspaceLists();
+      // Start the recovery refresh; it blocks on workspaces.list.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[0]! + 10);
+        for (let index = 0; index < 8; index += 1) await Promise.resolve();
+      });
+      const statusCallsBefore = host.calls.filter((call) => call.method === "agents.list" && (call.input as { filter?: { statuses?: string[] } })?.filter?.statuses?.includes("running")).length;
+
+      // While that recovery refresh is in flight, the live status subscription loses its reconnect resubscribe.
+      await act(async () => {
+        host.failAgentResubscribeWhere((options) => options.filter?.statuses?.includes("running") === true, "status lost");
+        for (let index = 0; index < 8; index += 1) await Promise.resolve();
+      });
+
+      // No recovery timer may be armed while the first recovery refresh is still running
+      // (only the refresh timeout timer is active).
+      expect(vi.getTimerCount()).toBe(1);
+
+      // Advance past the first recovery delay while the first recovery is still held.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[0]! + 100);
+        for (let index = 0; index < 8; index += 1) await Promise.resolve();
+      });
+      expect(host.calls.filter((call) => call.method === "agents.list" && (call.input as { filter?: { statuses?: string[] } })?.filter?.statuses?.includes("running")).length).toBe(statusCallsBefore);
+
+      // Once the held recovery finishes, it schedules the next attempt at delay[1] (not delay[2]).
+      releaseWorkspaces();
+      await act(async () => {
+        for (let index = 0; index < 16; index += 1) await Promise.resolve();
+      });
+      expect(vi.getTimerCount()).toBe(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[1]! + 10);
+        for (let index = 0; index < 16; index += 1) await Promise.resolve();
+      });
+      expect(host.calls.filter((call) => call.method === "agents.list" && (call.input as { filter?: { statuses?: string[] } })?.filter?.statuses?.includes("running")).length).toBe(statusCallsBefore + 1);
+      expect(mounted.current.error).toBeNull();
     } finally {
       vi.useRealTimers();
       mounted.unmount();

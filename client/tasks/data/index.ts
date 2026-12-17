@@ -518,10 +518,23 @@ const compareText: (left: string, right: string) => number = (() => {
   return (left, right) => left.localeCompare(right);
 })();
 
-function taskLabels(workspace: PaseoWorkspace | undefined, colorNames: ReadonlyMap<string, string>): TaskLabel[] {
-  return [...new Set(workspace?.labels ?? [])]
-    .sort(compareText)
-    .map((name) => ({ name, color: colorNames.get(name) ?? fallbackLabelColor(name) }));
+function normalizeLabelName(name: string): string {
+  return name.replace(/\s+/g, " ").trim();
+}
+
+function labelKey(name: string): string {
+  return normalizeLabelName(name).toLowerCase();
+}
+
+function taskLabels(workspace: PaseoWorkspace | undefined, colorNames: ReadonlyMap<string, TaskLabel>): TaskLabel[] {
+  const seen = new Map<string, TaskLabel>();
+  for (const rawName of workspace?.labels ?? []) {
+    const key = labelKey(rawName);
+    if (!key || seen.has(key)) continue;
+    const defined = colorNames.get(key);
+    seen.set(key, { name: rawName, color: defined?.color ?? fallbackLabelColor(rawName) });
+  }
+  return [...seen.values()].sort((a, b) => compareText(a.name, b.name));
 }
 
 /**
@@ -1141,7 +1154,7 @@ function buildBaseCard(
   entry: AgentEntry,
   workspace: PaseoWorkspace | undefined,
   project: PaseoProject | undefined,
-  colorNames: ReadonlyMap<string, string>,
+  colorNames: ReadonlyMap<string, TaskLabel>,
   modelCatalog: PaseoProviderModelsResult | undefined,
   icon: ProjectIconValue | undefined,
 ): TaskCard {
@@ -1435,7 +1448,8 @@ function createStore(api: PaseoApi): TaskStore {
    */
   const workspaceArchiveTimes = new Map<string, string>();
   const projects = new Map<string, PaseoProject>();
-  const colorNames = new Map<string, string>();
+  /** Label definitions by normalized daemon key (`labelKey`), carrying display name and resolved hex color. */
+  const colorNames = new Map<string, TaskLabel>();
   const modelCatalogs = new Map<string, PaseoProviderModelsResult>();
   const modelRequests = new Set<string>();
   const baseCards = new Map<string, TaskCard>();
@@ -3075,16 +3089,15 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   /**
-   * The SDK re-subscribes a list after a reconnect; if that fails it reports
-   * the error and lets the subscription go. A list it served is left with no
-   * live updates: let it go here too, and recover it. A refresh's list not
-   * yet serving just goes; the one it was to replace stays.
+   * Drop a live subscription that errored or failed `ready`, clean up done
+   * orphans, and owe recovery. A refresh's list not yet serving just goes;
+   * the one it was to replace stays.
    */
-  function subscriptionLost(key: string, own: StoreSubscription, caught: unknown) {
-    subscriptionError(caught);
+  function dropLostSubscription(key: string, own: StoreSubscription, release: boolean) {
     if (subscriptions.get(key) === own) {
       subscriptions.delete(key);
       own.stopObserver();
+      if (release) own.release();
       own.stopped?.();
       forgetArrivals(key, own);
       if (key === DONE_SUBSCRIPTION) dropDoneOrphans();
@@ -3092,6 +3105,16 @@ function createStore(api: PaseoApi): TaskStore {
     } else if (replacements.get(key) === own) {
       dropReplacement(key, own);
     }
+  }
+
+  /**
+   * The SDK re-subscribes a list after a reconnect; if that fails it reports
+   * the error and lets the subscription go. A list it served is left with no
+   * live updates: let it go here too, and recover it.
+   */
+  function subscriptionLost(key: string, own: StoreSubscription, caught: unknown) {
+    subscriptionError(caught);
+    dropLostSubscription(key, own, false);
   }
 
   function markActiveListReady(key: string): boolean {
@@ -3339,11 +3362,14 @@ function createStore(api: PaseoApi): TaskStore {
       }
       return landing;
     } catch (caught) {
-      if (replace) dropReplacement(key, own);
-      else if (subscriptions.get(key) === own) stopSubscription(key);
-      if (!isCurrent(run)) return "stale";
+      if (!isCurrent(run)) {
+        if (replace) dropReplacement(key, own);
+        else if (subscriptions.get(key) === own) stopSubscription(key);
+        return "stale";
+      }
       if (key === DONE_SUBSCRIPTION) doneListLanded();
       subscriptionError(caught);
+      dropLostSubscription(key, own, true);
       return "failed";
     }
   }
@@ -3943,7 +3969,7 @@ function createStore(api: PaseoApi): TaskStore {
       if (key === DONE_SUBSCRIPTION) doneListLanded();
       subscriptionError(caught);
       // A refresh's failure leaves the old list live; a first list's leaves none.
-      if (refreshed === undefined || !subscriptions.has(key)) scheduleListRecovery(key);
+      if (refreshed === undefined || !subscriptions.has(key)) oweList(key);
       return "failed";
     }
   }
@@ -4136,33 +4162,50 @@ function createStore(api: PaseoApi): TaskStore {
       workspacesReady = true;
       subscriptionError(caught);
       checkUnplacedWorkspaces();
-      if (!replace || !subscriptions.has("workspaces")) scheduleListRecovery("workspaces");
+      if (!replace || !subscriptions.has("workspaces")) oweList("workspaces");
       return "failed";
     }
   }
 
   function refreshLabelCards() {
-    for (const [id, entry] of entries) {
-      const workspace = entry.agent.workspaceId ? workspaces.get(entry.agent.workspaceId) : undefined;
-      const project = projectFor(entry, workspace, projects);
-      const projectId = workspace?.projectId ?? project?.projectId ?? null;
-      baseCards.set(id, buildBaseCard(entry, workspace, project, colorNames, modelCatalogs.get(entry.agent.provider), projectId ? projectIcons.get(projectId) : undefined));
-      refreshFinalCard(id);
-    }
-    notify();
+    batchUpdates(() => {
+      for (const [id, entry] of entries) {
+        const workspace = entry.agent.workspaceId ? workspaces.get(entry.agent.workspaceId) : undefined;
+        const project = projectFor(entry, workspace, projects);
+        const projectId = workspace?.projectId ?? project?.projectId ?? null;
+        baseCards.set(id, buildBaseCard(entry, workspace, project, colorNames, modelCatalogs.get(entry.agent.provider), projectId ? projectIcons.get(projectId) : undefined));
+        refreshFinalCard(id);
+      }
+      notify();
+    });
   }
 
-  /** Delete any entry whose name matches `name` case-insensitively, as the daemon compares label names. */
-  function deleteLabelColor(name: string) {
-    const target = name.trim().toLowerCase();
-    for (const key of [...colorNames.keys()]) {
-      if (key.trim().toLowerCase() === target) colorNames.delete(key);
-    }
+  function labelEntryFor(label: LabelDefinition): [string, TaskLabel] | null {
+    const name = normalizeLabelName(label.name);
+    const key = name.toLowerCase();
+    if (!key) return null;
+    return [key, { name, color: LABEL_COLORS[label.color] ?? fallbackLabelColor(name) }];
   }
 
   function applyLabelDefinitions(labels: LabelDefinition[]) {
+    const next = new Map<string, TaskLabel>();
+    for (const label of labels) {
+      const pair = labelEntryFor(label);
+      if (pair) next.set(pair[0], pair[1]);
+    }
+    let changed = next.size !== colorNames.size;
+    if (!changed) {
+      for (const [key, entry] of next) {
+        const existing = colorNames.get(key);
+        if (!existing || existing.name !== entry.name || existing.color !== entry.color) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) return;
     colorNames.clear();
-    for (const label of labels) colorNames.set(label.name, LABEL_COLORS[label.color] ?? fallbackLabelColor(label.name));
+    for (const [key, entry] of next) colorNames.set(key, entry);
     refreshLabelCards();
   }
 
@@ -4218,13 +4261,23 @@ function createStore(api: PaseoApi): TaskStore {
     if (envelope.type !== "workspace.label.update" || !envelope.payload) return;
     const { payload } = envelope;
     if (payload.kind === "upsert" && payload.label) {
-      if (payload.previousName) deleteLabelColor(payload.previousName);
-      deleteLabelColor(payload.label.name);
-      colorNames.set(payload.label.name, LABEL_COLORS[payload.label.color] ?? fallbackLabelColor(payload.label.name));
-      refreshLabelCards();
+      const pair = labelEntryFor(payload.label);
+      if (!pair) return;
+      const [key, next] = pair;
+      let changed = false;
+      if (payload.previousName) {
+        const previousKey = labelKey(payload.previousName);
+        if (previousKey && previousKey !== key && colorNames.delete(previousKey)) changed = true;
+      }
+      const existing = colorNames.get(key);
+      if (!existing || existing.name !== next.name || existing.color !== next.color) {
+        colorNames.set(key, next);
+        changed = true;
+      }
+      if (changed) refreshLabelCards();
     } else if (payload.kind === "remove" && payload.name) {
-      deleteLabelColor(payload.name);
-      refreshLabelCards();
+      const key = labelKey(payload.name);
+      if (key && colorNames.delete(key)) refreshLabelCards();
     }
   }
 
@@ -4908,14 +4961,20 @@ function createStore(api: PaseoApi): TaskStore {
     });
     // Every enabled provider, then any other a card was run with (one disabled since).
     const providersById = new Map<string, string>(enabledProviders);
-    // Every label Paseo defines or a live workspace carries, then any other on a card.
-    const labelsByName = new Map<string, TaskLabel>([...colorNames].map(([name, color]) => [name, { name, color }]));
+    // Every label Paseo defines or a live workspace carries, then any other on a card (deduped by daemon key).
+    const labelsByKey = new Map<string, TaskLabel>(colorNames);
     for (const { id } of workspaceOptions) {
-      for (const name of workspaces.get(id)?.labels ?? []) if (!labelsByName.has(name)) labelsByName.set(name, { name, color: fallbackLabelColor(name) });
+      for (const rawName of workspaces.get(id)?.labels ?? []) {
+        const key = labelKey(rawName);
+        if (key && !labelsByKey.has(key)) labelsByKey.set(key, { name: rawName, color: fallbackLabelColor(rawName) });
+      }
     }
     for (const card of filteredCards) {
       if (!providersById.has(card.provider)) providersById.set(card.provider, card.providerLabel);
-      for (const label of card.labels) labelsByName.set(label.name, label);
+      for (const label of card.labels) {
+        const key = labelKey(label.name);
+        if (key && !labelsByKey.has(key)) labelsByKey.set(key, label);
+      }
     }
     const counts: BoardCounts = {
       needsInput: lanes.needs_input.cards.length,
@@ -4930,7 +4989,7 @@ function createStore(api: PaseoApi): TaskStore {
       byId,
       workspaces: workspaceOptions,
       providers: [...providersById].map(([id, label]) => ({ id, label })).sort((a, b) => compareText(a.label, b.label)),
-      labels: [...labelsByName.values()].sort((a, b) => compareText(a.name, b.name)),
+      labels: [...labelsByKey.values()].sort((a, b) => compareText(a.name, b.name)),
       ready: statusReady && waitingReady && attentionReady && workspacesReady,
       error,
       historyBlocked: doneReloading || doneRefreshRun === doneRun,
