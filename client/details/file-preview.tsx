@@ -24,7 +24,7 @@ import { fileLocation, resolveLocalLink } from "../components/markdown/render/lo
 import { MarkdownView } from "../components/markdown/markdown-view";
 import { DetailsBodyScrolledContext, HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext, usePanelWrap, type PreviewActions } from "../ui/hover-preview";
 import { TextZoomContext, zoomTokens, useZoomedTokens } from "../ui/text-zoom";
-import { ToolbarActionButton, ToolbarCopyButton, ToolbarFoldButton } from "../ui/toolbar-button";
+import { ToolbarActionButton, ToolbarCopyButton } from "../ui/toolbar-button";
 import { PreviewLines } from "../ui/preview-lines";
 import { selectionColorProps } from "../components/text-selection";
 import { PathContext } from "../ui/path-text";
@@ -653,15 +653,12 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
     ? (markdown ? "Render Markdown" : "View rendered")
     : (markdown ? "Show raw text" : "View source");
   const toggle = renderable && text !== null ? { icon: raw ? "Eye" : "Code", label: toggleLabel, onPress: () => setRaw((value) => !value) } : null;
-  // A page's render / source toggle sits with its actions on the right; Markdown keeps it beside the wrap toggle.
-  const pageToggle = toggle !== null && !markdown;
   return <>
     <HoverPreviewHeader tokens={tokens} icon="FileText" iconLabel={agentId ? undefined : shownPath.split(/[\\/]/).pop()}
-      textSize={!htmlShown}
-      left={toggle && !pageToggle ? <ToolbarFoldButton {...toggle} tokens={tokens} /> : undefined}>
+      textSize={!htmlShown}>
       {/* One child: the header takes only its first child as the toolbar's right-hand group. */}
       <>
-        {toggle && pageToggle ? <ToolbarActionButton {...toggle} tokens={tokens} /> : null}
+        {toggle ? <ToolbarActionButton {...toggle} tokens={tokens} /> : null}
         {reveal && !touchFirst ? (
           bundle
             ? <ToolbarActionButton icon="FolderOpen" label="Open containing folder" onPress={() => reveal(folderOf(path))} tokens={tokens} />
