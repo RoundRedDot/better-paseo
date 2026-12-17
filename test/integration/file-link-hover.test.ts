@@ -84,14 +84,19 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     expect(fileMargins.every((value) => parseFloat(value) > 0)).toBe(true);
     await page.keyboard.press("ControlOrMeta+c");
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("打开插件首页预览，");
-    const { fragments, originalStyle } = await link.evaluate((element) => {
+    const originalStyle = await link.evaluate((element) => {
+      window.getSelection()!.removeAllRanges();
       const paragraph = element.parentElement!;
       const originalStyle = paragraph.style.cssText;
       paragraph.style.display = "block";
       paragraph.style.width = "7em";
-      const fragments = Array.from(element.getClientRects(), ({ left, right, top, bottom }) => ({ left, right, top, bottom }));
-      return { fragments, originalStyle };
+      return originalStyle;
     });
+    // Reflow can move the first link above the visible part of a bottom-aligned reply.
+    await link.evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
+    await link.scrollIntoViewIfNeeded();
+    const fragments = await link.evaluate((element) =>
+      Array.from(element.getClientRects(), ({ left, right, top, bottom }) => ({ left, right, top, bottom })));
     expect(fragments.length).toBeGreaterThan(1);
     const card = page.getByRole("dialog", { name: filename, exact: true });
     for (const fragment of [fragments[0]!, fragments[1]!]) {

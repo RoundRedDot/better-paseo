@@ -30,7 +30,7 @@ export function FloatingPanel(props: FormPanelProps) {
       bottomPad={0}
       available={availableHeight("floating", stage.height, insets)}
       maxHeight={maxHeight}
-      behind={(opacity) => <OutsideCatcher opacity={opacity} onPress={onOutside} />}
+      behind={(opacity) => <OutsideCatcher opacity={opacity} top={stage.scrimTop} onPress={onOutside} />}
     />
   );
 }

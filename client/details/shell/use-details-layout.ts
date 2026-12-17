@@ -17,7 +17,7 @@ import { TABLET_SHEET } from "../../ui/tokens/sheet";
 import type { HostList } from "./timeline-sync";
 
 export interface DetailsLayout {
-  stage: { width: number; height: number; sideSpace?: number; gutter?: number; viewportTop?: number };
+  stage: { width: number; height: number; sideSpace?: number; gutter?: number; viewportTop?: number; scrimTop?: number };
   form: DetailsForm;
   ready: boolean;
   sidebarChat: boolean;
@@ -37,7 +37,7 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
   const { width, height } = useWindowDimensions();
   const [settled, setSettled] = useState({ width, height });
   const [measurement, setMeasurement] = useState<{
-    bounds: { left: number; right: number; contentRight?: number; canReserveTimeline?: boolean; content?: boolean; sidebarChat: boolean; viewportTop?: number } | null; ready: boolean;
+    bounds: { left: number; right: number; contentRight?: number; canReserveTimeline?: boolean; content?: boolean; sidebarChat: boolean; viewportTop?: number; scrimTop?: number } | null; ready: boolean;
   }>({ bounds: null, ready: false });
   const measure = useCallback(() => {
     // Portrait phone drawers always span the full window (left: 0, width: window.width),
@@ -69,9 +69,10 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
       const contentRight = "contentRight" in box ? box.contentRight : undefined;
       const canReserveTimeline = "canReserveTimeline" in box ? box.canReserveTimeline : undefined;
       const content = !host && !viewport;
+      const scrimTop = Platform.OS === "web" && "top" in box ? chat?.top ?? box.top : undefined;
       const viewportTop = (Platform.OS !== "web" || preview) && "top" in box ? box.top : undefined;
-      setMeasurement((current) => current.ready && current.bounds?.left === left && current.bounds.right === right && current.bounds.sidebarChat === sidebarChat && current.bounds.contentRight === contentRight && current.bounds.canReserveTimeline === canReserveTimeline && current.bounds.content === content && current.bounds.viewportTop === viewportTop
-        ? current : { bounds: { left, right, sidebarChat, contentRight, canReserveTimeline, content, viewportTop }, ready: true });
+      setMeasurement((current) => current.ready && current.bounds?.left === left && current.bounds.right === right && current.bounds.sidebarChat === sidebarChat && current.bounds.contentRight === contentRight && current.bounds.canReserveTimeline === canReserveTimeline && current.bounds.content === content && current.bounds.viewportTop === viewportTop && current.bounds.scrimTop === scrimTop
+        ? current : { bounds: { left, right, sidebarChat, contentRight, canReserveTimeline, content, viewportTop, scrimTop }, ready: true });
     });
   }, [host, probe, width, pointer]);
   useEffect(measure, [measure, height]);
@@ -100,5 +101,5 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
   }, [settled.width, settled.height, sidebar, pointer, sideSpace]);
   const ready = !(Platform.OS === "web" && pointer && width >= DETAILS_BREAKPOINTS.sideEnter && host) || measurement.ready;
   const gutter = bounds?.content ? 0 : Platform.OS === "web" ? undefined : TABLET_SHEET.sideGap;
-  return { stage: { width: paneWidth, height, sideSpace, gutter, viewportTop: bounds?.viewportTop }, left, form, ready, sidebarChat: bounds?.sidebarChat === true, measure };
+  return { stage: { width: paneWidth, height, sideSpace, gutter, viewportTop: bounds?.viewportTop, scrimTop: bounds?.scrimTop }, left, form, ready, sidebarChat: bounds?.sidebarChat === true, measure };
 }

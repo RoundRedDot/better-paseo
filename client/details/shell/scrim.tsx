@@ -38,13 +38,13 @@ export function Scrim({ tokens, opacity, onPress }: {
 }
 
 /** Only floating panels supply an animated scrim. */
-export function OutsideCatcher({ onPress, opacity }: { onPress(): void; opacity?: Animated.Value }) {
+export function OutsideCatcher({ onPress, opacity, top = 0 }: { onPress(): void; opacity?: Animated.Value; top?: number }) {
   return (
     <Pressable
       testID="details-outside"
       accessible={false}
       onPress={onPress}
-      style={StyleSheet.absoluteFill}
+      style={[StyleSheet.absoluteFill, { top }]}
     >
       {opacity && <Animated.View testID="details-floating-scrim" pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: FLOATING_SCRIM, opacity }]} />}
     </Pressable>

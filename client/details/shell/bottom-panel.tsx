@@ -68,7 +68,7 @@ export interface BottomPanelProps {
   /** The body's reports (native), for the new content's height. */
   body: BodyWatch;
   tokens: ExtendedThemeTokens;
-  stage: { width: number; height: number; gutter?: number; viewportTop?: number };
+  stage: { width: number; height: number; gutter?: number; viewportTop?: number; scrimTop?: number };
   insets: Insets;
   detent: Detent;
   reduced: boolean;

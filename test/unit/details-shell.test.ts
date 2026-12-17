@@ -1835,6 +1835,20 @@ describe("closing", () => {
     expect(clipboard.copyText).toHaveBeenCalledWith("text of b");
   });
 
+  it("limits the desktop floating scrim and its dismiss target to the conversation", async () => {
+    webDesktop();
+    web.pane = { left: 240, right: 1000, contentRight: 1000 };
+    const renderer = render(slot());
+    await act(async () => fake.api.open(AGENT, "a"));
+    layOut(renderer, "details-floating", 220);
+    const outside = byTestId(renderer, "details-outside")!;
+    expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 240, width: 760 });
+    expect(flat(outside.props.style).top).toBe(100);
+    expect(byTestId(renderer, "details-layer")!.props.pointerEvents).toBe("box-none");
+    act(() => outside.props.onPress());
+    expect(fake.api.close).toHaveBeenCalledWith(AGENT);
+  });
+
   it("catches the pointer on the phone-width web drawer's scrim", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const renderer = render(slot());
