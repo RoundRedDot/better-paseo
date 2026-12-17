@@ -4643,6 +4643,75 @@ describe("Tasks data store", () => {
       }
     });
 
+    it("recovers a failed second workspace page even when every task is on page one", async () => {
+      const fake = createFakePaseo({
+        agents: [activeAgent("a", { status: "running" })],
+        workspaces: [workspace(), ...Array.from({ length: 200 }, (_, index) => makeWorkspace({ id: `z-${index}` }))],
+      });
+      const api = fake.paseo.workspaces as { list: (options: { page?: { cursor?: string } }) => Promise<unknown> };
+      const list = api.list.bind(api);
+      let pages = 0;
+      api.list = async (options) => {
+        if (options.page?.cursor && ++pages <= 2) throw new Error("workspace page failed");
+        return list(options);
+      };
+      vi.useFakeTimers();
+      const mounted = await mountTasks(fake);
+      try {
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        const open = fake.openSubscriptions();
+        for (const attempt of [0, 1]) {
+          expect(pages).toBe(attempt + 1);
+          expect(mounted.current.error).toBe("workspace page failed");
+          expect(mounted.current.workspaces).toHaveLength(200);
+          expect(mounted.current.byId.get("a")?.lane).toBe("running");
+          expect(fake.openSubscriptions()).toBe(open);
+          await act(async () => { await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[attempt]!); });
+        }
+        expect(mounted.current.workspaces).toHaveLength(201);
+        expect(mounted.current.error).toBeNull();
+        expect(fake.openSubscriptions()).toBe(open);
+        await act(async () => { await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[2]!); });
+        expect(pages).toBe(3);
+      } finally {
+        mounted.unmount();
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps a failed workspace page visible until a complete subscription replaces the stale options", async () => {
+      const fake = createFakePaseo({
+        agents: [activeAgent("a", { status: "running" })],
+        workspaces: [workspace(), makeWorkspace({ id: "z", name: "old" })],
+        workspacePageSize: 1,
+      });
+      vi.useFakeTimers();
+      const mounted = await mountTasks(fake);
+      try {
+        await settle();
+        fake.setWorkspaceSilently(makeWorkspace({ id: "z", name: "new" }));
+        fake.failWorkspacePages(new Error("page failed"));
+        await act(async () => { fake.reconnectSubscriptions(); await flush(48); });
+        fake.failWorkspacePages(null);
+        expect(mounted.current.error).toBe("page failed");
+        const release = fake.holdPages();
+        let refresh!: Promise<unknown>;
+        await act(async () => { refresh = mounted.current.refresh(); await flush(48); });
+        expect(mounted.current.error).toBe("page failed");
+        expect(mounted.current.workspaces.find((option) => option.id === "z")?.name).toBe("old");
+        await act(async () => { release(); await refresh; });
+        expect(mounted.current.error).toBeNull();
+        expect(mounted.current.workspaces.find((option) => option.id === "z")?.name).toBe("new");
+        const calls = () => fake.calls.filter((call) => call.method === "workspaces.list").length;
+        const before = calls();
+        await act(async () => { await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[0]!); });
+        expect(calls()).toBe(before);
+      } finally {
+        mounted.unmount();
+        vi.useRealTimers();
+      }
+    });
+
     it("keeps the board's workspaces when a later page cannot be read", async () => {
       const fake = pagedFake();
       const mounted = await mountTasks(fake);

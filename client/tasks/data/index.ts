@@ -1556,10 +1556,10 @@ function createStore(api: PaseoApi): TaskStore {
   /** The refresh queued to bring back a list whose subscription failed, and how many have failed in a row. */
   let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
   let recoveryAttempts = 0;
-  /** The lists left with no live subscription (a first request, or a reconnect's re-subscribe, failed). */
+  /** Lists still waiting for a live, complete subscription. */
   const listsToRecover = new Set<string>();
   /** A live subscription still owes its missing pages. */
-  const incompleteAgentLists = new Set<string>();
+  const incompleteLists = new Set<string>();
   /**
    * Lists served without background workspaces because the host gate refused
    * the inclusive one. The board keeps this subscription, and still owes the
@@ -3023,8 +3023,14 @@ function createStore(api: PaseoApi): TaskStore {
     else scheduleListRecovery(key);
   }
 
-  function agentListComplete(key: string) {
-    if (incompleteAgentLists.delete(key) && !backgroundFallbacks.has(key) && subscriptions.has(key)) {
+  function listPageFailed(key: string, caught: unknown) {
+    incompleteLists.add(key);
+    oweList(key);
+    pageError(key, caught);
+  }
+
+  function listComplete(key: string) {
+    if (incompleteLists.delete(key) && !backgroundFallbacks.has(key) && subscriptions.has(key)) {
       listsToRecover.delete(key);
     }
     clearPageError(key);
@@ -3041,7 +3047,7 @@ function createStore(api: PaseoApi): TaskStore {
         backgroundFallbacks.delete(listKey);
         continue;
       }
-      if (subscriptions.has(listKey) && !backgroundFallbacks.has(listKey) && !incompleteAgentLists.has(listKey)) listsToRecover.delete(listKey);
+      if (subscriptions.has(listKey) && !backgroundFallbacks.has(listKey) && !incompleteLists.has(listKey)) listsToRecover.delete(listKey);
     }
   }
 
@@ -3912,7 +3918,7 @@ function createStore(api: PaseoApi): TaskStore {
           // a later page is not dropped for a moment.
           if (key === DONE_SUBSCRIPTION || !list.pageInfo?.hasMore || (key === WAITING_KEY && list.entries.some(({ agent }) => pastWaiting(agent)))) {
             land(list);
-            agentListComplete(key);
+            listComplete(key);
             return;
           }
           const liveIds = new Set<string>();
@@ -3938,12 +3944,10 @@ function createStore(api: PaseoApi): TaskStore {
             land({ ...list, entries, pageInfo: { ...list.pageInfo, nextCursor: null, hasMore: false } }, liveIds);
             landed(read.kind === "failed" ? "failed" : "landed");
             if (read.kind === "failed") {
-              incompleteAgentLists.add(key);
-              oweList(key);
-              pageError(key, read.error);
+              listPageFailed(key, read.error);
               return "failed";
             }
-            agentListComplete(key);
+            listComplete(key);
             return "landed";
           });
         },
@@ -4091,7 +4095,7 @@ function createStore(api: PaseoApi): TaskStore {
         if (!firstPage.pageInfo?.hasMore) {
           if (includeBackground) backgroundProven = true;
           applyWorkspaceList(firstPage.entries, new Map(), asked);
-          clearPageError("workspaces");
+          listComplete("workspaces");
           return;
         }
         // The daemon pages its list (200 at most), and a subscription's
@@ -4120,14 +4124,14 @@ function createStore(api: PaseoApi): TaskStore {
               workspacesReady = true;
               notify();
             }
-            pageError("workspaces", read.error);
+            listPageFailed("workspaces", read.error);
             checkUnplacedWorkspaces();
             return "failed";
           }
           if (includeBackground) backgroundProven = true;
           applyWorkspaceList([...firstPage.entries, ...read.entries], liveUpdates, asked);
           landed();
-          clearPageError("workspaces");
+          listComplete("workspaces");
           return "landed";
         });
       }, (message) => {
@@ -4733,7 +4737,7 @@ function createStore(api: PaseoApi): TaskStore {
     attentionRun += 1;
     stopSubscription(ATTENTION_KEY);
     listsToRecover.delete(ATTENTION_KEY);
-    incompleteAgentLists.delete(ATTENTION_KEY);
+    incompleteLists.delete(ATTENTION_KEY);
     clearPageError(ATTENTION_KEY);
     sourceMembers.delete(ATTENTION_KEY);
     attentionReady = false;
@@ -4786,7 +4790,7 @@ function createStore(api: PaseoApi): TaskStore {
     recoveryAttempts = 0;
     recoveryRunning = false;
     recoveryEpoch += 1;
-    incompleteAgentLists.clear();
+    incompleteLists.clear();
     listsToRecover.clear();
     backgroundFallbacks.clear();
     backgroundProven = false;
@@ -5467,7 +5471,7 @@ function createStore(api: PaseoApi): TaskStore {
     if (refreshing) return refreshing.promise;
     if (error !== null) {
       // Starting a refresh does not yet complete a list whose later page failed.
-      for (const key of pageErrors.keys()) if (!incompleteAgentLists.has(key)) pageErrors.delete(key);
+      for (const key of pageErrors.keys()) if (!incompleteLists.has(key)) pageErrors.delete(key);
       error = pageErrors.values().next().value ?? null;
       notify();
     }
