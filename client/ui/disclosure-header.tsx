@@ -181,6 +181,7 @@ export interface DisclosureHeaderProps {
    * accessibility label.
    */
   verb: string;
+  verbSuffix?: string;
   /** Leave room for the target when the verb contains a user-visible title. */
   fitVerb?: boolean;
   /**
@@ -306,6 +307,7 @@ export function DisclosureHeader({
   icon,
   iconIsStatus = false,
   verb,
+  verbSuffix = "",
   fitVerb = false,
   target,
   targetTruncation = "middle",
@@ -419,7 +421,8 @@ export function DisclosureHeader({
   // keeps its place, since it says more than the direction.
   const showChevron = !inert && ((capabilities.hover && hovered) || (expanded && !iconIsStatus));
 
-  const baseLabel = accessibilityLabel ?? (typeof target === "string" && target ? `${verb} ${target}` : verb);
+  const verbLabel = verb + verbSuffix;
+  const baseLabel = accessibilityLabel ?? (typeof target === "string" && target ? `${verbLabel} ${target}` : verbLabel);
   const label = count && count > 1 ? `${baseLabel}, ${count} operations` : baseLabel;
   const title = typeof detailsTitle === "object" ? detailsTitle.text : detailsTitle ?? baseLabel;
   const registration = useRef<BlockRegistration | null>(null);
@@ -642,7 +645,7 @@ export function DisclosureHeader({
                       },
                     ]}
                   >
-                    {verb}
+                    {verb}{verbSuffix ? <Text style={styles.verbSuffix}>{verbSuffix}</Text> : null}
                   </Text>
                 ) : null}
                 {countedTarget}
@@ -762,6 +765,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     flexShrink: 0,
   },
+  verbSuffix: { fontWeight: "400" },
   fitVerb: { maxWidth: "50%", flexShrink: 1 },
   targetText: {
     includeFontPadding: false,

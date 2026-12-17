@@ -84,6 +84,12 @@ describe.skipIf(!runnable)("work card, in the real web client", () => {
     if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
   }, 120_000);
 
+  it("keeps the work title medium and the counts regular", async () => {
+    const title = page.getByText(TITLE).first();
+    expect(await title.evaluate((node) => getComputedStyle(node).fontWeight)).toBe("500");
+    expect(await title.getByText(/steps? · 4 tool calls$/).evaluate((node) => getComputedStyle(node).fontWeight)).toBe("400");
+  });
+
   it("lists the calls by kind over everything else, and closes when the pointer leaves", async () => {
     const title = page.getByText(TITLE).first();
     const box = (await title.boundingBox())!;
