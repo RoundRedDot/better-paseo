@@ -371,12 +371,25 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
   /** Archived workspaces: their records are kept, so their agents are still listed, but the workspace list leaves them out. */
   const archivedWorkspaceIds = new Set<string>(options.archivedWorkspaceIds ?? []);
   let projects = [...(options.projects ?? [])];
-  let labels = [...(options.labels ?? [])];
+  const normalizeLabelName = (name: string) => name.replace(/\s+/g, " ").trim();
+  const labelKey = (name: string) => normalizeLabelName(name).toLowerCase();
+  const validateLabelList = (entries: readonly FakeLabelDefinition[]): FakeLabelDefinition[] => {
+    const seen = new Set<string>();
+    const out: FakeLabelDefinition[] = [];
+    for (const entry of entries) {
+      const name = normalizeLabelName(entry.name);
+      if (!name) throw new Error("label_name_empty");
+      const key = name.toLowerCase();
+      if (seen.has(key)) throw new Error("label_name_taken");
+      seen.add(key);
+      out.push({ name, color: entry.color });
+    }
+    return out;
+  };
+  let labels = validateLabelList(options.labels ?? []);
   const labelGeneration = "labels-gen-1";
   let labelSeq = 0;
   let labelListFailure: Error | null = null;
-  const normalizeLabelName = (name: string) => name.replace(/\s+/g, " ").trim();
-  const labelKey = (name: string) => normalizeLabelName(name).toLowerCase();
   const labelSync = () => ({ mode: "snapshot" as const, generation: labelGeneration, headSeq: labelSeq, removals: [] as Array<{ name: string; seq: number }> });
   const emitWorkspaceUpsert = (workspace: PaseoWorkspace) => {
     for (const sub of workspaceSubs) {
@@ -1024,17 +1037,8 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
      * each `workspace.label.update` remove, and emits upserts only for added/recolored labels.
      */
     setLabels(next: FakeLabelDefinition[]) {
-      const nextByKey = new Map<string, FakeLabelDefinition>();
-      const normalized: FakeLabelDefinition[] = [];
-      for (const entry of next) {
-        const name = normalizeLabelName(entry.name);
-        if (!name) throw new Error("label_name_empty");
-        const key = name.toLowerCase();
-        if (nextByKey.has(key)) throw new Error("label_name_taken");
-        const clean = { name, color: entry.color };
-        nextByKey.set(key, clean);
-        normalized.push(clean);
-      }
+      const normalized = validateLabelList(next);
+      const nextByKey = new Map(normalized.map((entry) => [labelKey(entry.name), entry]));
       const prevByKey = new Map(labels.map((entry) => [labelKey(entry.name), entry]));
       const removed = labels.filter((entry) => !nextByKey.has(labelKey(entry.name)));
       const upserted: Array<{ label: FakeLabelDefinition; previousName?: string }> = [];

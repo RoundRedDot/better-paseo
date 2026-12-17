@@ -5443,6 +5443,10 @@ describe("Tasks data store", () => {
     expect(names.map(fallbackLabelColor)).toEqual(colors);
     expect(fallbackLabelColor("Bug")).toBe("#eb5757");
     expect(fallbackLabelColor("Feature")).toBe("#bb87fc");
+    // Names sharing a daemon key (case and internal whitespace) share one fallback color.
+    const base = fallbackLabelColor("Needs Review");
+    expect(fallbackLabelColor("NEEDS REVIEW")).toBe(base);
+    expect(fallbackLabelColor("  needs   review  ")).toBe(base);
   });
 
   it("asks this host's daemon for no icon of another host's card's project", async () => {

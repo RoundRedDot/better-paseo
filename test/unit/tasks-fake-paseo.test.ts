@@ -241,6 +241,23 @@ describe("fake PaseoApi", () => {
     await labelResult.subscription.release();
   });
 
+  it("normalizes and validates initial labels on createFakePaseo", async () => {
+    expect(() => createFakePaseo({ withLabelsAndIcons: true, labels: [{ name: "   ", color: "red" }] })).toThrow("label_name_empty");
+    expect(() => createFakePaseo({ withLabelsAndIcons: true, labels: [{ name: "Bug", color: "red" }, { name: "bug", color: "blue" }] })).toThrow("label_name_taken");
+
+    const fake = createFakePaseo({
+      withLabelsAndIcons: true,
+      labels: [{ name: "  Bug  ", color: "red" }, { name: "Ops   Team", color: "teal" }],
+    });
+    const workspaces = fake.paseo.workspaces as unknown as {
+      listLabels(options?: { subscribe?: {} }): Promise<{ labels: Array<{ name: string; color: string }> }>;
+    };
+    expect((await workspaces.listLabels()).labels).toEqual([
+      { name: "Bug", color: "red" },
+      { name: "Ops Team", color: "teal" },
+    ]);
+  });
+
   it("filters, sorts and pages agents", async () => {
     const fake = createFakePaseo({
       agents: [

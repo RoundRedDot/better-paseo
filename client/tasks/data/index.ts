@@ -6127,7 +6127,10 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
   };
 
 
-  const filterLabelKeys = filters.labels.length > 0 ? new Set(filters.labels.map(labelKey).filter(Boolean)) : null;
+  const filterLabelKeys = (() => {
+    const keys = new Set(filters.labels.map(labelKey).filter(Boolean));
+    return keys.size > 0 ? keys : null;
+  })();
   const matches = (card: TaskCard) => {
     return inHostScope(card, filters.hosts) &&
       matchesTaskSearch(card, query, firstMessageFor(card), home) &&

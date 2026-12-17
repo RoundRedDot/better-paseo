@@ -1,6 +1,6 @@
 import type { PluginScreenParams } from "@getpaseo/plugin/client";
 import { DONE_WINDOWS, type DoneWindow } from "../../../shared/tasks-settings";
-import { labelKey } from "../label-colors";
+import { labelKey, normalizeLabelName } from "../label-colors";
 import { LANE_ORDER, type BoardFilters, type HostScope, type LaneId } from "../model";
 import { carriedSession, carrySession, forgetCarried } from "./carry";
 import { decodeSort, encodeSort, type BoardSort } from "./sort";
@@ -66,14 +66,29 @@ function decodeList(value: string | undefined): string[] {
   return out;
 }
 
+/** Canonicalize label picks: normalize whitespace, drop blanks, and keep one entry per daemon key. */
+export function canonicalizeLabels(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of values) {
+    const name = normalizeLabelName(raw);
+    const key = name.toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+}
+
 /** The params to open the board with; empty and following values are left out. */
 export function encodeBoardParams(params: BoardParams): PluginScreenParams {
   const out: PluginScreenParams = {};
   const query = params.query.trim();
+  const labels = canonicalizeLabels(params.labels);
   if (query) out[KEY.query] = query;
   if (params.workspaceIds.length) out[KEY.workspaceIds] = encodeList(params.workspaceIds);
   if (params.providers.length) out[KEY.providers] = encodeList(params.providers);
-  if (params.labels.length) out[KEY.labels] = encodeList(params.labels);
+  if (labels.length) out[KEY.labels] = encodeList(labels);
   if (params.hosts.length) out[KEY.hosts] = encodeList(params.hosts);
   if (params.hideSubtasks !== null) out[KEY.hideSubtasks] = params.hideSubtasks ? "1" : "0";
   if (params.doneWindow !== null) out[KEY.doneWindow] = params.doneWindow;
@@ -94,7 +109,7 @@ export function decodeBoardParams(params: PluginScreenParams | null | undefined)
     query: read(KEY.query)?.trim() ?? "",
     workspaceIds: decodeList(read(KEY.workspaceIds)),
     providers: decodeList(read(KEY.providers)),
-    labels: decodeList(read(KEY.labels)),
+    labels: canonicalizeLabels(decodeList(read(KEY.labels))),
     hosts: decodeList(read(KEY.hosts)),
     hideSubtasks: sub === "1" ? true : sub === "0" ? false : null,
     doneWindow: (DONE_WINDOWS as readonly string[]).includes(win ?? "") ? (win as DoneWindow) : null,
@@ -140,7 +155,7 @@ export function resolveBoardParams(params: BoardParams, defaults: BoardDefaults)
       query: params.query,
       workspaceIds: params.workspaceIds,
       providers: params.providers,
-      labels: params.labels,
+      labels: canonicalizeLabels(params.labels),
       hideSubtasks: params.hideSubtasks ?? defaults.hideSubtasks,
     },
     doneWindow: params.doneWindow ?? defaults.doneWindow,
@@ -184,13 +199,15 @@ export function toggleItem(list: readonly string[], item: string): string[] {
   return list.includes(item) ? list.filter((value) => value !== item) : [...list, item];
 }
 
-/** Toggle a label pick by daemon key so a renamed-case pick clears instead of duplicating. */
+/** Toggle a label pick by daemon key so a renamed-case pick clears instead of duplicating, and drop blanks/duplicates. */
 export function toggleLabelItem(list: readonly string[], item: string): string[] {
-  const key = labelKey(item);
-  if (!key) return toggleItem(list, item);
-  return list.some((value) => labelKey(value) === key)
-    ? list.filter((value) => labelKey(value) !== key)
-    : [...list, item];
+  const clean = canonicalizeLabels(list);
+  const name = normalizeLabelName(item);
+  const key = name.toLowerCase();
+  if (!key) return clean;
+  return clean.some((value) => labelKey(value) === key)
+    ? clean.filter((value) => labelKey(value) !== key)
+    : [...clean, name];
 }
 
 /**

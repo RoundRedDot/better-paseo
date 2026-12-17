@@ -21,12 +21,13 @@ export function labelKey(name: string): string {
 }
 
 export function fallbackLabelColor(name: string): string {
-  const given = fallbackColors.get(name);
+  const key = labelKey(name);
+  const given = fallbackColors.get(key);
   if (given) return given;
-  let color = LINEAR_DEFAULT_LABELS[name.trim().toLowerCase()];
+  let color = LINEAR_DEFAULT_LABELS[key];
   if (!color) {
     let hash = 0;
-    for (const char of name) hash = (Math.imul(hash, 31) + char.codePointAt(0)!) | 0;
+    for (const char of key) hash = (Math.imul(hash, 31) + char.codePointAt(0)!) | 0;
     const start = (hash >>> 0) % FALLBACK_LABEL_COLORS.length;
     const taken = new Set(fallbackColors.values());
     const reserved = new Set([...taken, ...Object.values(LINEAR_DEFAULT_LABELS)]);
@@ -41,6 +42,6 @@ export function fallbackLabelColor(name: string): string {
       }
     }
   }
-  fallbackColors.set(name, color);
+  fallbackColors.set(key, color);
   return color;
 }

@@ -16,6 +16,7 @@ import {
   rememberedLane,
   resetBoardSessions,
   resolveBoardParams,
+  toggleLabelItem,
   type BoardParams,
 } from "../../client/tasks/board/params";
 import {
@@ -215,6 +216,36 @@ describe("board params", () => {
       ...EMPTY_PARAMS,
       workspaceIds: ["ok"],
     });
+  });
+
+  it("canonicalizes duplicate-key and blank label params across decode, toggle, chips, counts and filtering", () => {
+    const decoded = decodeBoardParams({ label: "Urgent,URGENT,%20%20,Needs%20%20Review,needs%20review" });
+    expect(decoded.labels).toEqual(["Urgent", "Needs Review"]);
+    expect(activeFilterCount(decoded, defaults)).toBe(2);
+
+    // Blank-only label params decode to empty so activeFilterCount is 0 (no "Clear filters" when unfiltered).
+    const blankOnly = decodeBoardParams({ label: "%20%20, ,%09" });
+    expect(blankOnly.labels).toEqual([]);
+    expect(isEmptyParams({ label: "%20%20, " })).toBe(true);
+    expect(activeFilterCount(blankOnly, defaults)).toBe(0);
+
+    // Un-canonicalized params passed directly still produce one chip per key, accurate counts, and 0 for blanks.
+    const rawParams: BoardParams = { ...EMPTY_PARAMS, labels: ["Urgent", "URGENT", "   "] };
+    expect(activeFilterCount(rawParams, defaults)).toBe(1);
+    expect(activeFilterCount({ ...EMPTY_PARAMS, labels: ["   ", "\t"] }, defaults)).toBe(0);
+    const tasks = handle();
+    tasks.labels = [{ name: "URGENT", color: "#d88381" }];
+    const options = buildFilterOptions(tasks, rawParams);
+    const chips = activeChips(rawParams, defaults, options, BOARD_STRINGS.en);
+    expect(chips).toHaveLength(1);
+    expect(chips[0]).toMatchObject({ value: "URGENT", color: "#d88381" });
+    expect(chips[0]!.clear(rawParams).labels).toEqual([]);
+    expect(activeChips({ ...EMPTY_PARAMS, labels: ["   "] }, defaults, options, BOARD_STRINGS.en)).toEqual([]);
+
+    // toggleLabelItem normalizes on add, ignores blanks, and collapses duplicates on toggle.
+    expect(toggleLabelItem(["  "], "  New   Tag  ")).toEqual(["New Tag"]);
+    expect(toggleLabelItem(["Urgent"], "   ")).toEqual(["Urgent"]);
+    expect(toggleLabelItem(["Urgent", "URGENT"], "urgent")).toEqual([]);
   });
 
   it("resolves switches that follow the settings", () => {

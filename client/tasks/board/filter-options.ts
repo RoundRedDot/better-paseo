@@ -1,7 +1,7 @@
 import { filterLanes, withSubagentCards, type TasksHandle, type WorkspaceOption } from "../data";
 import { fallbackLabelColor, labelKey, normalizeLabelName } from "../label-colors";
 import { EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../model";
-import { toggleItem, toggleLabelItem, type BoardDefaults, type BoardParams } from "./params";
+import { canonicalizeLabels, toggleItem, toggleLabelItem, type BoardDefaults, type BoardParams } from "./params";
 import { matchesSearch, searchWords } from "./search";
 import type { BoardStrings } from "./strings";
 
@@ -334,13 +334,13 @@ export interface ChipGroup {
 export function activeChips(params: BoardParams, defaults: BoardDefaults, options: FilterOptions, strings: BoardStrings): ActiveChip[] {
   const name = (list: FilterOption[], id: string) => list.find((option) => option.id === id)?.label ?? id;
   const chips: ActiveChip[] = [
-    ...params.labels.map((id) => {
+    ...canonicalizeLabels(params.labels).map((id) => {
       const key = labelKey(id);
       const matched = options.labels.find((label) => labelKey(label.id) === key);
       return {
-        key: `label:${id}`,
+        key: `label:${key}`,
         kind: strings.labels,
-        value: matched?.label ?? normalizeLabelName(id),
+        value: matched?.label ?? id,
         group: "label" as const,
         color: matched?.color ?? null,
         clear: (p: BoardParams) => ({ ...p, labels: toggleLabelItem(p.labels, id) }),

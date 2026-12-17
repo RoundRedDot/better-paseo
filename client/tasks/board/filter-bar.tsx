@@ -12,7 +12,7 @@ import { CornerBadge, HoverPressable, RollingTotal, WindowSegments, RoundButton,
 import { HAIRLINE, MOTION } from "./board-style";
 import { FILTER_ICONS, activeChips, clearedParams, emptyGroupsIcon, groupChips, isChipGroup, shownFilterOptions, toggleProject, type ActiveChip, type ChipGroup, type ChipGroupKind, type FilterOptions } from "./filter-options";
 import { iconlessProjects, useRequestProjectIcons } from "./project-icons";
-import { activeFilterCount, resolveBoardParams, toggleItem, toggleLabelItem } from "./params";
+import { activeFilterCount, canonicalizeLabels, resolveBoardParams, toggleItem, toggleLabelItem } from "./params";
 import { sortLabel } from "./strings";
 import { PROJECT_MENU_WIDTH, agentMenuSections, chipGroupMenuSections, hostMenuSections, labelMenuSections, laneWidthMenuSections, projectMenuSections, sortMenuSections, workspaceMenuSections } from "./board-menus";
 import { CascadeMenu, MenuBoundsContext } from "../../ui/menu/cascade-menu";
@@ -567,7 +567,7 @@ function DesktopFilterBarView(props: {
     workspace: strings.workspace + count(params.workspaceIds),
     agent: strings.agent + count(params.providers),
     host: strings.host + count(params.hosts),
-    label: strings.labels + count(params.labels),
+    label: strings.labels + count(canonicalizeLabels(params.labels)),
     sort: params.sort ? sortLabel(params.sort, strings) : strings.sort,
     laneWidth: strings.laneWidth.names[board.laneWidth],
   };
