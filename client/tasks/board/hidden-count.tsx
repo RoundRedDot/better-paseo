@@ -106,6 +106,12 @@ export function HiddenCount({ tasks, theme, language, fields, compact = false, o
     </View>)}
   </>;
   const touch = Platform.OS !== "web";
+  const buttonSize = touch ? 36 : 28;
+  const buttonFrame = { height: buttonSize, marginVertical: touch ? -8 : -4, borderRadius: 7 };
+  const overviewHover = overview && !touch;
+  const countStyle = overviewHover
+    ? { ...buttonFrame, paddingHorizontal: 6, marginHorizontal: -4, gap: 7 }
+    : { ...inlineTextStyle, gap: 3 };
   const scale = useTasksFontScale();
   const anchor = useRef<View>(null);
   useLayoutEffect(() => {
@@ -115,8 +121,8 @@ export function HiddenCount({ tasks, theme, language, fields, compact = false, o
   }, [label, overview]);
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }} {...(Platform.OS === "web" ? { onClick: (event: React.MouseEvent) => event.stopPropagation() } : {})}>
     <Pressable ref={anchor} {...(overview ? tipProps(label) : undefined)} testID="hidden-tasks-count" accessibilityRole="button" accessibilityLabel={label} onPress={() => { scrollMetrics.current = { content: 0, viewport: 0, offset: 0 }; setHasMore(false); setOpen(true); }} hitSlop={overview ? { top: 8, bottom: 8, left: 8, right: 4 } : 8} {...hoverProps}
-      style={({ pressed }) => ({ ...inlineTextStyle, flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: hoverFill(theme.colors.surface0, theme.colors.foreground, hovered, pressed, "transparent") })}>
-      <View style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center" }}>
+      style={({ pressed }) => ({ ...countStyle, flexDirection: "row", alignItems: "center", backgroundColor: hoverFill(theme.colors.surface0, theme.colors.foreground, hovered, pressed, "transparent") })}>
+      <View style={{ width: overviewHover ? dot : 14, height: 14, alignItems: "center", justifyContent: "center" }}>
         <View style={{ width: dot, height: dot, borderRadius: dot / 2, backgroundColor: taskTokens(theme).card.archiveBorder }} />
       </View>
       <Text style={{ fontSize: HOST_FONT.sm, color: theme.colors.foregroundMuted, fontVariant: ["tabular-nums"] }}>{tasks.length}</Text>
@@ -130,7 +136,7 @@ export function HiddenCount({ tasks, theme, language, fields, compact = false, o
         base={theme.colors.surface0}
         foreground={theme.colors.foreground}
         onPress={onClearFilters}
-        style={{ width: touch ? 36 : 28, height: touch ? 36 : 28, marginVertical: touch ? -8 : -4, borderRadius: 7, alignItems: "center", justifyContent: "center" }}
+        style={{ ...buttonFrame, width: buttonSize, alignItems: "center", justifyContent: "center" }}
       >
         <Icon name="RotateCcw" size={16} color={theme.colors.foregroundMuted} />
       </HoverControl>
