@@ -18,7 +18,7 @@ import type { BlockEntry, DetailsShellValue } from "../contracts";
 import { useEnhancerPreferences } from "../../preferences";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { DETAILS_BREAKPOINTS } from "../layout-model";
-import { useZoomedTokens } from "../../ui/text-zoom";
+import { zoomTokens } from "../../ui/text-zoom";
 import { SHEET_EDGE, sheetIconRowInset } from "../../ui/tokens/sheet";
 
 /** Header height and its buttons: touch, then pointer. The phone drawer's header, two lines like the host sheet's, is 64. */
@@ -59,7 +59,7 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
     : { left: horizontalInset ?? space.sm, right: horizontalInset ?? space.sm };
   const tabletSide = shell.form === "side" && (Platform.OS === "ios" && Platform.isPad
     || Platform.OS !== "web" && Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter);
-  const pathType = useZoomedTokens(tokens).typography.mono;
+  const pathType = zoomTokens(tokens, 0).typography.mono;
   const titleStyle = [
     styles.title,
     unselectable,

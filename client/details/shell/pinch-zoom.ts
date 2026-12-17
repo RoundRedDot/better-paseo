@@ -1,5 +1,5 @@
 /**
- * A pinch on a native details panel's body sets its absolute text size.
+ * A pinch on a native details panel's body sets its text zoom.
  *
  * It reads the raw touches (`onTouchStart` / `onTouchMove` / `onTouchEnd`),
  * which reach the body whoever holds the responder: the drawer's own drag
@@ -7,7 +7,7 @@
  * native scroller. As the second finger lands the body is held still, so the
  * fingers moving apart do not scroll it; the scroller is let go as they lift.
  *
- * A body of ordinary length lays out again at each whole point the pinch
+ * A body of ordinary length lays out again at each step the pinch
  * passes. A longer one (`LIVE_LIMIT`) only counts the size on the badge until
  * the fingers lift and then lays out once: a 2,852-line output took over a
  * second per point on the iOS simulator. A preview scale was no way out: one
@@ -26,7 +26,7 @@ import type { DetailsZoom } from "../contracts";
 import type { PreviewScroller } from "../../ui/preview-scroller";
 import { pinchZoom } from "../../ui/text-zoom";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
-import { clampDetailsFontSize } from "../../../shared/preferences-settings";
+import { clampDetailsZoom, DETAILS_ZOOM_STEP } from "../../../shared/preferences-settings";
 
 /** How long the size stays up after the fingers lift, with its reset. */
 export const ZOOM_BADGE_MS = 2000;
@@ -45,13 +45,13 @@ export const LIVE_LIMIT = 4000;
 export const IOS_TEXT_LIMIT_PX = 2 ** 18;
 
 /**
- * The largest absolute size that keeps content `height` tall at size `from`
+ * The largest zoom percentage that keeps content `height` tall at size `from`
  * within the iOS text limit.
  */
 export function zoomCap(from: number, height: number, scale = PixelRatio.get(), os = Platform.OS): number {
   if (os !== "ios" || height <= 0) return Infinity;
   const fits = Math.floor((from * IOS_TEXT_LIMIT_PX * 0.95) / (height * scale));
-  return Math.max(from, fits);
+  return Math.max(from, Math.floor(fits / DETAILS_ZOOM_STEP) * DETAILS_ZOOM_STEP);
 }
 
 interface Point {
@@ -237,7 +237,7 @@ export function usePinchZoom(zoom: DetailsZoom | undefined, scroller: PreviewScr
     const current = pending.current ?? zoom?.current() ?? 0;
     // A stale height may still describe the smaller size before its layout.
     // Keep that cap until the new height arrives, but always allow shrinking.
-    return Math.min(Math.max(current, cap), clampDetailsFontSize(current + direction));
+    return Math.min(Math.max(current, cap), clampDetailsZoom(current + direction * DETAILS_ZOOM_STEP));
   };
   // The toolbar shows the size itself: its steps update the badge only while it is up.
   const setSize = (next: number, show = true) => {

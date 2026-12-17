@@ -903,7 +903,7 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
   // iOS text sets its size only as it draws, so a new zoom mounts the content
   // again: text kept the old size's frame, and a command band cut its last line.
   const textZoom = useContext(TextZoomContext);
-  const redrawKey = Platform.OS === "ios" && typeof textZoom === "number" ? textZoom : undefined;
+  const redrawKey = Platform.OS === "ios" ? (typeof textZoom === "number" ? textZoom : textZoom.scale) : undefined;
   // An opened work step pins its row to the body's top (`sticky-step.tsx`).
   const [nativeSticky] = useState(() => createNativeStickySource({
     content: () => (scroller.ref.current as unknown as { getInnerViewRef?(): unknown } | null)?.getInnerViewRef?.() ?? null,

@@ -19,7 +19,7 @@ import type { ExtendedThemeTokens } from "../../components/theme-tokens";
 import { space } from "../../components/theme-tokens";
 import { CopyOverflowContext, SpokenLabelsContext, ToolbarPagerContext, ToolbarButton, ToolbarGapContext, ToolbarItem, ToolbarMetricsContext, ToolbarNumber, TooltipAlignContext } from "../../ui/toolbar-button";
 import { useEnhancerPreferences } from "../../preferences";
-import { DETAILS_FONT_SIZE_MIN, DETAILS_FONT_SIZE_MAX } from "../../../shared/preferences-settings";
+import { DETAILS_ZOOM_MIN, DETAILS_ZOOM_MAX, DETAILS_ZOOM_STEP } from "../../../shared/preferences-settings";
 import type { DetailsShellValue } from "../contracts";
 import { DETAILS_BREAKPOINTS } from "../layout-model";
 import { HEADER_BUTTONS } from "./details-header";
@@ -29,7 +29,7 @@ import type { DetailsZoomControls, ZoomControls } from "../shell/zoom-controls";
 export const DETAILS_TOOLBAR = { touch: 44, pointer: 36 } as const;
 const PADDING = space.md;
 const GAP = space.xs;
-const PAGE_PERCENT_WIDTH = 48;
+const PERCENT_WIDTH = 48;
 /** Between the left group and the copies. */
 const SPLIT = space.sm;
 const TEXT_SMALLER: PluginIcon = {
@@ -136,7 +136,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
     setPagers((value) => value + 1);
     return () => setPagers((value) => value - 1);
   }, []);
-  const { detailsFontSize } = useEnhancerPreferences();
+  const { detailsZoomPercent } = useEnhancerPreferences();
   const window = useWindowDimensions();
   const fullscreen = Math.min(window.width, window.height) < DETAILS_BREAKPOINTS.drawerEnter
     ? null : fullscreenButton(shell);
@@ -152,7 +152,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
   const page = !textSize;
   const controls = useBodyZoomControls(page || Platform.OS !== "web" ? shell.zoomControls : undefined);
   const zoomWidth = controls ? measuredZoomWidth : 0;
-  const extraWidth = page ? PAGE_PERCENT_WIDTH - metrics.button : 0;
+  const extraWidth = controls ? PERCENT_WIDTH - metrics.button : 0;
   const registry = useCopyOverflow(tokens.success);
   const { counts } = registry;
   // A translate button that registers folds with the copies and is counted with them.
@@ -193,15 +193,15 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
               />
             ) : null}
             {textSize && Platform.OS === "web" && shell.pointer && shell.zoom ? <>
-              <ToolbarItem label="Decrease text size" disabled={detailsFontSize <= DETAILS_FONT_SIZE_MIN}
-                onPress={() => shell.zoom!.commit(detailsFontSize - 1)} tokens={tokens} iconSize={metrics.icon}>
+              <ToolbarItem label="Decrease text size" disabled={detailsZoomPercent <= DETAILS_ZOOM_MIN}
+                onPress={() => shell.zoom!.commit(detailsZoomPercent - DETAILS_ZOOM_STEP)} tokens={tokens} iconSize={metrics.icon}>
                 <Icon icon={TEXT_SMALLER} size={metrics.icon} color={tokens.foregroundMuted} />
               </ToolbarItem>
-              <ToolbarItem label="Reset zoom" onPress={() => shell.zoom!.commit(shell.zoom!.base)} tokens={tokens}>
-                <ToolbarNumber tokens={tokens}>{detailsFontSize}</ToolbarNumber>
+              <ToolbarItem label="Reset zoom" insetFillWidth={PERCENT_WIDTH} onPress={() => shell.zoom!.commit(shell.zoom!.base)} tokens={tokens}>
+                <ToolbarNumber tokens={tokens}>{`${detailsZoomPercent}%`}</ToolbarNumber>
               </ToolbarItem>
-              <ToolbarItem label="Increase text size" disabled={detailsFontSize >= DETAILS_FONT_SIZE_MAX}
-                onPress={() => shell.zoom!.commit(detailsFontSize + 1)} tokens={tokens} iconSize={metrics.icon}>
+              <ToolbarItem label="Increase text size" disabled={detailsZoomPercent >= DETAILS_ZOOM_MAX}
+                onPress={() => shell.zoom!.commit(detailsZoomPercent + DETAILS_ZOOM_STEP)} tokens={tokens} iconSize={metrics.icon}>
                 <Icon icon={TEXT_LARGER} size={metrics.icon} color={tokens.foregroundMuted} />
               </ToolbarItem>
             </> : null}
@@ -213,8 +213,8 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
                     onPress={() => controls.step(-1)} tokens={tokens} iconSize={metrics.icon}>
                     <Icon {...(page ? { name: "ZoomOut" } : { icon: TEXT_SMALLER })} size={metrics.icon} color={tokens.foregroundMuted} />
                   </ToolbarItem>
-                  <ToolbarItem label="Reset zoom" insetFillWidth={page ? PAGE_PERCENT_WIDTH : undefined} onPress={() => controls.reset()} tokens={tokens}>
-                    <ToolbarNumber tokens={tokens}>{page ? `${controls.size}%` : controls.size}</ToolbarNumber>
+                  <ToolbarItem label="Reset zoom" insetFillWidth={PERCENT_WIDTH} onPress={() => controls.reset()} tokens={tokens}>
+                    <ToolbarNumber tokens={tokens}>{`${controls.size}%`}</ToolbarNumber>
                   </ToolbarItem>
                   <ToolbarItem label={page ? "Zoom in" : "Increase text size"} disabled={!controls.canIncrease}
                     onPress={() => controls.step(1)} tokens={tokens} iconSize={metrics.icon}>

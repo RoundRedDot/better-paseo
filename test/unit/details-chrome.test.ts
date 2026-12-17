@@ -257,9 +257,7 @@ describe("details header", () => {
     expect(StyleSheet.flatten(title.props.style).lineHeight).toBeUndefined();
   });
 
-  it.each([{ zoom: { scale: 0.75 }, size: 12, lineHeight: 18 },
-    { zoom: { scale: 1.25 }, size: 20, lineHeight: 30 },
-    { zoom: 17, size: 17, lineHeight: 26 }])("sizes the file path like preview text at $size", ({ zoom, size, lineHeight }) => {
+  it.each([{ scale: 0.6 }, { scale: 1.9 }])("keeps the path size stable at scale $scale", (zoom) => {
     const sizedTokens = { ...tokens, typography: { ...tokens.typography,
       mono: { ...tokens.typography.mono, size: 16, lineHeight: 24 } } };
     const root = mount(h(TextZoomContext.Provider, { value: zoom }, h(DetailsHeader, {
@@ -267,7 +265,7 @@ describe("details header", () => {
       tokens: sizedTokens,
     })));
     const title = byId(root, "details-header-title").findByType("Text" as never);
-    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontSize: size, lineHeight, fontFamily: tokens.fontMono });
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontSize: 16, lineHeight: 24, fontFamily: tokens.fontMono });
   });
 
   it.each([[true, 12], [false, 14], [true, 18], [false, 20]] as const)("uses the host UI size in a desktop side header (titleMono=%s, size=%s)", (titleMono, size) => {
@@ -543,17 +541,17 @@ describe("details toolbar", () => {
   it("offers desktop text size steps and reset in the toolbar", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const commit = vi.fn();
-    const value = shell({ pointer: true, zoom: { base: 14, current: () => 14, preview() {}, commit } });
+    const value = shell({ pointer: true, zoom: { base: 100, current: () => 100, preview() {}, commit } });
     const root = mount(details(rowPreview(callout(bash)), value));
     const start = byId(root, "details-toolbar-start");
     expect(labels(start).slice(0, 4)).toEqual(["Do not wrap lines", "Decrease text size", "Reset zoom", "Increase text size"]);
     act(() => find(root, "Increase text size").props.onPress());
     act(() => find(root, "Decrease text size").props.onPress());
     act(() => find(root, "Reset zoom").props.onPress());
-    expect(commit.mock.calls).toEqual([[15], [13], [14]]);
-    act(() => updateEnhancerPreferences({ detailsFontSize: 9 }));
+    expect(commit.mock.calls).toEqual([[110], [90], [100]]);
+    act(() => updateEnhancerPreferences({ detailsZoomPercent: 60 }));
     expect(find(root, "Decrease text size").props.disabled).toBe(true);
-    act(() => updateEnhancerPreferences({ detailsFontSize: 26 }));
+    act(() => updateEnhancerPreferences({ detailsZoomPercent: 190 }));
     expect(find(root, "Increase text size").props.disabled).toBe(true);
   });
 });

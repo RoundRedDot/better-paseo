@@ -772,7 +772,7 @@ function GroupedPreview({ calls, resolvePath, path, onViewImage, ...rest }: Grou
 
 function FileTitlePath(props: React.ComponentProps<typeof PathText>) {
   const { tokens, path } = props;
-  const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } }, path);
+  const open = useFilePreview({ tokens }, path);
   const { copy } = useCopy();
   const openFile = open ? (absolutePath: string) => open(absolutePath, () => void copy(path, { feedback: "toast" })) : undefined;
   return <PathText {...props} onOpen={props.onOpen ?? openFile} />;
@@ -781,7 +781,7 @@ function FileTitlePath(props: React.ComponentProps<typeof PathText>) {
 function ToolPreviewPath({ path, tokens }: { path: string; tokens: ExtendedThemeTokens }) {
   const preview = useContext(PreviewActionsContext);
   const chrome = useContext(PreviewChromeContext);
-  const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } }, path);
+  const open = useFilePreview({ tokens }, path);
   const onOpen = open ? () => {
     if (open(path, undefined, undefined, { surviveUnmount: chrome === "hover" }) && chrome === "hover") preview?.close();
   } : undefined;
@@ -1076,7 +1076,7 @@ function CodeHeaderPath({
   onReveal?: () => void;
   hoverPreview?: boolean;
 }) {
-  const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } });
+  const open = useFilePreview({ tokens });
   return (
     <View style={codeHeaderStyles.row}>
       <PathText

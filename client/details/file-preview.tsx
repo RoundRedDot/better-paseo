@@ -6,7 +6,7 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { isHtmlPath, revealPathRpc } from "../../shared/file-rpc";
 import { isMarkdownPath, isPdfPath, isSvgPath, pdfFileRpc, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
 import { copyOpenerFallback, fileOpenError } from "../i18n/file-open-error";
-import { BlockPlacementContext, DETAILS_FONT_SIZE_REFERENCE, DetailsShellContext, type BlockEntry, type DetailsShellValue, type DetailsZoom } from "./contracts";
+import { BlockPlacementContext, DetailsShellContext, type BlockEntry, type DetailsShellValue, type DetailsZoom } from "./contracts";
 import { createZoomControls } from "./shell/zoom-controls";
 import { PageFrame } from "./page-frame";
 import { registerBlock } from "./block-registry";
@@ -18,7 +18,7 @@ import type { RenderContext } from "../components/markdown/render/context";
 import { fileLocation, resolveLocalLink } from "../components/markdown/render/local-path";
 import { MarkdownView } from "../components/markdown/markdown-view";
 import { DetailsBodyScrolledContext, HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext, usePanelWrap, type PreviewActions } from "../ui/hover-preview";
-import { TextZoomContext } from "../ui/text-zoom";
+import { TextZoomContext, zoomTokens, useZoomedTokens } from "../ui/text-zoom";
 import { ToolbarActionButton, ToolbarCopyButton, ToolbarFoldButton } from "../ui/toolbar-button";
 import { PreviewLines } from "../ui/preview-lines";
 import { selectionColorProps } from "../components/text-selection";
@@ -28,7 +28,7 @@ import { useHomeDirectory } from "../state/home-directory";
 import { space } from "../components/theme-tokens";
 import { TYPE } from "../ui/tokens/typography";
 import { getEnhancerPreferences, updateEnhancerPreferences, useEnhancerPreferences } from "../preferences";
-import { clampDetailsFontSize, DETAILS_FONT_SIZE_DEFAULT } from "../../shared/preferences-settings";
+import { clampDetailsZoom, DETAILS_ZOOM_DEFAULT } from "../../shared/preferences-settings";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { NoComposerContext } from "../ui/chat-composer";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
@@ -65,9 +65,7 @@ export function fileErrorText(errorKind: TextFileErrorKind | null, error: string
   return errorKind === "read_failed" ? `${message}: ${error}` : message;
 }
 
-type FilePreviewContext = Pick<RenderContext, "tokens" | "variant" | "onRevealPath"> & {
-  metrics: Pick<RenderContext["metrics"], "bodySize">;
-};
+type FilePreviewContext = Pick<RenderContext, "tokens" | "onRevealPath">;
 
 interface PreviewTarget {
   agentId: string;
@@ -151,7 +149,7 @@ const NO_STEP = { previous: false, next: false } as const;
  * own, with no neighbours to step to and nothing to widen.
  */
 function SidebarFileShell({ file, close }: { file: SidebarFile; close(): void }) {
-  const { tokens } = file.context;
+  const tokens = zoomTokens(file.context.tokens, 0);
   const capabilities = useInputCapabilities();
   const paths = useContext(PathContext);
   const fallbackHome = useHomeDirectory(paths.home === undefined && !paths.foreign);
@@ -159,19 +157,18 @@ function SidebarFileShell({ file, close }: { file: SidebarFile; close(): void })
   const read = useTextFile(file.path, file.remoteHostId);
   const shownPath = read?.status === "ready" && read.path ? read.path : file.path;
   const [wrapOn, toggleWrap] = usePanelWrap();
-  const { detailsFontSize } = useEnhancerPreferences();
-  // Web sets the text size from the toolbar; a phone keeps the sidebar's own size.
+  const { detailsZoomPercent } = useEnhancerPreferences();
   const web = Platform.OS === "web";
   const zoom = useMemo<DetailsZoom | undefined>(() => web ? {
-    base: DETAILS_FONT_SIZE_DEFAULT,
-    current: () => getEnhancerPreferences().detailsFontSize,
+    base: DETAILS_ZOOM_DEFAULT,
+    current: () => getEnhancerPreferences().detailsZoomPercent,
     preview: noop,
     commit(next) {
-      const size = clampDetailsFontSize(next);
-      if (getEnhancerPreferences().detailsFontSize !== size) updateEnhancerPreferences({ detailsFontSize: size });
+      const size = clampDetailsZoom(next);
+      if (getEnhancerPreferences().detailsZoomPercent !== size) updateEnhancerPreferences({ detailsZoomPercent: size });
     },
   } : undefined, [web]);
-  const textZoom = web && detailsFontSize !== DETAILS_FONT_SIZE_REFERENCE ? { scale: detailsFontSize / DETAILS_FONT_SIZE_REFERENCE } : 0;
+  const textZoom = useMemo(() => ({ scale: detailsZoomPercent / 100 }), [detailsZoomPercent]);
   const title = shortenHome(shownPath, home);
   const entry = useMemo<BlockEntry>(() => ({
     id: `${SIDEBAR_FILE_AGENT}:${file.path}`, agentId: SIDEBAR_FILE_AGENT, at: 0, kind: "tool", seq: 0,
@@ -532,7 +529,8 @@ window.addEventListener("keydown", function (event) {
 </script>`;
 
 const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, reveal, bundle, remoteHostId, onSidebarBack }: { onSidebarBack?: () => void; remoteHostId?: string; agentId?: string; at?: number; bundle?: boolean; path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
-  const { tokens, metrics, variant } = context;
+  const tokens = zoomTokens(context.tokens, 0);
+  const bodyTokens = useZoomedTokens(tokens);
   const { language } = useEnhancerPreferences();
   // Opening reveals the file on the daemon's machine, which a phone cannot see: as the image viewer, no button there.
   const capabilities = useInputCapabilities();
@@ -571,17 +569,17 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
   const text = file?.text ?? null;
   const lines = useMemo(() => text?.split("\n") ?? [], [text]);
   const mono = useMemo(() => ({
-    color: tokens.foreground,
-    fontFamily: tokens.fontMono,
-    fontSize: tokens.typography.mono.size,
-    lineHeight: tokens.typography.mono.lineHeight,
-  }), [tokens.foreground, tokens.fontMono, tokens.typography.mono.size, tokens.typography.mono.lineHeight]);
+    color: bodyTokens.foreground,
+    fontFamily: bodyTokens.fontMono,
+    fontSize: bodyTokens.typography.mono.size,
+    lineHeight: bodyTokens.typography.mono.lineHeight,
+  }), [bodyTokens.foreground, bodyTokens.fontMono, bodyTokens.typography.mono.size, bodyTokens.typography.mono.lineHeight]);
   const htmlShown = !bundle && text !== null && !markdown && (html || svg) && !raw;
   let body: React.ReactNode;
   if (bundle) {
     body = <Text selectable {...selectionColorProps()} style={mono}>{path}</Text>;
   } else if (text !== null && markdown && !raw) {
-    body = <MarkdownView text={text} tokens={tokens} variant={variant} size={metrics.bodySize} onRevealPath={reveal} />;
+    body = <MarkdownView text={text} tokens={tokens} variant="document" onRevealPath={reveal} />;
   } else if (htmlShown && HtmlFrame) {
     const htmlSource = svg ? wrapSvgHtml(text, tokens.isDark) : text;
     body = (
@@ -594,7 +592,7 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
       </View>
     );
   } else if (text !== null) {
-    body = <PreviewLines text={text} lines={lines} tokens={tokens} style={mono} />;
+    body = <PreviewLines text={text} lines={lines} tokens={bodyTokens} style={mono} />;
   } else {
     const message = file?.status === "error" ? fileErrorText(file.errorKind, file.error, language, file.path ?? shownPath) : say(STRINGS.loading, language);
     body = <View style={{ paddingVertical: space.md }}>

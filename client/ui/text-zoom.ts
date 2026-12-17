@@ -1,27 +1,17 @@
-/**
- * Text sizing for native details, resolved by the shell relative to the
- * timeline body size. Prose and monospace use that resolved size.
- *
- * Content inside the drawer reads its sizes from the row's tokens, which the
- * drawer cannot replace. The components that draw text sizes from
- * `typography.content` or `typography.mono` call `useZoomedTokens` instead,
- * which sets both under `TextZoomContext`.
- */
+/** Preview text scales from the timeline’s separate body and monospace sizes. */
 import { createContext, useContext } from "react";
 import { StyleSheet, type StyleProp, type TextStyle } from "react-native";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
 import type { BlockMetrics, Typography } from "./tokens/typography";
-import { clampDetailsFontSize } from "../../shared/preferences-settings";
+import { clampDetailsZoom } from "../../shared/preferences-settings";
 
-/**
- * The absolute size reached by a pinch, rounded to whole points.
- */
+/** Snap a pinch to the same steps as the toolbar. */
 export function pinchZoom(startSize: number, scale: number): number {
   if (!(scale > 0)) return startSize;
-  return clampDetailsFontSize(Math.round(startSize * scale));
+  return clampDetailsZoom(startSize * scale);
 }
 
-export type TextZoom = number | { scale: number };
+export type TextZoom = number | { scale: number; source?: ExtendedThemeTokens };
 
 export function zoomTypography(typography: Typography, zoom: TextZoom): Typography {
   if (zoom === 0) return typography;
@@ -41,7 +31,7 @@ export function zoomTypography(typography: Typography, zoom: TextZoom): Typograp
   };
 }
 
-/** The native details' resolved size; 0 leaves timeline typography unchanged. */
+/** 0 leaves timeline typography unchanged. */
 export const TextZoomContext = createContext<TextZoom>(0);
 
 // One object per tokens and zoom, so memoised children see the same tokens
@@ -50,8 +40,10 @@ const zoomed = new WeakMap<ExtendedThemeTokens, Map<string | number, ExtendedThe
 const origin = new WeakMap<ExtendedThemeTokens, ExtendedThemeTokens>();
 
 export function zoomTokens(tokens: ExtendedThemeTokens, zoom: TextZoom): ExtendedThemeTokens {
-  const base = origin.get(tokens) ?? tokens;
-  if (zoom === 0) return base;
+  // A file opened from an older row may hold tokens from before a host font change.
+  const given = typeof zoom === "number" ? tokens : zoom.source ?? tokens;
+  const base = origin.get(given) ?? given;
+  if (zoom === 0 || (typeof zoom !== "number" && zoom.scale === 1)) return base;
   let byZoom = zoomed.get(base);
   if (!byZoom) {
     byZoom = new Map();
@@ -78,7 +70,7 @@ export function useZoomedTokens(tokens: ExtendedThemeTokens): ExtendedThemeToken
 }
 
 /**
- * A text style built from timeline tokens, set to the details' absolute size.
+ * Apply the zoom once to a style built from timeline tokens.
  */
 export function zoomTextStyle(style: StyleProp<TextStyle>, zoom: TextZoom): StyleProp<TextStyle> {
   if (zoom === 0) return style;
@@ -91,9 +83,8 @@ export function zoomTextStyle(style: StyleProp<TextStyle>, zoom: TextZoom): Styl
 }
 
 /**
- * Block sizes (a question, a checklist) under the details' zoom. Native zoom
- * is the absolute body size: the label takes it and every other step keeps
- * its share of the label. The web's scale moves each step by itself.
+ * Scale each block step independently. For an absolute size, derive the
+ * ratio from the label so the other steps keep their proportions.
  */
 export function zoomBlockMetrics(block: BlockMetrics, zoom: TextZoom): BlockMetrics {
   if (zoom === 0) return block;

@@ -24,7 +24,7 @@ export function ZoomBadge({ page = false, size, onReset, onStep, onInteraction, 
 }) {
   const { language } = useEnhancerPreferences();
   const mobile = Platform.OS !== "web";
-  const label = page ? `${size}%` : `${toolbarLabel("Text size", language)} ${size}`;
+  const label = page ? `${size}%` : `${toolbarLabel("Text size", language)} ${size}%`;
   const reset = toolbarLabel("Reset", language);
   return (
     <View pointerEvents="box-none" style={styles.slot}>

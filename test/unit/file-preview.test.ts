@@ -322,9 +322,13 @@ describe("file links in the timeline", () => {
     expect(button("More")).toBeUndefined();
     for (const label of ["Open containing folder", "Open file", "Copy path", "Copy file content"]) expect(button(label)).toBeDefined();
     // The toolbar sets the details text size.
-    const size = getEnhancerPreferences().detailsFontSize;
+    const size = getEnhancerPreferences().detailsZoomPercent;
+    expect(texts(button("Reset zoom"))).toBe("100%");
     act(() => button("Increase text size").props.onPress());
-    expect(getEnhancerPreferences().detailsFontSize).toBe(size + 1);
+    expect(getEnhancerPreferences().detailsZoomPercent).toBe(size + 10);
+    expect(texts(button("Reset zoom"))).toBe("110%");
+    act(() => button("Reset zoom").props.onPress());
+    expect(getEnhancerPreferences().detailsZoomPercent).toBe(100);
     act(() => button("Open containing folder").props.onPress());
     expect(state.browser).toHaveBeenCalledWith({ cwd: "/repo", path: "/repo/notes.md", reveal: true });
     // Without a column around it the page fills its own box.
@@ -393,7 +397,7 @@ describe("file links in the timeline", () => {
 
   it.each(["ios", "android", "web"])("shares page zoom between pinch and buttons without changing text on %s", async (os) => {
     platform.__rnMockOS = "web";
-    updateEnhancerPreferences({ blockDetails: true, detailsFontSize: 19 });
+    updateEnhancerPreferences({ blockDetails: true, detailsZoomPercent: 140 });
     state.read.mockResolvedValueOnce({ path: "/repo/page.html", text: "<p>Page</p>", bytes: 11, error: null });
     act(() => { renderer = TestRenderer.create(React.createElement(SidebarFilePanel, { taskId: "zoom" },
       React.createElement(MarkdownView, { text: "[Page](/repo/page.html)", tokens, variant: "document", onRevealPath: reveal }))); });
@@ -441,7 +445,7 @@ describe("file links in the timeline", () => {
     expect(frame.props.html).toBe(html);
     tap("View source");
     expect(button("Zoom in")).toBeUndefined();
-    expect(getEnhancerPreferences().detailsFontSize).toBe(19);
+    expect(getEnhancerPreferences().detailsZoomPercent).toBe(140);
     state.post.mockReset();
   });
 
@@ -506,7 +510,7 @@ describe("file links in the timeline", () => {
     };
     state.read.mockResolvedValueOnce(reply);
     function FileLink() {
-      const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: 14 } });
+      const open = useFilePreview({ tokens });
       return React.createElement("button", { onPress: () => open?.(reply.path, onMissing, onUnreadable) });
     }
     act(() => {
@@ -860,7 +864,7 @@ describe("file links in the timeline", () => {
     platform.__rnMockOS = "ios";
     state.readPdf.mockResolvedValueOnce({ path: "/tmp/outside.pdf", base64: null, bytes: 1024, error: null, inWorkspace: false });
     function Trigger() {
-      const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: 14 } });
+      const open = useFilePreview({ tokens });
       return React.createElement("button", { onPress: () => open?.("/tmp/outside.pdf") });
     }
     act(() => {

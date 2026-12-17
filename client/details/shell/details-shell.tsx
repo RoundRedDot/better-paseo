@@ -22,7 +22,7 @@ import { Animated, Modal, Platform, StyleSheet, View, useWindowDimensions, type 
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
-import { DETAILS_FONT_SIZE_REFERENCE, DetailsShellContext, type BlockEntry, type Detent, type DetailsForm, type DetailsShellValue, type DetailsZoom } from "../contracts";
+import { DetailsShellContext, type BlockEntry, type Detent, type DetailsForm, type DetailsShellValue, type DetailsZoom } from "../contracts";
 import { SelectionTranslationScope } from "../../translation/ui";
 import { TranslationSettingsParentCloseContext } from "../../translation/navigation";
 import { useBlock, useBlockList } from "../block-registry";
@@ -55,9 +55,7 @@ import { BottomDrawer } from "./bottom-drawer";
 import { FloatingPanel } from "./floating-panel";
 import { SidePanel, sideWidth } from "./side-panel";
 import type { Entrance } from "./bottom-panel";
-import { clampDetailsFontSize, DETAILS_FONT_SIZE_DEFAULT } from "../../../shared/preferences-settings";
-
-// Keep the scale of saved sizes when the initial and reset value changes.
+import { clampDetailsZoom, DETAILS_ZOOM_DEFAULT, DETAILS_ZOOM_STEP } from "../../../shared/preferences-settings";
 
 /** Where the open block sits among the navigable blocks: 1-based, 0 when it is not one. */
 export function navigationOf(list: readonly BlockEntry[], id: string): { index: number; count: number; first: string | null } {
@@ -378,21 +376,16 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   const bodyScroll = useMemo(() => createBodyScroll(), []);
   const zoomControls = useMemo(() => createZoomControls(), []);
 
-  const { detailsFontSize } = useEnhancerPreferences();
+  const { detailsZoomPercent } = useEnhancerPreferences();
   const [liveZoom, setLiveZoom] = useState<number | null>(null);
-  const zooms = Platform.OS !== "web";
   const window = useWindowDimensions();
   const tabletSize = Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter;
-  // Reset matches the timeline on native tablets. Phones and web keep their existing scale.
-  const reference = zooms && tabletSize ? DETAILS_FONT_SIZE_DEFAULT : DETAILS_FONT_SIZE_REFERENCE;
-  const textSize = liveZoom ?? detailsFontSize;
-  const textZoom = useMemo(() => zooms ? Math.round(tokens.typography.content.size * textSize / reference)
-    : textSize === reference ? 0 : { scale: textSize / reference },
-  [zooms, tokens.typography.content.size, textSize, reference]);
-  const zoomRef = useRef(textSize);
-  zoomRef.current = textSize;
+  const percent = liveZoom ?? detailsZoomPercent;
+  const textZoom = useMemo(() => ({ scale: percent / 100, source: tokens }), [percent, tokens]);
+  const zoomRef = useRef(percent);
+  zoomRef.current = percent;
   const zoom = useMemo<DetailsZoom>(() => ({
-    base: DETAILS_FONT_SIZE_DEFAULT,
+    base: DETAILS_ZOOM_DEFAULT,
     current: () => zoomRef.current,
     preview(next) {
       zoomRef.current = next;
@@ -400,7 +393,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     },
     commit(next) {
       zoomRef.current = next;
-      if (getEnhancerPreferences().detailsFontSize !== next) updateEnhancerPreferences({ detailsFontSize: next });
+      if (getEnhancerPreferences().detailsZoomPercent !== next) updateEnhancerPreferences({ detailsZoomPercent: next });
       setLiveZoom(null);
     },
   }), []);
@@ -420,7 +413,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
         const page = zoomControls.read();
         if (page) return change === 0 ? page.reset() : page.step(change);
         const zoom = keys.current.zoom;
-        zoom.commit(change === 0 ? zoom.base : clampDetailsFontSize(zoom.current() + change));
+        zoom.commit(change === 0 ? zoom.base : clampDetailsZoom(zoom.current() + change * DETAILS_ZOOM_STEP));
       },
       copyPrimary: () => {
         const primary = latest.current.entry.copies()[0];
@@ -478,7 +471,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
             <PreviewActionsContext.Provider value={actions}>
               <DetailsBodyScrolledContext.Provider value={bodyScrolled}>
               <DetailsBodyContext.Provider value={bodyScroll}>
-                <TimelineProseContext.Provider value={zooms || form === "drawer"}>
+                <TimelineProseContext.Provider value={true}>
                   <TextZoomContext.Provider value={textZoom}>
                     <View style={styles.content}>
                       <Animated.View testID="details-content" style={[styles.content, { opacity: slideOpacity, transform: [{ translateX: slide }] }] as never}>

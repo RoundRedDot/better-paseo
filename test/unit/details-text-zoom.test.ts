@@ -64,14 +64,14 @@ function inDrawer(zoom: number, child: React.ReactElement) {
 }
 
 describe("pinchZoom", () => {
-  it("scales an absolute size to whole points within 9–26", () => {
-    expect(pinchZoom(14, 1)).toBe(14);
-    expect(pinchZoom(14, 1.5)).toBe(21);
-    expect(pinchZoom(18, 0.5)).toBe(9);
-    expect(pinchZoom(14, 0.5)).toBe(9);
-    expect(pinchZoom(16, 3)).toBe(26);
-    expect(pinchZoom(20, 1.03)).toBe(21);
-    expect(pinchZoom(19, 0)).toBe(19);
+  it("snaps pinches to ten percentage points within 60–190%", () => {
+    expect(pinchZoom(100, 1)).toBe(100);
+    expect(pinchZoom(100, 1.5)).toBe(150);
+    expect(pinchZoom(180, 0.5)).toBe(90);
+    expect(pinchZoom(100, 0.5)).toBe(60);
+    expect(pinchZoom(160, 3)).toBe(190);
+    expect(pinchZoom(100, 1.03)).toBe(100);
+    expect(pinchZoom(110, 0)).toBe(110);
   });
 });
 
@@ -166,15 +166,20 @@ describe("in the drawer", () => {
   });
 });
 
-describe("detailsFontSize", () => {
-  it("defaults to 14 and stores a whole absolute size within 9–26", () => {
-    expect(DEFAULT_PREFERENCES.detailsFontSize).toBe(14);
-    expect(parsePreferences({}).detailsFontSize).toBe(14);
-    expect(parsePreferences({ detailsFontSize: 13 }).detailsFontSize).toBe(13);
-    expect(parsePreferences({ detailsFontSize: 17.4 }).detailsFontSize).toBe(17);
-    expect(parsePreferences({ detailsFontSize: 40 }).detailsFontSize).toBe(26);
-    expect(parsePreferences({ detailsFontSize: -9 }).detailsFontSize).toBe(9);
-    expect(parsePreferences({ detailsFontSize: "big" }).detailsFontSize).toBe(14);
+describe("detailsZoomPercent", () => {
+  it("starts at 100%, quantizes steps and migrates legacy sizes only once", () => {
+    expect(DEFAULT_PREFERENCES.detailsZoomPercent).toBe(100);
+    expect(parsePreferences({}).detailsZoomPercent).toBe(100);
+    for (const [size, percent] of [[9, 60], [13, 100], [14, 100], [17, 120], [26, 190]]) {
+      const migrated = parsePreferences({ detailsFontSize: size });
+      expect(migrated.detailsZoomPercent).toBe(percent);
+      expect(migrated).not.toHaveProperty("detailsFontSize");
+      expect(parsePreferences(migrated)).toEqual(migrated);
+    }
+    expect(parsePreferences({ detailsFontSize: "bad" }).detailsZoomPercent).toBe(100);
+    expect(parsePreferences({ detailsZoomPercent: 111, detailsFontSize: 17 }).detailsZoomPercent).toBe(110);
+    expect(parsePreferences({ detailsZoomPercent: 500 }).detailsZoomPercent).toBe(190);
+    expect(parsePreferences({ detailsZoomPercent: 1 }).detailsZoomPercent).toBe(60);
     expect(parsePreferences({ detailsTextZoom: 3 })).not.toHaveProperty("detailsTextZoom");
   });
 
@@ -186,9 +191,9 @@ describe("detailsFontSize", () => {
     }
     let node!: ReturnType<typeof TestRenderer.create>;
     act(() => { node = TestRenderer.create(React.createElement(Row, { preferences: DEFAULT_PREFERENCES })); });
-    act(() => { node.update(React.createElement(Row, { preferences: { ...DEFAULT_PREFERENCES, detailsFontSize: 19 } })); });
+    act(() => { node.update(React.createElement(Row, { preferences: { ...DEFAULT_PREFERENCES, detailsZoomPercent: 140 } })); });
     expect(seen[1]).toBe(seen[0]);
-    act(() => { node.update(React.createElement(Row, { preferences: { ...DEFAULT_PREFERENCES, detailsFontSize: 19, blockFontSize: 15 } })); });
+    act(() => { node.update(React.createElement(Row, { preferences: { ...DEFAULT_PREFERENCES, detailsZoomPercent: 140, blockFontSize: 15 } })); });
     expect(seen[2]).not.toBe(seen[0]);
   });
 });
@@ -196,12 +201,11 @@ describe("detailsFontSize", () => {
 describe("zoomCap", () => {
   it("keeps one tall iOS text under 2^18 pixels, and never forces a smaller size", async () => {
     const { zoomCap } = await import("../../client/details/shell/pinch-zoom");
-    // 2,852 output lines at 12/18 (51,336pt) at 3x: up to 19pt, 82,700pt.
-    expect(zoomCap(12, 51336, 3, "ios")).toBe(19);
-    // Already as tall as it may be: it stays.
-    expect(zoomCap(20, 85560, 3, "ios")).toBe(20);
-    expect(zoomCap(12, 2000, 3, "ios")).toBeGreaterThan(100);
-    expect(zoomCap(12, 51336, 3, "android")).toBe(Infinity);
+    // At 3x, 51,336pt fits at 160%, but 170% exceeds the safe height.
+    expect(zoomCap(100, 51336, 3, "ios")).toBe(160);
+    expect(zoomCap(150, 85560, 3, "ios")).toBe(150);
+    expect(zoomCap(100, 2000, 3, "ios")).toBeGreaterThan(190);
+    expect(zoomCap(100, 51336, 3, "android")).toBe(Infinity);
   });
 });
 
@@ -210,7 +214,7 @@ describe("createPinch", () => {
     const { createPinch } = await import("../../client/details/shell/pinch-zoom");
     const calls: string[] = [];
     const pinch = createPinch({
-      zoom: () => ({ base: 14, current: () => 14, preview() {}, commit() {} }),
+      zoom: () => ({ base: 100, current: () => 100, preview() {}, commit() {} }),
       scroller: () => null,
       changed() {},
       hold: () => {
@@ -237,8 +241,8 @@ describe("text size step buttons", () => {
     const { ZoomBadge } = await import("../../client/details/chrome/zoom-badge");
     let controls!: ReturnType<typeof usePinchZoom>;
     function Harness() {
-      const [value, setValue] = React.useState(14);
-      controls = usePinchZoom({ base: 14, current: () => value, preview: setValue, commit: setValue }, null);
+      const [value, setValue] = React.useState(100);
+      controls = usePinchZoom({ base: 100, current: () => value, preview: setValue, commit: setValue }, null);
       return controls.badge === null ? null : React.createElement(ZoomBadge, {
         size: controls.badge, tokens, onStep: controls.step, onReset: controls.reset,
         onInteraction: controls.interaction, canDecrease: controls.canDecrease, canIncrease: controls.canIncrease,
@@ -286,8 +290,8 @@ describe("text size step buttons", () => {
     const preview = vi.fn();
     let controls!: ReturnType<typeof usePinchZoom>;
     function Harness() {
-      const [value, setValue] = React.useState(14);
-      controls = usePinchZoom({ base: 14, current: () => value, preview,
+      const [value, setValue] = React.useState(100);
+      controls = usePinchZoom({ base: 100, current: () => value, preview,
         commit(next) { commit(next); setValue(next); } }, null);
       return null;
     }
@@ -300,11 +304,11 @@ describe("text size step buttons", () => {
         act(() => controls.step(1));
         act(() => { vi.advanceTimersByTime(ZOOM_STEP_MS - 1); });
       }
-      expect(controls.badge).toBe(21);
+      expect(controls.badge).toBe(170);
       expect(preview).not.toHaveBeenCalled();
       expect(commit).not.toHaveBeenCalled();
       act(() => { vi.advanceTimersByTime(1); });
-      expect(commit.mock.calls).toEqual([[21]]);
+      expect(commit.mock.calls).toEqual([[170]]);
       // commit applies the final size; no intermediate preview reflows occurred.
       expect(preview).not.toHaveBeenCalled();
       act(() => controls.step(-1));
@@ -312,19 +316,19 @@ describe("text size step buttons", () => {
       if (node) act(() => node.unmount());
       vi.useRealTimers();
     }
-    expect(commit.mock.calls).toEqual([[21], [20]]);
+    expect(commit.mock.calls).toEqual([[170], [160]]);
   });
 
-  it("steps and commits by one, respects limits, resets, and renews the badge timer", async () => {
+  it("steps and commits by ten percentage points, respects limits, resets, and renews the badge timer", async () => {
     const { usePinchZoom, ZOOM_BADGE_MS, ZOOM_STEP_MS } = await import("../../client/details/shell/pinch-zoom");
     const { ZoomBadge } = await import("../../client/details/chrome/zoom-badge");
     const commit = vi.fn();
     let controls!: ReturnType<typeof usePinchZoom>;
-    let current = 14;
+    let current = 100;
     function Harness() {
-      const [value, setValue] = React.useState(14);
+      const [value, setValue] = React.useState(100);
       current = value;
-      controls = usePinchZoom({ base: 14, current: () => value, preview: setValue,
+      controls = usePinchZoom({ base: 100, current: () => value, preview: setValue,
         commit(next) { commit(next); setValue(next); } }, null);
       return controls.badge === null ? null : React.createElement(ZoomBadge, {
         size: controls.badge, tokens,
@@ -348,22 +352,22 @@ describe("text size step buttons", () => {
       expect(button("details-zoom-reset").props.disabled).not.toBe(true);
       act(() => { vi.advanceTimersByTime(ZOOM_BADGE_MS - 100); });
       press("details-zoom-increase");
-      expect(current).toBe(15);
+      expect(current).toBe(110);
       expect(commit).not.toHaveBeenCalled();
       act(() => { vi.advanceTimersByTime(100); });
       expect(button("details-zoom-increase")).toBeDefined();
       act(() => { vi.advanceTimersByTime(ZOOM_STEP_MS); });
-      expect(commit).toHaveBeenLastCalledWith(15);
+      expect(commit).toHaveBeenLastCalledWith(110);
       for (let index = 0; index < 11; index++) press("details-zoom-increase");
-      expect(current).toBe(26);
+      expect(current).toBe(190);
       expect(button("details-zoom-increase").props.disabled).toBe(true);
       for (let index = 0; index < 17; index++) press("details-zoom-decrease");
-      expect(current).toBe(9);
+      expect(current).toBe(60);
       expect(button("details-zoom-decrease").props.disabled).toBe(true);
       press("details-zoom-reset");
-      expect(current).toBe(14);
+      expect(current).toBe(100);
       act(() => { vi.advanceTimersByTime(ZOOM_STEP_MS); });
-      expect(commit).toHaveBeenLastCalledWith(14);
+      expect(commit).toHaveBeenLastCalledWith(100);
       expect(button("details-zoom-reset").props.disabled).not.toBe(true);
       press("details-zoom-reset");
       expect(node.toJSON()).not.toBeNull();
@@ -383,7 +387,7 @@ describe("text size step buttons", () => {
     let controls!: ReturnType<typeof usePinchZoom>;
     const commit = vi.fn();
     function Harness() {
-      controls = usePinchZoom({ base: 14, current: () => 14, preview() {}, commit }, null);
+      controls = usePinchZoom({ base: 100, current: () => 100, preview() {}, commit }, null);
       return null;
     }
     let node!: ReturnType<typeof TestRenderer.create>;
@@ -400,6 +404,6 @@ describe("text size step buttons", () => {
       if (node) act(() => node.unmount());
       globals.__rnMockOS = previousOS;
     }
-    expect(commit).toHaveBeenLastCalledWith(13);
+    expect(commit).toHaveBeenLastCalledWith(90);
   });
 });

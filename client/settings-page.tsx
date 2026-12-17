@@ -11,7 +11,7 @@ import { openTerminalRpc, updateCommand } from "../shared/open-terminal";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from "react-native";
 import { copyText, Icon, TextInput } from "@getpaseo/plugin/client/ui";
-import { DETAILS_FONT_SIZE_DEFAULT, DETAILS_FONT_SIZE_MIN, DETAILS_FONT_SIZE_MAX, PASS_THROUGH_TOOLS_MAX_LENGTH, clampDetailsFontSize } from "../shared/preferences-settings";
+import { DETAILS_ZOOM_DEFAULT, DETAILS_ZOOM_MIN, DETAILS_ZOOM_MAX, DETAILS_ZOOM_STEP, PASS_THROUGH_TOOLS_MAX_LENGTH, clampDetailsZoom } from "../shared/preferences-settings";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { codeSurface, itemRootFont } from "./components/host-font-escape";
 import { radiusV2, space, buildThemeTokens, inlineCodeColor, type ExtendedThemeTokens } from "./components/theme-tokens";
@@ -389,23 +389,22 @@ function BlockSizeControl({ value, look }: { value: number; look: PageLook }) {
   );
 }
 
-/** Native details have one absolute reading size, independent of timeline fonts. */
 function DetailsSizeControl({ value, look }: { value: number; look: PageLook }) {
   const { tokens, t } = look;
-  const set = (next: number) => updateEnhancerPreferences({ detailsFontSize: clampDetailsFontSize(next) });
+  const set = (next: number) => updateEnhancerPreferences({ detailsZoomPercent: clampDetailsZoom(next) });
   return (
     <View style={styles.controlLine}>
       <View style={styles.stepper}>
         <PlainButton label="−" accessibilityLabel={t.detailsSizeSmaller}
-          disabled={value <= DETAILS_FONT_SIZE_MIN} onPress={() => set(value - 1)} look={look} square />
+          disabled={value <= DETAILS_ZOOM_MIN} onPress={() => set(value - DETAILS_ZOOM_STEP)} look={look} square />
         <Text accessibilityLabel={t.detailsSizeValue(value)}
           style={[styles.stepperValue, settingsTextStyle(tokens, -1), { color: tokens.foreground, fontFamily: tokens.fontMono }]}>
-          {`${value}px`}
+          {`${value}%`}
         </Text>
         <PlainButton label="+" accessibilityLabel={t.detailsSizeLarger}
-          disabled={value >= DETAILS_FONT_SIZE_MAX} onPress={() => set(value + 1)} look={look} square />
+          disabled={value >= DETAILS_ZOOM_MAX} onPress={() => set(value + DETAILS_ZOOM_STEP)} look={look} square />
       </View>
-      <PlainButton label={t.detailsSizeReset} onPress={() => set(DETAILS_FONT_SIZE_DEFAULT)} look={look} />
+      <PlainButton label={t.detailsSizeReset} onPress={() => set(DETAILS_ZOOM_DEFAULT)} look={look} />
     </View>
   );
 }
@@ -1352,8 +1351,8 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
         />
         <SettingRow
           title={t.detailsSizeTitle}
-          description={t.detailsSizeDescription(DETAILS_FONT_SIZE_MIN, DETAILS_FONT_SIZE_MAX, DETAILS_FONT_SIZE_DEFAULT)}
-          control={<DetailsSizeControl value={preferences.detailsFontSize} look={look} />}
+          description={t.detailsSizeDescription(DETAILS_ZOOM_MIN, DETAILS_ZOOM_MAX, DETAILS_ZOOM_DEFAULT)}
+          control={<DetailsSizeControl value={preferences.detailsZoomPercent} look={look} />}
           look={look}
           stacked
         />

@@ -88,10 +88,10 @@ plugin treats that session as having a pointer as well.
   opens below.
 - **A drawer you can pinch.** Block details rise as a bottom drawer that fits its content (up to
   58% of the screen) and pulls up to full height from its handle. Pinch the body with two fingers
-  to make the text smaller or larger, from 4pt below the timeline's body size to 10pt above it;
-  prose and code change together, the line under your fingers stays put, and a **Text size**
-  badge with **Reset** shows while you pinch. The size is saved on the daemon, so every phone on
-  that host reads with it. Swipe the header sideways to step to the previous or next block.
+  to zoom the text from 60% to 190% of the conversation's font sizes. Both
+  prose and code scale together. The line under your fingers stays put, and a **Text size**
+  badge with **Reset** shows while you pinch. The daemon shares the zoom level across
+  devices. Swipe the header sideways to step to the previous or next block.
 - **Sideways, where the screen turns.** Paseo's iOS and Android apps keep a phone in portrait
   (`orientation: "portrait"` in Paseo 0.13's app config). In a phone browser turned sideways, or any
   window at least 600pt wide and under 500pt tall, the details move to a 400pt side panel so the
@@ -767,15 +767,13 @@ panels close on a tap outside them, and Android's back button closes any form.
   up to that cap. Tap the handle to switch between fit and full height; drag the handle or the
   header, or pull down once the body is at its top. A drag down from fit closes it, and a quick
   flick down from full height closes it too.
-- **Text size.** One size, **Details font size** (9–26, default 14), sets the details text; prose
-  and code move by the same step and the header and toolbar keep their size. Change it from the
-  toolbar, from the settings page, with +, − and 0 on web and desktop, or on iOS and Android by
-  pinching the body with two fingers: the line under your fingers stays under them, and a **Text
-  size** badge with **Reset** shows while you pinch and for two seconds after. The size is saved on
-  the daemon, so every client of the host reads with it. On a very long body a pinch lays the text
-  out once when the fingers lift rather than live.
-- **Prose size.** On iOS and Android, the default details size of 14 matches the timeline's
-  body text on both phones and tablets. Rows and previews keep **Block text size**.
+- **Preview text zoom.** At 100%, prose and code use the conversation's respective font sizes.
+  Headings follow the document styles. The header and toolbar stay the same size.
+  Use A− and A+ to change zoom by 10 percentage points (60%–190%). Select the percentage to reset.
+  On web and desktop, use +, − and 0. On iOS and Android, pinch the body to zoom.
+  The line under your fingers stays in place. Long text reflows once when you lift your fingers.
+  Devices connected to the same daemon share the percentage. Earlier defaults of 13 and 14
+  become 100%. Other sizes map to the nearest step relative to 14.
 - **Row menu.** A long press, or a right-click, opens the row's menu: the tool's copies first, then
   view image, open details and expand or collapse in the timeline.
 - **Selected text (web and desktop).** A right-click on text selected in the panel offers **Copy**
@@ -989,7 +987,7 @@ and hides Agent steps and the Tool calls, Spacing, Messages and Hover previews g
 | Messages | Selection toolbar | On | Web and desktop: Copy and Add to chat on selected text; the bar closes on scroll. |
 | Hover previews | Hover previews | On | Preview collapsed rows and paths on desktop hover; with block details off, long-press a collapsed row on a touch screen. |
 | Hover previews | Block details panel (preview) | On | On a touch screen a tap opens a row's [details](#block-details) in a drawer or panel, and a long press shows the row's actions; on desktop the hover preview and right-click menu open the panel. Off, a tap expands the row and a long press previews it. |
-| Hover previews | Details font size | 14 | 9–26 for the [details](#block-details) text, also set from the details toolbar or a pinch. |
+| Hover previews | Preview text zoom | 100% | 60%–190% for [details](#block-details). Use the toolbar or pinch to adjust. |
 | Hover previews | Delay | 1 s | 0–10 s, saved to tenths of a second, before the desktop preview opens. Web and desktop only. |
 | Hover previews | Wrap lines | On | Wrap long lines in preview panels, including raw text in maximized code previews; turn off to scroll horizontally. |
 | Hover previews | Line numbers | On | Show line numbers beside files, diffs and command output; diffs use the file's own line numbers. |

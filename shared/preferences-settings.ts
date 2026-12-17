@@ -56,14 +56,16 @@ export function clampCodeFontSize(value: number): number {
   return Math.min(CODE_FONT_SIZE_MAX, Math.max(CODE_FONT_SIZE_MIN, Math.round(value)));
 }
 
-/** The initial and reset value for the details size control. */
-export const DETAILS_FONT_SIZE_DEFAULT = 14;
-export const DETAILS_FONT_SIZE_MIN = 9;
-export const DETAILS_FONT_SIZE_MAX = 26;
+/** Preview zoom in percentage points, shared by the toolbar, settings and pinch. */
+export const DETAILS_ZOOM_DEFAULT = 100;
+export const DETAILS_ZOOM_MIN = 60;
+export const DETAILS_ZOOM_MAX = 190;
+export const DETAILS_ZOOM_STEP = 10;
 
-export function clampDetailsFontSize(value: number): number {
-  if (!Number.isFinite(value)) return DETAILS_FONT_SIZE_DEFAULT;
-  return Math.min(DETAILS_FONT_SIZE_MAX, Math.max(DETAILS_FONT_SIZE_MIN, Math.round(value)));
+export function clampDetailsZoom(value: number): number {
+  if (!Number.isFinite(value)) return DETAILS_ZOOM_DEFAULT;
+  const stepped = Math.round(value / DETAILS_ZOOM_STEP) * DETAILS_ZOOM_STEP;
+  return Math.min(DETAILS_ZOOM_MAX, Math.max(DETAILS_ZOOM_MIN, stepped));
 }
 
 /**
@@ -118,7 +120,15 @@ function migrateInlineCodeColor(raw: unknown): unknown {
   return kept === undefined ? raw : { ...rest, inlineCodeColor: kept };
 }
 
-export const preferencesSchema = z.preprocess((raw) => migrateHoverDelay(migrateInlineCodeColor(migrateRowLabels(raw))), z.object({
+/** Older clients saved their defaults (13 or 14) alongside manual choices. */
+function migrateDetailsZoom(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || "detailsZoomPercent" in raw) return raw;
+  const { detailsFontSize } = raw as Record<string, unknown>;
+  if (typeof detailsFontSize !== "number") return raw;
+  return { ...raw, detailsZoomPercent: detailsFontSize === 13 ? DETAILS_ZOOM_DEFAULT : detailsFontSize * 100 / 14 };
+}
+
+export const preferencesSchema = z.preprocess((raw) => migrateDetailsZoom(migrateHoverDelay(migrateInlineCodeColor(migrateRowLabels(raw)))), z.object({
   autoUpdateCheck: flag(true),
   accent: z.enum(ACCENT_IDS).catch("host"),
   uiFont: z.enum(UI_FONTS).catch("host"),
@@ -149,11 +159,11 @@ export const preferencesSchema = z.preprocess((raw) => migrateHoverDelay(migrate
     .transform(clampHoverDelay)
     .catch(HOVER_DELAY_DEFAULT),
   previewWrap: flag(true),
-  detailsFontSize: z
+  detailsZoomPercent: z
     .number()
     .refine((value) => Number.isFinite(value))
-    .transform(clampDetailsFontSize)
-    .catch(DETAILS_FONT_SIZE_DEFAULT),
+    .transform(clampDetailsZoom)
+    .catch(DETAILS_ZOOM_DEFAULT),
   // A stored `rowClick` (what a pointer click on a row did) is dropped like any unknown key.
   blockDetails: flag(true),
   previewLineNumbers: flag(true),

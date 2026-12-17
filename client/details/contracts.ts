@@ -149,18 +149,15 @@ export interface BlockPlacement {
 }
 export const BlockPlacementContext = createContext<BlockPlacement | null>(null);
 
-/** The details text size the body draws at its own size; others scale it. */
-export const DETAILS_FONT_SIZE_REFERENCE = 14;
-
-/** Independent details text size (`detailsFontSize`). */
+/** Text zoom in percentage points. */
 export interface DetailsZoom {
-  /** The fixed default size used by Reset. */
+  /** The default percentage used by Reset. */
   base: number;
   /** The size drawn now, mid-pinch included. */
   current(): number;
-  /** Draws the absolute size while the fingers move, without saving it. */
+  /** Draws the percentage while the fingers move, without saving it. */
   preview(zoom: number): void;
-  /** Saves the absolute size as the reader's. */
+  /** Saves the chosen percentage. */
   commit(zoom: number): void;
 }
 

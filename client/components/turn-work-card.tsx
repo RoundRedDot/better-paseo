@@ -41,7 +41,7 @@ import { isQuestionTool, readUserQuestions, timelineQuestionData } from "../tool
 import { countDiff, countLines } from "../tools/summarize";
 import { FileEditsPreview, ToolCallout } from "./tool-callouts";
 import { useFilePreview } from "../details/file-preview";
-import { blockProseBase, UI_SCALE } from "../ui/tokens/typography";
+import { UI_SCALE } from "../ui/tokens/typography";
 import type { HoverTipContent } from "../ui/hover-tip";
 import { unselectable } from "./selection";
 import { BlockPlacementContext, DetailsShellContext, type BlockEntry } from "../details/contracts";
@@ -581,7 +581,7 @@ function WorkSteps({ agentId, at, calls, callKinds: kindList, kinds, filterKey, 
   const [measured, setMeasured] = useState(0);
   const zoom = useContext(TextZoomContext);
   const wrapOn = useContext(PreviewActionsContext)?.wrap?.on;
-  const layoutKey = `${zoom}:${wrapOn}`;
+  const layoutKey = `${typeof zoom === "number" ? zoom : zoom.scale}:${wrapOn}`;
   const [floor, setFloor] = useState({ filter, layoutKey, height: 0 });
   if (floor.layoutKey !== layoutKey) setFloor({ filter, layoutKey, height: 0 });
   else if (floor.filter !== filter) setFloor({ filter, layoutKey, height: measured });
@@ -801,7 +801,7 @@ function FileRow({ agentId, file, shown, absolutePath, count, editsLabel, onOpen
   const styles = useCardStyles(tokens);
   const { hovered: pathHovered, hoverProps: pathHoverProps } = useHover();
   const { hovered: countHovered, hoverProps: countHoverProps } = useHover();
-  const preview = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } }, absolutePath);
+  const preview = useFilePreview({ tokens }, absolutePath);
   const changes = onOpen ? () => onOpen(file) : undefined;
   const whole = preview ? () => { if (!preview(absolutePath, changes, changes)) changes?.(); } : changes;
   const path = (
