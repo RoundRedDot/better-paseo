@@ -234,7 +234,16 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await page.getByTestId("detail-prompt-more").waitFor({ timeout: 8000 });
         await page.getByTestId("detail-message-more").filter({ hasText: "Show less" }).waitFor({ timeout: 8000 });
         const messages = page.getByTestId("detail-tab-messages-scroll");
-        await messages.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+        let lastHeight = 0;
+        const atMessageEnd = async () => {
+          const { height, viewport, offset } = await messages.evaluate((node) => ({
+            height: node.scrollHeight, viewport: node.clientHeight, offset: node.scrollTop,
+          }));
+          const stable = height === lastHeight;
+          lastHeight = height;
+          return stable && height > viewport && Math.abs(height - viewport - offset) <= 1;
+        };
+        await expect.poll(atMessageEnd, { timeout: 8000, message: "Long history opens at the bottom" }).toBe(true);
         await open.hover();
         await capture("bottom");
         const frame = (await open.boundingBox())!;

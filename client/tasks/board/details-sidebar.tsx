@@ -325,6 +325,7 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
       scrollBody={props.scrollBody}
       columns={props.columns}
       tabs={props.tabs}
+      startAtMessageEnd={props.tabs && !props.sheetToggle}
       initialTab={props.tab}
       onTabChange={(tab) => dispatch({ type: "tab", tab })}
       scrollHeader={props.scrollHeader}

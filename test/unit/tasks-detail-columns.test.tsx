@@ -69,6 +69,7 @@ afterEach(async () => {
   await act(async () => renderer?.unmount());
   renderer = undefined;
   motion.reduced = false;
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -572,6 +573,53 @@ describe("details columns", () => {
     const root = renderer!.root;
     expect(host(root, "detail-tab-messages")).toBeDefined();
     expect(root.findAllByProps({ testID: "detail-chat-open" })).toHaveLength(0);
+  });
+
+  it.each([false, true])("keeps the opening sidebar at the message end until the reader scrolls (scrollHeader=%s)", async (scrollHeader) => {
+    vi.useFakeTimers();
+    const settle = () => vi.advanceTimersByTime(600);
+    const scrollToEnd = vi.fn();
+    const view = (id: string, loading = false) => (
+      <TaskDetailCards key={id} {...props(false)} tabs columns={false} startAtMessageEnd scrollHeader={scrollHeader}
+        lastMessage={{ prompt: loading ? { state: "loading" } : { state: "ready", text: "Reply" }, load() {} }} />
+    );
+    await act(async () => {
+      renderer = TestRenderer.create(view("a", true), {
+        createNodeMock: (element) => element.type === "ScrollView" ? { scrollToEnd } : null,
+      });
+    });
+    const body = () => host(renderer!.root, scrollHeader ? "detail-tab-short-scroll" : "detail-tab-messages-scroll");
+    const resize = (height: number) => body().props.onContentSizeChange(300, height);
+    const layout = () => body().props.onLayout({ nativeEvent: { layout: { height: 400 } } });
+    await act(async () => { layout(); resize(150); settle(); });
+    expect(scrollToEnd).not.toHaveBeenCalled();
+    await act(async () => renderer!.update(view("a")));
+    await act(async () => { resize(900); });
+    expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    await act(async () => body().props.onScroll({ nativeEvent: { contentOffset: { y: 500 }, contentSize: { height: 956 } } }));
+    // Folding the first prompt clamps the offset before the reply finishes growing.
+    await act(async () => body().props.onScroll({ nativeEvent: { contentOffset: { y: 450 }, contentSize: { height: 850 } } }));
+    await act(async () => { vi.advanceTimersByTime(200); resize(956); });
+    expect(scrollToEnd).toHaveBeenCalledTimes(2);
+    scrollToEnd.mockClear();
+    await act(async () => body().props.onScroll({ nativeEvent: { contentOffset: { y: 120 } } }));
+    await act(async () => { resize(1100); settle(); });
+    expect(scrollToEnd).not.toHaveBeenCalled();
+    await act(async () => renderer!.update(view("b")));
+    await act(async () => { resize(800); layout(); settle(); resize(900); });
+    expect(scrollToEnd).toHaveBeenCalledTimes(1);
+    await act(async () => renderer!.update(view("c")));
+    await act(async () => { layout(); resize(200); settle(); });
+    expect(scrollToEnd).toHaveBeenCalledTimes(1);
+    await act(async () => renderer!.update(view("d", true)));
+    await act(async () => {
+      layout();
+      resize(800);
+      body().props.onScroll({ nativeEvent: { contentOffset: { y: 100 } } });
+    });
+    await act(async () => renderer!.update(view("d")));
+    await act(async () => { resize(1200); settle(); });
+    expect(scrollToEnd).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the shared header and actions outside independently mounted tab scrollers", async () => {
