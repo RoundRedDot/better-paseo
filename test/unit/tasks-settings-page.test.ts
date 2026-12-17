@@ -495,7 +495,7 @@ describe("Tasks half of the settings page", () => {
     expect(r.root.findAll((node) => node.props.testID === "hidden-tasks-clear-filters")).toHaveLength(0);
   });
 
-  it("sets the web hover hint on the rendered button", async () => {
+  it("shows only the hidden count in the web hover hint", async () => {
     makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count: "all" } } });
     const setAttribute = vi.fn();
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
@@ -507,7 +507,7 @@ describe("Tasks half of the settings page", () => {
         });
       });
       await act(async () => radio(r, "Sidebar style", "Classic").props.onPress());
-      expect(setAttribute).toHaveBeenCalledWith("title", expect.stringContaining("Example task"));
+      expect(setAttribute).toHaveBeenCalledWith("title", "1 hidden task");
     } finally {
       act(() => r?.unmount());
       delete (globalThis as { __rnMockOS?: string }).__rnMockOS;

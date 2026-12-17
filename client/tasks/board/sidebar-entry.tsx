@@ -179,7 +179,7 @@ function useSidebarQuestionsAndHidden(
   props: PluginSidebarItemProps & { settings: TasksSettings },
   paseo: PaseoApi,
   counts: SidebarCounts,
-  mode: Exclude<SidebarCount, "none">,
+  mode: Exclude<SidebarCount, "none"> | "overview",
   dialog: QuestionDialogStore,
   committedQuestions: React.MutableRefObject<readonly TaskCard[]>,
 ) {
@@ -218,7 +218,7 @@ function useSidebarQuestionsAndHidden(
   };
   const rawHidden = counts.ready ? counts.hidden : undefined;
   const hidden = useMemo(
-    () => (rawHidden ? rawHidden.filter((card) => mode === "all" || card.lane === "needs_input") : []),
+    () => (rawHidden ? rawHidden.filter((card) => mode !== "input-only" || card.lane === "needs_input") : []),
     [rawHidden, mode],
   );
   const fields = useMemo(
@@ -245,8 +245,8 @@ function useSidebarQuestionsAndHidden(
   }, []);
   const clearLabel = BOARD_STRINGS[language].clearFilters;
   const hiddenControl = useMemo(
-    () => (hidden.length > 0 ? <HiddenCount tasks={hidden} theme={props.theme} language={language} fields={fields} compact={props.layout.compact} hostId={props.host.id} clearLabel={clearLabel} onClearFilters={onClearFilters} /> : null),
-    [hidden, props.theme, language, fields, props.layout.compact, props.host.id, clearLabel, onClearFilters],
+    () => (hidden.length > 0 ? <HiddenCount overview={mode === "overview"} tasks={hidden} theme={props.theme} language={language} fields={fields} compact={props.layout.compact} hostId={props.host.id} clearLabel={clearLabel} onClearFilters={onClearFilters} /> : null),
+    [hidden, mode, props.theme, language, fields, props.layout.compact, props.host.id, clearLabel, onClearFilters],
   );
   const questionDialog = (
     <TaskQuestionDialog
@@ -371,7 +371,7 @@ function OverviewTasksEntry(props: PluginSidebarItemProps & { settings: TasksSet
   useInsertionEffect(() => {
     previousCountsRef.current = overviewCounts;
   }, [overviewCounts]);
-  const { dialog, cards, hiddenControl, questionDialog, language } = useSidebarQuestionsAndHidden(props, paseo, overviewCounts, "all", props.dialog, props.committedQuestionsRef);
+  const { dialog, cards, hiddenControl, questionDialog, language } = useSidebarQuestionsAndHidden(props, paseo, overviewCounts, "overview", props.dialog, props.committedQuestionsRef);
 
   const history = ready && !tasks.historyError && tasks.settled !== false && !tasks.historyBlocked;
   return (

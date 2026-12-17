@@ -6,6 +6,7 @@ import { Platform, Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/ui";
 import type { CardSettings } from "../../../shared/tasks-settings";
+import { tipProps } from "../cards/card-hints";
 import { useHover } from "../../ui/use-hover";
 import { hoverFill } from "../hover-fill";
 import { HoverControl, inlineTextStyle } from "../hover-control";
@@ -68,7 +69,7 @@ export function hiddenExampleCard(language: "en" | "zh"): TaskCard {
  * board: the board's own clear-filters action, without touching the subtask
  * switch. Omitted in the settings preview, whose example card is not on a board.
  */
-export function HiddenCount({ tasks, theme, language, fields, compact = false, hostId, onClearFilters, clearLabel = language === "zh" ? "清除筛选" : "Clear filters" }: { tasks: readonly TaskCard[]; theme: PluginTheme; language: "en" | "zh"; fields: CardSettings; compact?: boolean; hostId?: string; onClearFilters?(): void; clearLabel?: string }) {
+export function HiddenCount({ tasks, theme, language, fields, compact = false, overview = false, hostId, onClearFilters, clearLabel = language === "zh" ? "清除筛选" : "Clear filters" }: { tasks: readonly TaskCard[]; theme: PluginTheme; language: "en" | "zh"; fields: CardSettings; compact?: boolean; overview?: boolean; hostId?: string; onClearFilters?(): void; clearLabel?: string }) {
   const { hovered, hoverProps } = useHover();
   const [open, setOpen] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -84,7 +85,6 @@ export function HiddenCount({ tasks, theme, language, fields, compact = false, h
     label: language === "zh" ? { needs_input: "待输入", running: "运行中", review: "待查看" }[lane] : { needs_input: "Waiting", running: "Running", review: "Review" }[lane],
     tasks: tasks.filter((task) => task.lane === lane),
   })).filter((group) => group.tasks.length > 0);
-  const names = groups.map((group) => `${group.label} (${group.tasks.length})\n${group.tasks.map((task) => task.title).join("\n")}`).join("\n\n");
   const label = language === "zh" ? `${tasks.length} 个被隐藏的任务` : `${tasks.length} hidden ${tasks.length === 1 ? "task" : "tasks"}`;
   const dot = statusMarkSize(14) / 2;
   const body = <>
@@ -109,18 +109,32 @@ export function HiddenCount({ tasks, theme, language, fields, compact = false, h
   const scale = useTasksFontScale();
   const anchor = useRef<View>(null);
   useLayoutEffect(() => {
-    if (Platform.OS !== "web") return;
+    if (overview || Platform.OS !== "web") return;
     const node = anchor.current as unknown as HTMLElement | null;
-    node?.setAttribute("title", `${label}\n${names}`);
-  }, [label, names]);
-  return <View {...(Platform.OS === "web" ? { onClick: (event: React.MouseEvent) => event.stopPropagation() } : {})}>
-    <Pressable ref={anchor} testID="hidden-tasks-count" accessibilityRole="button" accessibilityLabel={label} onPress={() => { scrollMetrics.current = { content: 0, viewport: 0, offset: 0 }; setHasMore(false); setOpen(true); }} hitSlop={8} {...hoverProps}
+    node?.setAttribute("title", label);
+  }, [label, overview]);
+  return <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }} {...(Platform.OS === "web" ? { onClick: (event: React.MouseEvent) => event.stopPropagation() } : {})}>
+    <Pressable ref={anchor} {...(overview ? tipProps(label) : undefined)} testID="hidden-tasks-count" accessibilityRole="button" accessibilityLabel={label} onPress={() => { scrollMetrics.current = { content: 0, viewport: 0, offset: 0 }; setHasMore(false); setOpen(true); }} hitSlop={overview ? { top: 8, bottom: 8, left: 8, right: 4 } : 8} {...hoverProps}
       style={({ pressed }) => ({ ...inlineTextStyle, flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: hoverFill(theme.colors.surface0, theme.colors.foreground, hovered, pressed, "transparent") })}>
       <View style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center" }}>
         <View style={{ width: dot, height: dot, borderRadius: dot / 2, backgroundColor: taskTokens(theme).card.archiveBorder }} />
       </View>
       <Text style={{ fontSize: HOST_FONT.sm, color: theme.colors.foregroundMuted, fontVariant: ["tabular-nums"] }}>{tasks.length}</Text>
     </Pressable>
+    {overview && onClearFilters ? (
+      <HoverControl
+        {...tipProps(clearLabel)}
+        testID="hidden-tasks-reset"
+        accessibilityRole="button"
+        accessibilityLabel={clearLabel}
+        base={theme.colors.surface0}
+        foreground={theme.colors.foreground}
+        onPress={onClearFilters}
+        style={{ width: touch ? 36 : 28, height: touch ? 36 : 28, marginVertical: touch ? -8 : -4, borderRadius: 7, alignItems: "center", justifyContent: "center" }}
+      >
+        <Icon name="RotateCcw" size={16} color={theme.colors.foregroundMuted} />
+      </HoverControl>
+    ) : null}
     {open ? <Modal title={title} open onOpenChange={setOpen}>
       <Modal.Content scrollable={!onClearFilters} contentContainerStyle={onClearFilters ? { paddingHorizontal: 0, paddingTop: 0, paddingBottom: compact ? 16 : 24, gap: 0, flex: 1, minHeight: 0 } : { gap: 16, ...(touch && { paddingHorizontal: SHEET_EDGE }) }}>
         {onClearFilters ? <ScrollView testID="hidden-tasks-scroll" onLayout={(event) => { scrollMetrics.current.viewport = event.nativeEvent.layout.height; updateShadow(); }} onContentSizeChange={(_width, height) => { scrollMetrics.current.content = height; updateShadow(); }} onScroll={(event) => { scrollMetrics.current.offset = event.nativeEvent.contentOffset.y; updateShadow(); }} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: touch ? SHEET_EDGE : 24, paddingTop: 20, paddingBottom: 16, gap: 16 }}>{body}</ScrollView> : body}

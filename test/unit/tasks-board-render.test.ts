@@ -9926,6 +9926,23 @@ describe("Tasks sidebar entry", () => {
     }
   });
 
+  it("shows count-only overview tips and clears filters without opening hidden tasks", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    sidebarSupport.enabled = true;
+    rememberBoardParams("host-1", { ...EMPTY_PARAMS, labels: ["missing-label"] });
+    const open = vi.fn();
+    mountEntry(null, open);
+    const count = hostsById("hidden-tasks-count")[0]!;
+    expect(count.props.dataSet.bctip).toMatch(/^\d+ hidden tasks?$/);
+    const reset = hostsById("hidden-tasks-reset")[0]!;
+    expect(reset.props.dataSet.bctip).toBe("Clear filters");
+    act(() => reset.props.onPress());
+    expect(renderer!.root.findAllByType(Modal)).toHaveLength(0);
+    expect(open).toHaveBeenCalledExactlyOnceWith({ screenId: "tasks", params: {} });
+    expect(hostsById("hidden-tasks-reset")).toHaveLength(0);
+    expect(hostsById("hidden-tasks-count")).toHaveLength(0);
+  });
+
   it("opens the board from the card surface and highlights the subtask toggle independently", () => {
     const open = vi.fn();
     sidebarSupport.enabled = true;
