@@ -4882,6 +4882,253 @@ describe("Tasks data store", () => {
     }
   });
 
+  it("applies live incremental label updates for recolor, add, rename and remove", async () => {
+    const host = createFakePaseo({
+      agents: [activeAgent("a", { status: "running" })],
+      workspaces: [workspace(["bug"])],
+      projects: [PROJECT],
+      withLabelsAndIcons: true,
+      labels: [{ name: "bug", color: "red" }],
+    });
+    const mounted = await mountTasks(host, "24h", false);
+    try {
+      expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "bug", color: "#d88381" }]);
+      expect(mounted.current.labels).toEqual([{ name: "bug", color: "#d88381" }]);
+
+      // Recolor an existing label.
+      await act(async () => {
+        host.upsertLabel({ name: "bug", color: "blue" });
+        await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "bug", color: "#7ba1d5" }]);
+      expect(mounted.current.labels).toEqual([{ name: "bug", color: "#7ba1d5" }]);
+
+      // Add a new label definition (appears in filter options even without a workspace carrying it).
+      await act(async () => {
+        host.upsertLabel({ name: "urgent", color: "emerald" });
+        await Promise.resolve();
+      });
+      expect(mounted.current.labels).toEqual([
+        { name: "bug", color: "#7ba1d5" },
+        { name: "urgent", color: "#6cae96" },
+      ]);
+
+      // Rename a label: old name is gone, new name carries its color (and workspace updates to the new name).
+      await act(async () => {
+        host.renameLabel("bug", { name: "defect", color: "amber" });
+        host.upsertWorkspace(workspace(["defect"]));
+        await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "defect", color: "#b29d64" }]);
+      expect(mounted.current.labels).toEqual([
+        { name: "defect", color: "#b29d64" },
+        { name: "urgent", color: "#6cae96" },
+      ]);
+
+      // Remove a label: card falls back to stand-in color, definition leaves filter list unless a workspace carries it.
+      await act(async () => {
+        host.removeLabel("defect");
+        host.removeLabel("urgent");
+        await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "defect", color: fallbackLabelColor("defect") }]);
+      expect(mounted.current.labels).toEqual([{ name: "defect", color: fallbackLabelColor("defect") }]);
+    } finally {
+      mounted.unmount();
+    }
+  });
+
+  it("applies the first label snapshot once even when subscribe replays ready synchronously", async () => {
+    const host = createFakePaseo({
+      agents: [activeAgent("a", { status: "running" })],
+      workspaces: [workspace(["bug"])],
+      projects: [PROJECT],
+      withLabelsAndIcons: true,
+      labels: [{ name: "bug", color: "red" }],
+    });
+    const baseWorkspaces = host.paseo.workspaces as unknown as {
+      listLabels: (options?: { subscribe?: {} }) => Promise<{
+        labels: Array<{ name: string; color: string }>;
+        subscription?: {
+          ready: Promise<{ labels: Array<{ name: string; color: string }> }>;
+          subscribe(observer: {
+            snapshot(snapshot: { labels: Array<{ name: string; color: string }> }): void;
+            update(message: unknown): void;
+            error?(error: unknown): void;
+          }): () => void;
+          release(): Promise<void>;
+        };
+      }>;
+    };
+    const originalListLabels = baseWorkspaces.listLabels.bind(baseWorkspaces);
+    let labelReads = 0;
+    baseWorkspaces.listLabels = async (options) => {
+      const result = await originalListLabels(options);
+      if (!result.subscription) return result;
+      const ready = await result.subscription.ready;
+      const rawLabels = ready.labels;
+      const counted = {
+        ...ready,
+        get labels() {
+          labelReads += 1;
+          return rawLabels;
+        },
+      };
+      const originalSub = result.subscription;
+      return {
+        ...result,
+        subscription: {
+          ready: Promise.resolve(counted),
+          subscribe(observer) {
+            // Replay the same snapshot object synchronously, as OwnedSubscriptions.observe does.
+            observer.snapshot(counted);
+            return originalSub.subscribe({
+              snapshot: (snapshot) => { if (snapshot !== ready) observer.snapshot(snapshot); },
+              update: (message) => observer.update(message),
+              error: (error) => observer.error?.(error),
+            });
+          },
+          release: () => originalSub.release(),
+        },
+      };
+    };
+    const mounted = await mountTasks(host, "24h", false);
+    try {
+      expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "bug", color: "#d88381" }]);
+      expect(labelReads).toBe(1);
+    } finally {
+      mounted.unmount();
+    }
+  });
+
+  it("recovers a live label subscription whose reconnect re-subscribe failed", async () => {
+    const host = createFakePaseo({
+      agents: [activeAgent("a", { status: "running" })],
+      workspaces: [workspace(["bug"])],
+      projects: [PROJECT],
+      withLabelsAndIcons: true,
+      labels: [{ name: "bug", color: "red" }],
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const mounted = await mountTasks(host, "24h", false);
+    try {
+      expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "bug", color: "#d88381" }]);
+      expect(host.calls.filter((call) => call.method === "workspaces.listLabels")).toHaveLength(1);
+
+      await act(async () => {
+        host.failLabelResubscribe();
+        for (let index = 0; index < 8; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current.error).toBe("resubscribe failed");
+
+      // While lost, live updates do not arrive; recovery reopens the subscription.
+      await act(async () => {
+        host.upsertLabel({ name: "bug", color: "sky" });
+        await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "bug", color: "#d88381" }]);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[0]! + 10);
+        for (let index = 0; index < 16; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current.error).toBeNull();
+      expect(host.calls.filter((call) => call.method === "workspaces.listLabels")).toHaveLength(2);
+      // Fresh snapshot from the recovered subscription picks up the recolor that happened while lost.
+      expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "bug", color: "#6aa6ce" }]);
+
+      // Subsequent live incremental updates work on the recovered subscription.
+      await act(async () => {
+        host.upsertLabel({ name: "bug", color: "emerald" });
+        await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "bug", color: "#6cae96" }]);
+    } finally {
+      vi.useRealTimers();
+      mounted.unmount();
+    }
+  });
+
+  it("recovers when the initial label list request fails", async () => {
+    const host = createFakePaseo({
+      agents: [activeAgent("a", { status: "running" })],
+      workspaces: [workspace(["bug"])],
+      projects: [PROJECT],
+      withLabelsAndIcons: true,
+      labels: [{ name: "bug", color: "red" }],
+    });
+    host.failLabelLists(new Error("labels unavailable"));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const mounted = await mountTasks(host, "24h", false);
+    try {
+      expect(mounted.current.error).toBe("labels unavailable");
+      expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "bug", color: fallbackLabelColor("bug") }]);
+
+      host.failLabelLists(null);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[0]! + 10);
+        for (let index = 0; index < 16; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current.error).toBeNull();
+      expect(mounted.current.byId.get("a")?.labels).toEqual([{ name: "bug", color: "#d88381" }]);
+      expect(host.calls.filter((call) => call.method === "workspaces.listLabels")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+      mounted.unmount();
+    }
+  });
+
+  it("clears pending label recovery when the board closes while counts remain mounted", async () => {
+    const host = createFakePaseo({
+      agents: [activeAgent("a", { status: "running" })],
+      workspaces: [workspace(["bug"])],
+      projects: [PROJECT],
+      withLabelsAndIcons: true,
+      labels: [{ name: "bug", color: "red" }],
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    function Counts() {
+      useTaskCounts(host.paseo, false);
+      return null;
+    }
+    let countsRenderer!: Renderer;
+    await act(async () => {
+      countsRenderer = TestRenderer.create(React.createElement(Counts));
+      for (let index = 0; index < 8; index += 1) await Promise.resolve();
+    });
+    const board = await mountTasks(host, "24h", false);
+    try {
+      expect(host.calls.filter((call) => call.method === "workspaces.listLabels")).toHaveLength(1);
+      await act(async () => {
+        host.failLabelResubscribe();
+        for (let index = 0; index < 8; index += 1) await Promise.resolve();
+      });
+      // Close the board while counts remain mounted: label recovery must not reopen listLabels.
+      board.unmount();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[0]! + 10);
+        for (let index = 0; index < 16; index += 1) await Promise.resolve();
+      });
+      expect(host.calls.filter((call) => call.method === "workspaces.listLabels")).toHaveLength(1);
+
+      // Reopen the board: labels subscribe cleanly again and live updates apply.
+      const reopened = await mountTasks(host, "24h", false);
+      try {
+        expect(host.calls.filter((call) => call.method === "workspaces.listLabels")).toHaveLength(2);
+        await act(async () => {
+          host.upsertLabel({ name: "bug", color: "violet" });
+          await Promise.resolve();
+        });
+        expect(reopened.current.byId.get("a")?.labels).toEqual([{ name: "bug", color: "#a392d5" }]);
+      } finally {
+        reopened.unmount();
+      }
+    } finally {
+      vi.useRealTimers();
+      act(() => countsRenderer.unmount());
+    }
+  });
+
   it("colors labels from the server's definitions on a host that lists none, standing in only for the rest", async () => {
     const agent = activeAgent("a", { status: "running" });
     const host = createFakePaseo({ agents: [agent], workspaces: [workspace(["bug", "infra", "unlisted"])] });

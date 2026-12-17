@@ -372,6 +372,24 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
   const archivedWorkspaceIds = new Set<string>(options.archivedWorkspaceIds ?? []);
   let projects = [...(options.projects ?? [])];
   let labels = [...(options.labels ?? [])];
+  const labelGeneration = "labels-gen-1";
+  let labelSeq = 0;
+  let labelListFailure: Error | null = null;
+  const labelKey = (name: string) => name.replace(/\s+/g, " ").trim().toLowerCase();
+  const labelSync = () => ({ mode: "snapshot" as const, generation: labelGeneration, headSeq: labelSeq, removals: [] as Array<{ name: string; seq: number }> });
+  const pushLabelChange = (
+    change:
+      | { kind: "upsert"; label: FakeLabelDefinition; previousName?: string }
+      | { kind: "remove"; name: string },
+  ) => {
+    const seq = ++labelSeq;
+    for (const sub of labelSubs) {
+      deliverUpdate(sub, {
+        type: "workspace.label.update",
+        payload: { subscriptionId: sub.id, ...change, generation: labelGeneration, seq },
+      });
+    }
+  };
   const calls: FakeCall[] = [];
   const permissionResponses: Array<{ agentId: string } & PaseoAgentRespondToPermissionOptions> = [];
   const agentSubs = new Set<AgentSubscription>();
@@ -649,15 +667,17 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
   if (options.withLabelsAndIcons) {
     workspaceActions.listLabels = async (listOptions: { subscribe?: {} } = {}) => {
       calls.push({ method: "workspaces.listLabels", input: listOptions });
-      const result = { requestId: `req-${nextId++}`, labels: [...labels] };
-      if (!listOptions.subscribe) return result;
+      if (labelListFailure) throw labelListFailure;
+      const requestId = `req-${nextId++}`;
+      const snapshot = () => ({ requestId, labels: labels.map((label) => ({ ...label })), sync: labelSync() });
+      if (!listOptions.subscribe) return snapshot();
       const sub: PlainSubscription = {
         id: `sub-${nextId++}`,
         observers: new Set(),
         released: false,
       };
       labelSubs.add(sub);
-      const subscription = makeSubscription(sub, () => ({ requestId: result.requestId, labels: [...labels] }), () => labelSubs.delete(sub));
+      const subscription = makeSubscription(sub, snapshot, () => labelSubs.delete(sub));
       return { ...(await subscription.ready), subscription };
     };
     projectActions.icon = async (projectId: string) => {
@@ -914,12 +934,45 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
         deliverUpdate(sub, message);
       }
     },
+    /** Add or recolor a label (case-insensitive by name) and push an incremental upsert update. */
+    upsertLabel(label: FakeLabelDefinition) {
+      const key = labelKey(label.name);
+      const copy = { ...label };
+      const index = labels.findIndex((entry) => labelKey(entry.name) === key);
+      if (index >= 0) labels = labels.map((entry, idx) => (idx === index ? copy : entry));
+      else labels = [...labels, copy];
+      pushLabelChange({ kind: "upsert", label: copy });
+    },
+    /** Rename (and optionally recolor) a label and push an incremental upsert update with `previousName`. */
+    renameLabel(previousName: string, next: FakeLabelDefinition) {
+      const oldKey = labelKey(previousName);
+      const newKey = labelKey(next.name);
+      const copy = { ...next };
+      const remaining = labels.filter((entry) => {
+        const entryKey = labelKey(entry.name);
+        return entryKey !== oldKey && entryKey !== newKey;
+      });
+      labels = [...remaining, copy];
+      pushLabelChange({ kind: "upsert", label: copy, previousName });
+    },
+    /** Delete a label definition (case-insensitive by name) and push an incremental remove update. */
+    removeLabel(name: string) {
+      const key = labelKey(name);
+      labels = labels.filter((entry) => labelKey(entry.name) !== key);
+      pushLabelChange({ kind: "remove", name });
+    },
+    /** Replace the label table by pushing incremental removes and upserts matching the daemon protocol. */
     setLabels(next: FakeLabelDefinition[]) {
-      labels = [...next];
-      for (const sub of labelSubs) {
-        const message = { type: "workspace.label.update", payload: { subscriptionId: sub.id, labels } };
-        deliverUpdate(sub, message);
-      }
+      const nextByKey = new Map(next.map((entry) => [labelKey(entry.name), { ...entry }]));
+      const removed = labels.filter((entry) => !nextByKey.has(labelKey(entry.name)));
+      const upserted = next.map((entry) => ({ ...entry }));
+      labels = upserted;
+      for (const entry of removed) pushLabelChange({ kind: "remove", name: entry.name });
+      for (const entry of upserted) pushLabelChange({ kind: "upsert", label: entry });
+    },
+    /** Make every later `workspaces.listLabels` call fail (null: answer again). */
+    failLabelLists(error: Error | null) {
+      labelListFailure = error;
     },
     upsertProject(project: PaseoProject) {
       projects = [...projects.filter((entry) => entry.projectId !== project.projectId), project];
@@ -957,6 +1010,18 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       const sub = [...workspaceSubs][0];
       if (!sub) throw new Error("no workspace subscription");
       failResubscribe(sub, message, () => workspaceSubs.delete(sub));
+    },
+    /** As `failAgentResubscribeWhere`, for the oldest label subscription. */
+    failLabelResubscribe(message = "resubscribe failed") {
+      const sub = [...labelSubs][0];
+      if (!sub) throw new Error("no label subscription");
+      failResubscribe(sub, message, () => labelSubs.delete(sub));
+    },
+    /** Send a fresh snapshot to the oldest label subscription, as its own reconnect would. */
+    reconnectOldestLabelSubscription() {
+      const sub = [...labelSubs][0];
+      if (!sub) throw new Error("no label subscription");
+      sub.reconnect!();
     },
     reconnectSubscriptions() {
       for (const sub of [...agentSubs, ...workspaceSubs, ...labelSubs]) sub.reconnect!();
