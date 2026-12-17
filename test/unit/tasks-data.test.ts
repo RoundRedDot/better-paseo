@@ -5,6 +5,8 @@ import type { PaseoAgentListOptions, PaseoProject, PaseoProviderModelsResult } f
 import { activeStopChildren, stopTargets } from "../../client/tasks/actions/stop-targets";
 import { ATTENTION_CLEAR_HOLD_MS, LIST_RECOVERY_DELAYS_MS, START_IDLE_HOLD_MS, START_INIT_HOLD_MS, filterLanes, holdTasks, releaseTasksHolds, setLabelDefinitionsLoader, setTasksArchivedLane, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentLoader, useTaskCounts, useTasks, withActiveSubtasks, type CountScope, withLastTurn, withReadMark, withSubagentCards, withSubagents, withUnreadMark, setUnreadMarksLoader, setUnreadClearer, openedTask, planTitle, type LastTurnLoader, type TasksHandle } from "../../client/tasks/data";
 import type { ProviderSubagent } from "../../shared/tasks-rpc";
+import { buildFilterOptions, shownFilterOptions } from "../../client/tasks/board/filter-options";
+import { EMPTY_PARAMS, toggleLabelItem } from "../../client/tasks/board/params";
 import { EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskChild } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
 import { fallbackLabelColor } from "../../client/tasks/label-colors";
@@ -4963,30 +4965,45 @@ describe("Tasks data store", () => {
     });
     const mounted = await mountTasks(host, "24h", false);
     try {
-      // Internal whitespace difference resolves against the normalized catalog key and dedupes in snapshot.labels.
+      // Card label names equal the catalog display names for whitespace variants; filter options count and match them.
       expect(mounted.current.byId.get("a")?.labels).toEqual([
-        { name: "Needs   Review", color: "#6cacab" },
+        { name: "Needs Review", color: "#6cacab" },
         { name: "Urgent", color: "#d88381" },
       ]);
       expect(mounted.current.labels).toEqual([
         { name: "Needs Review", color: "#6cacab" },
         { name: "Urgent", color: "#d88381" },
       ]);
+      const initialOptions = buildFilterOptions(mounted.current, EMPTY_PARAMS);
+      expect(shownFilterOptions(initialOptions, false).labels).toEqual([
+        { id: "Needs Review", label: "Needs Review", color: "#6cacab", count: 1, on: false },
+        { id: "Urgent", label: "Urgent", color: "#d88381", count: 1, on: false },
+      ]);
+      expect(filterLanes(mounted.current.lanes, { ...EMPTY_FILTERS, labels: ["Needs Review"] }).running.cards.map((card) => card.id)).toEqual(["a"]);
 
       // Case-only rename whose workspace.label.update arrives before workspace_update:
-      // card keeps the defined color instead of falling back, and snapshot.labels lists the label once.
+      // card carries the updated catalog name and color, filter options count it, and a filter saved under the old casing still matches and toggles off.
       await act(async () => {
         host.renameLabel("Urgent", { name: "URGENT", color: "red" }, { rewriteWorkspaces: false });
         await Promise.resolve();
       });
       expect(mounted.current.byId.get("a")?.labels).toEqual([
-        { name: "Needs   Review", color: "#6cacab" },
-        { name: "Urgent", color: "#d88381" },
+        { name: "Needs Review", color: "#6cacab" },
+        { name: "URGENT", color: "#d88381" },
       ]);
       expect(mounted.current.labels).toEqual([
         { name: "Needs Review", color: "#6cacab" },
         { name: "URGENT", color: "#d88381" },
       ]);
+      const savedParams = { ...EMPTY_PARAMS, labels: ["Urgent"] };
+      const renamedOptions = buildFilterOptions(mounted.current, savedParams);
+      expect(shownFilterOptions(renamedOptions, false).labels).toEqual([
+        { id: "Needs Review", label: "Needs Review", color: "#6cacab", count: 1, on: false },
+        { id: "URGENT", label: "URGENT", color: "#d88381", count: 1, on: true },
+      ]);
+      expect(filterLanes(mounted.current.lanes, { ...EMPTY_FILTERS, labels: ["URGENT"] }).running.cards.map((card) => card.id)).toEqual(["a"]);
+      expect(filterLanes(mounted.current.lanes, { ...EMPTY_FILTERS, labels: ["Urgent"] }).running.cards.map((card) => card.id)).toEqual(["a"]);
+      expect(toggleLabelItem(savedParams.labels, "URGENT")).toEqual([]);
     } finally {
       mounted.unmount();
     }
@@ -5279,6 +5296,65 @@ describe("Tasks data store", () => {
     } finally {
       vi.useRealTimers();
       mounted.unmount();
+    }
+  });
+
+  it("runs recovery's own refresh after an unrelated in-flight refresh ends, without counting the joined refresh as a failed attempt", async () => {
+    const host = createFakePaseo({
+      agents: [activeAgent("a", { status: "running" })],
+      workspaces: [workspace(["bug"])],
+      projects: [PROJECT],
+      withLabelsAndIcons: true,
+      labels: [{ name: "bug", color: "red" }],
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    // Start with counts only (status/waiting/workspaces); board (labels) is not mounted yet.
+    function Counts() {
+      useTaskCounts(host.paseo, false);
+      return null;
+    }
+    let countsRenderer!: Renderer;
+    await act(async () => {
+      countsRenderer = TestRenderer.create(React.createElement(Counts));
+      for (let index = 0; index < 8; index += 1) await Promise.resolve();
+    });
+    try {
+      // Mount the board, start a manual refresh held on workspaces.list, then close and reopen the
+      // board while the manual refresh stays in flight and fail the reopened board's first listLabels.
+      const board1 = await mountTasks(host, "24h", false);
+      const releaseWorkspaces = host.holdWorkspaceLists();
+      const manualRefresh = board1.current.refresh();
+      board1.unmount();
+      host.failLabelLists(new Error("labels first open failed"));
+      const board2 = await mountTasks(host, "24h", false);
+      try {
+        const labelCallsAfterFail = host.calls.filter((call) => call.method === "workspaces.listLabels").length;
+        expect(board2.current.error).toBe("labels first open failed");
+
+        // Allow listLabels to succeed again, then advance past the first recovery delay while the
+        // manual refresh is still held: recovery must wait for the manual refresh instead of joining
+        // it and treating it as a failed attempt.
+        host.failLabelLists(null);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[0]! + 10);
+          for (let index = 0; index < 8; index += 1) await Promise.resolve();
+        });
+        expect(host.calls.filter((call) => call.method === "workspaces.listLabels").length).toBe(labelCallsAfterFail);
+
+        // Release the manual refresh: recovery must immediately start its own refresh (not wait for delay[1]).
+        releaseWorkspaces();
+        await act(async () => {
+          await manualRefresh;
+          for (let index = 0; index < 16; index += 1) await Promise.resolve();
+        });
+        expect(host.calls.filter((call) => call.method === "workspaces.listLabels").length).toBe(labelCallsAfterFail + 1);
+        expect(board2.current.error).toBeNull();
+      } finally {
+        board2.unmount();
+      }
+    } finally {
+      vi.useRealTimers();
+      act(() => countsRenderer.unmount());
     }
   });
 

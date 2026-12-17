@@ -25,7 +25,7 @@ import { normalizeProvider } from "../../components/provider-logo";
 import { parseTaskQuestions } from "../question-form";
 import { classifyAgent } from "../agent-state-bucket";
 import { resolveTasksLanguage } from "../i18n";
-import { fallbackLabelColor } from "../label-colors";
+import { fallbackLabelColor, labelKey, normalizeLabelName } from "../label-colors";
 import { subagentModel, subagentType } from "../subagent-type";
 import { reachesStop } from "../actions/stop-targets";
 import { matchesTaskSearch } from "./search";
@@ -518,21 +518,14 @@ const compareText: (left: string, right: string) => number = (() => {
   return (left, right) => left.localeCompare(right);
 })();
 
-function normalizeLabelName(name: string): string {
-  return name.replace(/\s+/g, " ").trim();
-}
-
-function labelKey(name: string): string {
-  return normalizeLabelName(name).toLowerCase();
-}
-
 function taskLabels(workspace: PaseoWorkspace | undefined, colorNames: ReadonlyMap<string, TaskLabel>): TaskLabel[] {
   const seen = new Map<string, TaskLabel>();
   for (const rawName of workspace?.labels ?? []) {
-    const key = labelKey(rawName);
+    const name = normalizeLabelName(rawName);
+    const key = name.toLowerCase();
     if (!key || seen.has(key)) continue;
     const defined = colorNames.get(key);
-    seen.set(key, { name: rawName, color: defined?.color ?? fallbackLabelColor(rawName) });
+    seen.set(key, defined ?? { name, color: fallbackLabelColor(name) });
   }
   return [...seen.values()].sort((a, b) => compareText(a.name, b.name));
 }
@@ -3036,6 +3029,21 @@ function createStore(api: PaseoApi): TaskStore {
     clearPageError(key);
   }
 
+  function pruneRecoveredLists() {
+    // A refresh can end "done" without a list it skipped (one still
+    // loading, as the workspaces wait for the status list's pages): only
+    // a list live again, or no longer wanted, is recovered. A fallback
+    // is live, and still owes the inclusive list, so it stays owed.
+    for (const listKey of [...listsToRecover]) {
+      if (!listWanted(listKey)) {
+        listsToRecover.delete(listKey);
+        backgroundFallbacks.delete(listKey);
+        continue;
+      }
+      if (subscriptions.has(listKey) && !backgroundFallbacks.has(listKey) && !incompleteAgentLists.has(listKey)) listsToRecover.delete(listKey);
+    }
+  }
+
   function scheduleListRecovery(key?: string) {
     if (key !== undefined) listsToRecover.add(key);
     if (recoveryTimer !== null) return;
@@ -3050,31 +3058,34 @@ function createStore(api: PaseoApi): TaskStore {
       }
       const epoch = ++recoveryEpoch;
       recoveryRunning = true;
-      void refresh()
-        .finally(() => {
-          if (epoch === recoveryEpoch) recoveryRunning = false;
-        })
-        .then(() => {
-          if (run !== generation) return;
-          // A refresh can end "done" without a list it skipped (one still
-          // loading, as the workspaces wait for the status list's pages): only
-          // a list live again, or no longer wanted, is recovered. A fallback
-          // is live, and still owes the inclusive list, so it stays owed.
-          for (const listKey of [...listsToRecover]) {
-            if (!listWanted(listKey)) {
-              listsToRecover.delete(listKey);
-              backgroundFallbacks.delete(listKey);
-              continue;
-            }
-            if (subscriptions.has(listKey) && !backgroundFallbacks.has(listKey) && !incompleteAgentLists.has(listKey)) listsToRecover.delete(listKey);
-          }
+      const runRecovery = async () => {
+        // Wait for any unrelated in-flight refresh (e.g. a manual refresh started before the list
+        // failed) before starting recovery's own refresh so the joined refresh is never counted as
+        // a failed recovery attempt for a list it never asked for.
+        while (refreshing) {
+          await refreshing.promise;
+          if (run !== generation || epoch !== recoveryEpoch || consumers === 0) return;
+          pruneRecoveredLists();
           if (listsToRecover.size === 0) {
             recoveryAttempts = 0;
             return;
           }
-          recoveryAttempts += 1;
-          scheduleListRecovery();
-        });
+        }
+        await refresh();
+        if (run !== generation || epoch !== recoveryEpoch) return;
+        pruneRecoveredLists();
+        if (listsToRecover.size === 0) {
+          recoveryAttempts = 0;
+          return;
+        }
+        recoveryAttempts += 1;
+        // Clear `recoveryRunning` before arming the next backoff timer in the same synchronous block.
+        recoveryRunning = false;
+        scheduleListRecovery();
+      };
+      void runRecovery().finally(() => {
+        if (epoch === recoveryEpoch) recoveryRunning = false;
+      });
     }, delay);
   }
 
@@ -4226,10 +4237,7 @@ function createStore(api: PaseoApi): TaskStore {
         labelsReady = true;
         applyLabelDefinitions(snapshot.labels);
       }, applyLabelUpdate, replace);
-      if (landing === "failed") {
-        firstListFailed("labels");
-        if (!replace || !subscriptions.has("labels")) oweList("labels");
-      }
+      if (landing === "failed") firstListFailed("labels");
       return landing;
     } catch (caught) {
       if (!isCurrent(run)) return "stale";
@@ -4965,8 +4973,9 @@ function createStore(api: PaseoApi): TaskStore {
     const labelsByKey = new Map<string, TaskLabel>(colorNames);
     for (const { id } of workspaceOptions) {
       for (const rawName of workspaces.get(id)?.labels ?? []) {
-        const key = labelKey(rawName);
-        if (key && !labelsByKey.has(key)) labelsByKey.set(key, { name: rawName, color: fallbackLabelColor(rawName) });
+        const name = normalizeLabelName(rawName);
+        const key = name.toLowerCase();
+        if (key && !labelsByKey.has(key)) labelsByKey.set(key, { name, color: fallbackLabelColor(name) });
       }
     }
     for (const card of filteredCards) {
@@ -6118,12 +6127,13 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
   };
 
 
+  const filterLabelKeys = filters.labels.length > 0 ? new Set(filters.labels.map(labelKey).filter(Boolean)) : null;
   const matches = (card: TaskCard) => {
     return inHostScope(card, filters.hosts) &&
       matchesTaskSearch(card, query, firstMessageFor(card), home) &&
       (filters.workspaceIds.length === 0 || (card.location.workspaceId !== null && filters.workspaceIds.includes(card.location.workspaceId))) &&
       (filters.providers.length === 0 || filters.providers.includes(card.provider)) &&
-      (filters.labels.length === 0 || card.labels.some((label) => filters.labels.includes(label.name)));
+      (filterLabelKeys === null || card.labels.some((label) => filterLabelKeys.has(labelKey(label.name))));
   };
   // Key real agent cards by `taskKey(card)` (a provider subagent cannot be a parent, so it never shadows a real parent agent).
   const byHostAndId = new Map<string, TaskCard>();

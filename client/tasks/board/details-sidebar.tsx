@@ -31,7 +31,7 @@ import { useSubagentTimeline } from "../data/subagent-timeline";
 import { FILTER_GROUP_ORDER, FILTER_ICONS, buildFilterOptions, clearedParams, filterSummary, shownFilterOptions, toggleProject, type FilterOption, type ShownFilterOptions } from "./filter-options";
 import { RollingCount, RollingTotal } from "./board-parts";
 import { useRequestProjectIcons } from "./project-icons";
-import { toggleItem } from "./params";
+import { toggleItem, toggleLabelItem } from "./params";
 import { matchesSearch, searchWords } from "./search";
 import type { SelectionAction, SidebarSelection } from "./sidebar-model";
 import { findCard, type BoardController } from "./use-board";
@@ -628,7 +628,7 @@ function GroupCard(props: { board: BoardController; options: ShownFilterOptions;
         .map((option) => ({
           ...pick(option),
           lead: (fill: string) => <TagMark size={16} color={option.color ?? tokens.foregroundMuted} hole={fill} />,
-          toggle: () => board.setParams((params) => ({ ...params, labels: toggleItem(params.labels, option.id) })),
+          toggle: () => board.setParams((params) => ({ ...params, labels: toggleLabelItem(params.labels, option.id) })),
         }));
     }
     if (kind === "workspace") {

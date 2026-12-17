@@ -220,6 +220,12 @@ describe("mergeHosts", () => {
     const merged = mergeHosts([{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: remoteTasks }]);
     expect(merged.providers).toEqual([{ id: "claude", label: "Claude" }, { id: "codex", label: "Codex" }]);
     expect(merged.labels).toEqual([{ name: "bug", color: "red" }, { name: "docs", color: "green" }]);
+    // Two hosts carrying the same label under different casings dedupe by daemon key, keeping the first host's display name.
+    const cased = mergeHosts([
+      { host: OWN, tasks: handle([], { labels: [{ name: "Urgent", color: "#d88381" }] }) },
+      { host: STUDIO, tasks: handle([], { labels: [{ name: "URGENT", color: "#7ba1d5" }] }) },
+    ]);
+    expect(cased.labels).toEqual([{ name: "Urgent", color: "#d88381" }]);
     expect(merged.workspaces.map((workspace) => workspace.id)).toEqual(["w1", "w2"]);
     // Another host's workspace is marked: its project path is that machine's.
     expect(merged.workspaces.map((workspace) => workspace.foreign === true)).toEqual([false, true]);

@@ -22,7 +22,7 @@ import { matchesSearch, searchWords } from "./search";
 import { iconlessProjects, useRequestProjectIcons } from "./project-icons";
 import { detailScrollProps } from "../cards/detail-scrollbar";
 import { useLaneScrollbar } from "./lane-scrollbar";
-import { resolveBoardParams, toggleItem } from "./params";
+import { resolveBoardParams, toggleItem, toggleLabelItem } from "./params";
 import { SORT_GROUPS, SORT_ICONS, hostIconColor, sortDirectionIcon, sortDirections } from "./board-menus";
 import { sameSort, type BoardSort, type SortKey } from "./sort";
 import { sortOrderLabel } from "./strings";
@@ -209,7 +209,7 @@ export function FilterSheetBody(props: {
                   theme={theme}
                   pill={props.phone}
                   leading={<TagMark size={14} color={label.color ?? colors.foregroundMuted} hole={label.on ? taskTokens(theme).accentSoft : colors.surface0} />}
-                  onPress={() => setParams((p) => ({ ...p, labels: toggleItem(p.labels, label.id) }))}
+                  onPress={() => setParams((p) => ({ ...p, labels: toggleLabelItem(p.labels, label.id) }))}
                 />
               ))}
             </ChipWrap>

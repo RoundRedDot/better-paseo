@@ -1,3 +1,4 @@
+import { labelKey } from "../label-colors";
 import { LANE_ORDER, hostKeyOf, type BoardCounts, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskLabel } from "../model";
 import { laneCompare, subagentCardsOf, summarizeCountLanes, type CountLanesSnapshot, type CountScope, type SidebarCounts, type TasksHandle, type TasksRefreshResult, type WorkspaceOption } from "./index";
 
@@ -219,7 +220,10 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
   for (const part of visible) {
     for (const workspace of part.tasks.workspaces) if (!workspaces.has(workspace.id)) workspaces.set(workspace.id, part.host.local ? workspace : { ...keyedOn(workspace, part.host), foreign: true });
     for (const provider of part.tasks.providers) if (!providers.has(provider.id)) providers.set(provider.id, provider.label);
-    for (const label of part.tasks.labels) if (!labels.has(label.name)) labels.set(label.name, label);
+    for (const label of part.tasks.labels) {
+      const key = labelKey(label.name);
+      if (key && !labels.has(key)) labels.set(key, label);
+    }
   }
   // An offline host's pill says so already; its failed reads are not the board's error.
   const remoteError = parts.slice(1).find((part) => part.host.online && part.tasks.error);

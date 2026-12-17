@@ -1017,14 +1017,47 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       if (options.rewriteWorkspaces !== false) rewriteWorkspaceLabels(key);
       pushLabelChange({ kind: "remove", name: existing.name });
     },
-    /** Replace the label table by pushing incremental removes and upserts matching the daemon protocol. */
+    /**
+     * Replace the label table via daemon-valid incremental removes and upserts:
+     * normalizes names, rejects empty names (`label_name_empty`) and duplicate keys
+     * (`label_name_taken`), rewrites affected workspaces (`workspace_update`) before
+     * each `workspace.label.update` remove, and emits upserts only for added/recolored labels.
+     */
     setLabels(next: FakeLabelDefinition[]) {
-      const normalized = next.map((entry) => ({ name: normalizeLabelName(entry.name), color: entry.color }));
-      const nextByKey = new Map(normalized.map((entry) => [labelKey(entry.name), entry]));
+      const nextByKey = new Map<string, FakeLabelDefinition>();
+      const normalized: FakeLabelDefinition[] = [];
+      for (const entry of next) {
+        const name = normalizeLabelName(entry.name);
+        if (!name) throw new Error("label_name_empty");
+        const key = name.toLowerCase();
+        if (nextByKey.has(key)) throw new Error("label_name_taken");
+        const clean = { name, color: entry.color };
+        nextByKey.set(key, clean);
+        normalized.push(clean);
+      }
+      const prevByKey = new Map(labels.map((entry) => [labelKey(entry.name), entry]));
       const removed = labels.filter((entry) => !nextByKey.has(labelKey(entry.name)));
+      const upserted: Array<{ label: FakeLabelDefinition; previousName?: string }> = [];
+      for (const entry of normalized) {
+        const key = labelKey(entry.name);
+        const existing = prevByKey.get(key);
+        if (!existing) {
+          upserted.push({ label: entry });
+        } else if (existing.name !== entry.name) {
+          upserted.push({ label: entry, previousName: existing.name });
+        } else if (existing.color !== entry.color) {
+          upserted.push({ label: entry });
+        }
+      }
       labels = normalized;
-      for (const entry of removed) pushLabelChange({ kind: "remove", name: entry.name });
-      for (const entry of normalized) pushLabelChange({ kind: "upsert", label: entry });
+      for (const entry of removed) {
+        rewriteWorkspaceLabels(labelKey(entry.name));
+        pushLabelChange({ kind: "remove", name: entry.name });
+      }
+      for (const change of upserted) {
+        if (change.previousName) rewriteWorkspaceLabels(labelKey(change.previousName), change.label.name);
+        pushLabelChange({ kind: "upsert", label: change.label, ...(change.previousName ? { previousName: change.previousName } : {}) });
+      }
     },
     /** Make every later `workspaces.listLabels` call fail (null: answer again). */
     failLabelLists(error: Error | null) {

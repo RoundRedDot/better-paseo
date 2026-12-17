@@ -199,6 +199,48 @@ describe("fake PaseoApi", () => {
     expect(fake.openSubscriptions()).toBe(0);
   });
 
+  it("enforces daemon label rules in setLabels (normalize, reject empty/duplicate, rewrite workspaces before remove)", async () => {
+    const fake = createFakePaseo({
+      withLabelsAndIcons: true,
+      workspaces: [makeWorkspace({ id: "ws-1", labels: ["Bug", "Ops"] })],
+      labels: [{ name: "Bug", color: "red" }, { name: "Ops", color: "teal" }],
+    });
+    const workspaces = fake.paseo.workspaces as unknown as {
+      list(options: { subscribe: {} }): Promise<{ subscription: { subscribe(observer: { snapshot(value: unknown): void; update(value: unknown): void }): () => void; release(): Promise<void> } }>;
+      listLabels(options: { subscribe: {} }): Promise<{ subscription: { subscribe(observer: { snapshot(value: unknown): void; update(value: unknown): void }): () => void; release(): Promise<void> } }>;
+    };
+    const wsResult = await workspaces.list({ subscribe: {} });
+    const labelResult = await workspaces.listLabels({ subscribe: {} });
+    const events: string[] = [];
+    wsResult.subscription.subscribe({
+      snapshot: () => {},
+      update: (value) => {
+        const msg = value as { type: string; payload: { workspace?: { labels?: string[] } } };
+        events.push(`${msg.type}:${(msg.payload.workspace?.labels ?? []).join(",")}`);
+      },
+    });
+    labelResult.subscription.subscribe({
+      snapshot: () => {},
+      update: (value) => {
+        const msg = value as { type: string; payload: { kind: string; label?: { name: string }; name?: string } };
+        events.push(`${msg.type}:${msg.payload.kind}:${msg.payload.label?.name ?? msg.payload.name}`);
+      },
+    });
+
+    expect(() => fake.setLabels([{ name: "   ", color: "red" }])).toThrow("label_name_empty");
+    expect(() => fake.setLabels([{ name: "Bug", color: "red" }, { name: "bug", color: "blue" }])).toThrow("label_name_taken");
+
+    fake.setLabels([{ name: "  Bug  ", color: "red" }, { name: "New   Tag", color: "blue" }]);
+    expect(events).toEqual([
+      "workspace_update:Bug",
+      "workspace.label.update:remove:Ops",
+      "workspace.label.update:upsert:New Tag",
+    ]);
+
+    await wsResult.subscription.release();
+    await labelResult.subscription.release();
+  });
+
   it("filters, sorts and pages agents", async () => {
     const fake = createFakePaseo({
       agents: [

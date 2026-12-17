@@ -1,5 +1,6 @@
 import type { PluginScreenParams } from "@getpaseo/plugin/client";
 import { DONE_WINDOWS, type DoneWindow } from "../../../shared/tasks-settings";
+import { labelKey } from "../label-colors";
 import { LANE_ORDER, type BoardFilters, type HostScope, type LaneId } from "../model";
 import { carriedSession, carrySession, forgetCarried } from "./carry";
 import { decodeSort, encodeSort, type BoardSort } from "./sort";
@@ -181,6 +182,15 @@ export function hostScope(picked: readonly string[], ownId: string): HostScope |
 
 export function toggleItem(list: readonly string[], item: string): string[] {
   return list.includes(item) ? list.filter((value) => value !== item) : [...list, item];
+}
+
+/** Toggle a label pick by daemon key so a renamed-case pick clears instead of duplicating. */
+export function toggleLabelItem(list: readonly string[], item: string): string[] {
+  const key = labelKey(item);
+  if (!key) return toggleItem(list, item);
+  return list.some((value) => labelKey(value) === key)
+    ? list.filter((value) => labelKey(value) !== key)
+    : [...list, item];
 }
 
 /**

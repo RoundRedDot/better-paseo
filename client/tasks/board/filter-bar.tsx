@@ -12,7 +12,7 @@ import { CornerBadge, HoverPressable, RollingTotal, WindowSegments, RoundButton,
 import { HAIRLINE, MOTION } from "./board-style";
 import { FILTER_ICONS, activeChips, clearedParams, emptyGroupsIcon, groupChips, isChipGroup, shownFilterOptions, toggleProject, type ActiveChip, type ChipGroup, type ChipGroupKind, type FilterOptions } from "./filter-options";
 import { iconlessProjects, useRequestProjectIcons } from "./project-icons";
-import { activeFilterCount, resolveBoardParams, toggleItem } from "./params";
+import { activeFilterCount, resolveBoardParams, toggleItem, toggleLabelItem } from "./params";
 import { sortLabel } from "./strings";
 import { PROJECT_MENU_WIDTH, agentMenuSections, chipGroupMenuSections, hostMenuSections, labelMenuSections, laneWidthMenuSections, projectMenuSections, sortMenuSections, workspaceMenuSections } from "./board-menus";
 import { CascadeMenu, MenuBoundsContext } from "../../ui/menu/cascade-menu";
@@ -680,7 +680,7 @@ function DesktopFilterBarView(props: {
           </MenuButton>
           <MenuButton icon={FILTER_ICONS.label} label={words.label} compact={compact} tip={tip(words.label, strings.tips.labels)} open={menu === "label"} onPress={() => toggle("label")} theme={theme}>
             <CascadeMenu
-              sections={labelMenuSections(shown, theme, strings, (id) => setParams((p) => ({ ...p, labels: toggleItem(p.labels, id) })))}
+              sections={labelMenuSections(shown, theme, strings, (id) => setParams((p) => ({ ...p, labels: toggleLabelItem(p.labels, id) })))}
               footer={filterFooter("labels")}
               theme={theme}
               width={menuWidth(200, scale, window.width - MENU_EDGE * 2)}
