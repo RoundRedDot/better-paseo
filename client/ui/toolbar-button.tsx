@@ -340,7 +340,7 @@ export function ToolbarItem({
           sized && { width: metrics.button, height: metrics.button, borderRadius: metrics.button / 2 },
           Platform.OS === "web" && onPress && styles.pointer,
           outlined && styles.outlined,
-          outlined && { borderColor: tokens.v2.border },
+          outlined && floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark)),
           buttonStyle,
           insetFillWidth !== undefined && { width: insetFillWidth },
           square && { borderRadius: timelineActionRadius },
@@ -596,7 +596,7 @@ const styles = StyleSheet.create({
   // A standalone button takes the floating controls' frame (float.ts) and the
   // table menu's rounded square, so the table's touch button keeps the corners
   // of the menu a pointer opens and of the frame a selection widens it into.
-  outlined: { width: FLOAT.control, height: FLOAT.control, borderWidth: 1, borderRadius: radiusV2.menu },
+  outlined: { width: FLOAT.control, height: FLOAT.control, borderRadius: radiusV2.menu },
   disabled: { opacity: 0.35 },
   tooltipSlot: {
     position: "absolute",

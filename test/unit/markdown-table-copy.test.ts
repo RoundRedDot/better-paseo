@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import React from "react";
 
 const { copyText, toastShow, motionSetting, translate, paseo } = vi.hoisted(() => ({
@@ -44,6 +44,7 @@ const { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, translationSettingsSync } = await
 const { ChatComposerContext, composerQuoteText } = await import("../../client/ui/chat-composer");
 const { StyleSheet, Animated, TurboModuleRegistry } = await import("./helpers/rn-mock");
 const { columnWidths } = await import("../../client/components/markdown/render/table");
+const { edgeTone } = await import("../../client/ui/edge");
 const { TOOLBAR_TOOLTIP_MS } = await import("../../client/ui/toolbar-button");
 const { variantMetrics, TABLE_DIVIDER_WIDTH } = await import("../../client/components/markdown/render/styles");
 const { lexBlock } = await import("../../client/components/markdown/lex");
@@ -59,6 +60,7 @@ const colors = {
   statusDanger: "#d23c3c",
 };
 const tokens = buildThemeTokens(colors);
+const outline = { borderWidth: StyleSheet.hairlineWidth, borderColor: edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark) };
 let renderer: ReturnType<typeof TestRenderer.create> | undefined;
 const appendText = vi.fn((_text: string) => true);
 
@@ -167,7 +169,10 @@ describe("Markdown table copy", () => {
     expect(selectedCopy()).toHaveLength(0);
   });
 
-  it.each(["ios", "android"])("on %s keeps one corner on the closed copy button, its backing and the expanded frame", (os) => {
+  it.each(["ios", "android"])("on %s matches the closed copy button edge to the expanded frame", (os) => {
+    const original = StyleSheet.hairlineWidth;
+    StyleSheet.hairlineWidth = 0.5;
+    onTestFinished(() => { StyleSheet.hairlineWidth = original; });
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     render("| A | B |\n| --- | --- |\n| one | two |");
     const slot = StyleSheet.flatten(renderer!.root.findAll((node) => String(node.type) === "View"
@@ -181,7 +186,8 @@ describe("Markdown table copy", () => {
     // into the menu frame without changing its corners.
     expect(button.borderRadius).toBe(radiusV2.menu);
     tap(2, 100); tap(2, 230);
-    expect(StyleSheet.flatten(animatedMenu()[0]!.props.style).borderRadius).toBe(button.borderRadius);
+    expect(button).toMatchObject({ ...outline, borderWidth: 0.5 });
+    expect(StyleSheet.flatten(animatedMenu()[0]!.props.style)).toMatchObject({ borderWidth: button.borderWidth, borderColor: button.borderColor, borderRadius: button.borderRadius });
   });
 
   it.each(["ios", "android"])("on %s adds the complete selected cell as a quote and dismisses", (os) => {
@@ -600,11 +606,11 @@ describe("Markdown table copy", () => {
         && (node.children[0] === label || node.children[0] === copied));
       expect(labels()).toHaveLength(0);
       expect(StyleSheet.flatten(buttons()[0]!.props.style)).toMatchObject({
-        width: 30, height: 30, borderWidth: 1, borderRadius: radiusV2.menu, borderColor: tokens.v2.border,
+        width: 30, height: 30, borderRadius: radiusV2.menu, ...outline,
       });
       act(() => { buttons()[0]!.props.onHoverIn(); });
       // The frame's edge stays light on hover: only the fill marks it.
-      expect(StyleSheet.flatten(buttons()[0]!.props.style)).toMatchObject({ borderColor: tokens.v2.border });
+      expect(StyleSheet.flatten(buttons()[0]!.props.style)).toMatchObject(outline);
       expect(StyleSheet.flatten(buttons()[0]!.findByProps({ testID: "toolbar-icon-fill" }).props.style)).toMatchObject({ width: 24, height: 24, borderRadius: 12, backgroundColor: tokens.v2.surface2 });
       act(() => { vi.advanceTimersByTime(TOOLBAR_TOOLTIP_MS - 1); });
       expect(labels()).toHaveLength(0);
@@ -617,7 +623,7 @@ describe("Markdown table copy", () => {
       expect(labels()[0]!.children).toEqual([copied]);
       act(() => { buttons()[0]!.props.onHoverOut(); });
       expect(labels()).toHaveLength(0);
-      expect(StyleSheet.flatten(buttons()[0]!.props.style).borderColor).toBe(tokens.v2.border);
+      expect(StyleSheet.flatten(buttons()[0]!.props.style)).toMatchObject(outline);
       act(() => { buttons()[0]!.props.onHoverIn(); });
       act(() => { buttons()[0]!.props.onHoverOut(); });
       act(() => { vi.advanceTimersByTime(TOOLBAR_TOOLTIP_MS); });
