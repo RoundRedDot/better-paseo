@@ -14,14 +14,35 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
 
 import { normalizeProvider, ProviderLogo } from "../../client/components/provider-logo";
 import { AssistantFooter } from "../../client/components/turn-footer";
-import { MARK_IDS, MONO_MARKS, seedMarkBitmaps } from "../../client/components/marks";
+import { MARK_IDS, MONO_MARKS, seedMarkBitmaps, setMarkLoader } from "../../client/components/marks";
 import { MARK_BITMAPS } from "../../server/mark-bitmaps";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { StyleSheet } from "./helpers/rn-mock";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => {
+  setMarkLoader(null);
   delete (globalThis as { __beautifulChatMarkBitmaps?: unknown }).__beautifulChatMarkBitmaps;
+});
+
+it("loads Claude and Oh My Pi on a new mount after an earlier request failed", async () => {
+  const load = vi.fn(async (ids: string[]) => Object.fromEntries(ids.map(id => [id, MARK_BITMAPS[id]!])));
+  load.mockRejectedValueOnce(new Error("offline"));
+  setMarkLoader(load);
+  const logos = React.createElement(React.Fragment, null,
+    ...["claude", "omp"].map(provider => React.createElement(ProviderLogo, { key: provider, provider, byId: true })),
+  );
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(logos); });
+  expect(renderer.root.findAllByType("Text" as never).map(node => node.children[0])).toEqual(["C", "O"]);
+  expect(load).toHaveBeenCalledTimes(1);
+  act(() => renderer.unmount());
+  await act(async () => { renderer = create(logos); });
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(renderer.root.findAllByType("Image" as never).map(node => node.props.source.uri)).toEqual([
+    MARK_BITMAPS["lobe:claude"], MARK_BITMAPS["provider:omp-color"],
+  ]);
+  act(() => renderer.unmount());
 });
 
 it("keeps the bundled family mark on hosts without ProviderIcon", () => {

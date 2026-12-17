@@ -312,7 +312,7 @@ function bitmaps(): Record<string, string> {
 }
 
 let loader: MarkLoader | null = null;
-/** Ids the daemon could not answer; they draw as unavailable until a new loader. */
+/** Ids the daemon could not answer; a new mount can request them again. */
 let failed = new Set<string>();
 const inFlight = new Set<string>();
 let queued = new Set<string>();
@@ -371,7 +371,8 @@ function flush() {
 }
 
 export function requestMark(id: string) {
-  if (!loader || bitmaps()[id] || failed.has(id) || inFlight.has(id) || queued.has(id)) return;
+  if (!loader || bitmaps()[id] || inFlight.has(id) || queued.has(id)) return;
+  failed.delete(id);
   queued.add(id);
   if (flushScheduled) return;
   flushScheduled = true;
@@ -404,7 +405,8 @@ export function useMarkBitmap(id: string | undefined): string | null | undefined
     () => readMark(id),
   );
   useEffect(() => {
-    if (id && mark === undefined) requestMark(id);
-  }, [id, mark]);
+    // Retry on mount or loader replacement, never in response to a failed request.
+    if (id && MARK_IDS.has(id)) requestMark(id);
+  }, [id, loader]);
   return mark;
 }
