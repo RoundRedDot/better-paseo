@@ -6,7 +6,12 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { isHtmlPath, revealPathRpc } from "../../shared/file-rpc";
 import { isMarkdownPath, isPdfPath, isSvgPath, pdfFileRpc, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
 import { copyOpenerFallback, fileOpenError } from "../i18n/file-open-error";
-import { BlockPlacementContext, DetailsShellContext, type BlockEntry, type DetailsShellValue, type DetailsZoom } from "./contracts";
+import { BlockPlacementContext, DetailsShellContext, type BlockEntry, type Detent, type DetailsShellValue, type DetailsZoom } from "./contracts";
+import { BottomDrawer } from "./shell/bottom-drawer";
+import { createBodyScroll, DetailsBodyContext } from "./shell/body-handover";
+import type { DragTarget } from "./shell/gestures";
+import { holdHostGestures } from "../ui/hold-host-gestures";
+import { useReducedMotion } from "../ui/use-reduced-motion";
 import { createZoomControls } from "./shell/zoom-controls";
 import { PageFrame } from "./page-frame";
 import { registerBlock } from "./block-registry";
@@ -91,7 +96,7 @@ const SidebarFileContext = createContext<SidebarOpen | null>(null);
  * sidebar's room for its resize handle and scroll bar). The file page
  * reaches over them, edge to edge with the column.
  */
-export const SidebarFileBleedContext = createContext<{ left: number; right: number }>({ left: 0, right: 0 });
+export const SidebarFileBleedContext = createContext<{ left: number; right: number } | null>(null);
 
 export function SidebarFileBleed({ insets, children }: { insets: { left: number; right: number }; children?: React.ReactNode }) {
   return <SidebarFileBleedContext.Provider value={insets}>{children}</SidebarFileBleedContext.Provider>;
@@ -131,15 +136,59 @@ export function SidebarFilePanel({ taskId = null, children }: { taskId?: string 
   useEffect(() => shown ? bindSidebarFileEscape(panelRef.current, close) : undefined, [shown, close]);
   return <SidebarFileContext.Provider value={open}>
     {children}
-    {file ? <View ref={panelRef} testID="sidebar-file-panel" style={[StyleSheet.absoluteFill, { left: -bleed.left, right: -bleed.right, zIndex: 2, backgroundColor: file.context.tokens.v2.surface0 }]}>
-      <SidebarFileShell key={file.path} file={file} close={close} />
-    </View> : null}
+    {file && (bleed
+      ? <SidebarFileDrawer key={file.path} file={file} close={close} bleed={bleed} panelRef={panelRef} />
+      : <View ref={panelRef} testID="sidebar-file-panel" style={[StyleSheet.absoluteFill, { zIndex: 2, backgroundColor: file.context.tokens.v2.surface0 }]}>
+          <SidebarFileShell key={file.path} file={file} close={close} />
+        </View>)}
   </SidebarFileContext.Provider>;
 }
 
 const SIDEBAR_FILE_AGENT = "sidebar-file";
 const noop = () => {};
 const NO_STEP = { previous: false, next: false } as const;
+
+function SidebarFileDrawer({ file, close, bleed, panelRef }: {
+  file: SidebarFile;
+  close(): void;
+  bleed: { left: number; right: number };
+  panelRef: React.RefObject<View | null>;
+}) {
+  const [stage, setStage] = useState({ width: 0, height: 0 });
+  const [detent, setDetent] = useState<Detent>("fit");
+  const [leaving, setLeaving] = useState(false);
+  const dismiss = useCallback(() => setLeaving(true), []);
+  const [body] = useState(createBodyScroll);
+  const dragRef = useRef<DragTarget | null>(null);
+  const reduced = useReducedMotion();
+  return (
+    <View
+      ref={panelRef}
+      testID="sidebar-file-panel"
+      style={[StyleSheet.absoluteFill, { left: -bleed.left, right: -bleed.right, zIndex: 2, overflow: "hidden" }]}
+      onLayout={(event) => {
+        const { width, height } = event.nativeEvent.layout;
+        setStage({ width, height });
+      }}
+    >
+      {stage.width > 0 && stage.height > 0 && (
+        <BottomDrawer
+          mouseDrag blockId={file.path} tokens={file.context.tokens} stage={stage} insets={{ top: 0, bottom: 0 }}
+          detent={detent} onDetent={setDetent} reduced={reduced} entrance="slide"
+          leaving={leaving} onExited={close} onClose={dismiss} onOutside={dismiss} onTop={noop}
+          body={body} bodyAtTop={() => body.atTop()} dragRef={dragRef} hold={() => holdHostGestures(panelRef.current)}
+        >
+          <DetailsBodyContext.Provider value={body}>
+            {/* File frames need a definite viewport even before their content loads. */}
+            <View style={{ height: stage.height, flexShrink: 1, minHeight: 0 }}>
+              <SidebarFileShell file={file} close={dismiss} detent={detent} />
+            </View>
+          </DetailsBodyContext.Provider>
+        </BottomDrawer>
+      )}
+    </View>
+  );
+}
 
 /**
  * The sidebar's file in the details panel's own chrome, as a file a work
@@ -148,7 +197,7 @@ const NO_STEP = { previous: false, next: false } as const;
  * row is full). There is no block behind it: the shell value is the page's
  * own, with no neighbours to step to and nothing to widen.
  */
-function SidebarFileShell({ file, close }: { file: SidebarFile; close(): void }) {
+function SidebarFileShell({ file, close, detent }: { file: SidebarFile; close(): void; detent?: Detent }) {
   const tokens = zoomTokens(file.context.tokens, 0);
   const capabilities = useInputCapabilities();
   const paths = useContext(PathContext);
@@ -177,9 +226,9 @@ function SidebarFileShell({ file, close }: { file: SidebarFile; close(): void })
   }), [file.path, title]);
   const [zoomControls] = useState(createZoomControls);
   const shell = useMemo<DetailsShellValue>(() => ({
-    agentId: SIDEBAR_FILE_AGENT, entry, form: "side", detent: "full", fullscreen: false,
+    agentId: SIDEBAR_FILE_AGENT, entry, form: detent ? "drawer" : "side", detent: detent ?? "full", fullscreen: false,
     pointer: capabilities.hover, index: 0, count: 0, canStep: NO_STEP, step: noop, close, back: close, zoom, zoomControls,
-  }), [entry, capabilities.hover, close, zoom, zoomControls]);
+  }), [entry, capabilities.hover, close, zoom, zoomControls, detent]);
   const [bodyScrolled, setBodyScrolled] = useState(false);
   const actions = useMemo<PreviewActions>(() => ({
     maximizable: false, maximized: false, maximize: noop, close, fill: true,

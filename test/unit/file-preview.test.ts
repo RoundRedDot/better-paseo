@@ -332,7 +332,7 @@ describe("file links in the timeline", () => {
     act(() => button("Open containing folder").props.onPress());
     expect(state.browser).toHaveBeenCalledWith({ cwd: "/repo", path: "/repo/notes.md", reveal: true });
     // Without a column around it the page fills its own box.
-    expect(StyleSheet.flatten(panel().props.style)).toMatchObject({ left: -0, right: -0 });
+    expect(StyleSheet.flatten(panel().props.style)).toMatchObject({ left: 0, right: 0 });
     act(() => button("Copy path").props.onPress());
     await act(async () => {});
     expect(state.copy).toHaveBeenLastCalledWith("/repo/notes.md");
@@ -341,7 +341,7 @@ describe("file links in the timeline", () => {
     expect(readDetails("file-agent").openId).toBeNull();
   });
 
-  it("reaches over the insets of the column around the sidebar", async () => {
+  it("opens a drawer sized to the sidebar including its column insets", async () => {
     platform.__rnMockOS = "web";
     act(() => { renderer = TestRenderer.create(React.createElement(SidebarFileBleedContext.Provider, { value: { left: 12, right: 16 } },
       React.createElement(SidebarFilePanel, { taskId: "task" },
@@ -349,6 +349,15 @@ describe("file links in the timeline", () => {
     await pressLink("/repo/notes.md");
     const panel = renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })[0]!;
     expect(StyleSheet.flatten(panel.props.style)).toMatchObject({ top: 0, bottom: 0, left: -12, right: -16 });
+    act(() => panel.props.onLayout({ nativeEvent: { layout: { width: 380, height: 800 } } }));
+    const drawer = () => panel.findAll((node) => typeof node.type === "string" && node.props.testID === "details-drawer")[0]!;
+    expect(StyleSheet.flatten(drawer().props.style).maxHeight).toBe(464);
+    act(() => panel.props.onLayout({ nativeEvent: { layout: { width: 480, height: 600 } } }));
+    expect(StyleSheet.flatten(drawer().props.style).maxHeight).toBe(348);
+    expect(panel.findAllByProps({ testID: "details-handle" }).length).toBeGreaterThan(0);
+    act(() => renderer!.update(React.createElement(SidebarFileBleedContext.Provider, { value: { left: 12, right: 16 } },
+      React.createElement(SidebarFilePanel, { taskId: "next" }))));
+    expect(renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })).toHaveLength(0);
   });
 
   it("starts the sidebar file a little under its toolbar, which casts an edge once the body scrolls", async () => {

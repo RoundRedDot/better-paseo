@@ -182,16 +182,38 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     fs.unlinkSync(opened);
     await panel.getByRole("button", { name: "Open containing folder" }).click();
     await expect.poll(() => fs.existsSync(opened) && fs.readFileSync(opened, "utf8").trimEnd()).toBe(directory);
-    await panel.getByRole("button", { name: "Close details" }).click();
+    await panel.getByTestId("details-drawer").getByRole("button", { name: "Close details" }).click();
     await reply.getByRole("link", { name: path.join(directory, "notes.md"), exact: true }).click();
     await panel.getByText("Sidebar report", { exact: true }).waitFor();
-    await panel.getByRole("button", { name: "Close details" }).click();
+    const drawer = panel.getByTestId("details-drawer");
+    const handle = drawer.getByTestId("details-handle");
+    const heightRatio = async () => (await drawer.boundingBox())!.height / (await panel.boundingBox())!.height;
+    await expect.poll(heightRatio).toBeCloseTo(0.58, 2);
+    await handle.click();
+    await expect.poll(heightRatio).toBeGreaterThan(0.95);
+    await handle.click();
+    await expect.poll(heightRatio).toBeCloseTo(0.58, 2);
+    await handle.hover();
+    const grip = (await handle.boundingBox())!;
+    const x = grip.x + grip.width / 2;
+    await page.mouse.move(x, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, grip.y + 160, { steps: 15 });
+    await page.mouse.up();
+    await panel.waitFor({ state: "hidden", timeout: 3000 });
     const previewLink = reply.getByRole("link", { name: preview, exact: true });
     for (const inside of [false, true]) {
       for (const key of ["Escape", "Backspace"]) {
         await previewLink.click();
         const frame = panel.frameLocator("iframe");
         await frame.getByText("Preview body").waitFor();
+        if (!inside && key === "Escape") {
+          await expect.poll(heightRatio).toBeCloseTo(0.58, 2);
+          const before = (await panel.locator("iframe").boundingBox())!.height;
+          await handle.click();
+          await expect.poll(heightRatio).toBeGreaterThan(0.95);
+          expect((await panel.locator("iframe").boundingBox())!.height).toBeGreaterThan(before);
+        }
         if (inside) {
           const field = frame.locator("input");
           await field.press("End");

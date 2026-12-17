@@ -59,6 +59,8 @@ const STEP_MEASURE_MS = 400;
 
 export interface BottomPanelProps {
   form: BottomForm;
+  /** The sidebar drawer also accepts mouse drags across embedded files. */
+  mouseDrag?: boolean;
   /** The open block. */
   blockId: string;
   /** The body's reports (native), for the new content's height. */
@@ -472,10 +474,12 @@ export function BottomPanel(props: BottomPanelProps) {
   // point for both the handle and the toolbar's maximize button.
   const handleRef = useRef<View>(null);
   useLayoutEffect(() => {
-    if (!mouseResizable) return;
+    const mouseDrawer = Platform.OS === "web" && props.mouseDrag;
+    if ((!mouseResizable && !mouseDrawer) || !handleRef.current) return;
     const handle = handleRef.current as unknown as HTMLElement;
     const panel = panelRef.current as unknown as HTMLElement;
     let start: { y: number; height: number; min: number } | null = null;
+    let travel = 0;
     const down = (event: PointerEvent) => {
       if (event.pointerType !== "mouse" || event.button !== 0) return;
       // A new press can arrive before the timer clears the previous drag.
@@ -491,6 +495,12 @@ export function BottomPanel(props: BottomPanelProps) {
       if (!start) return;
       const dy = start.y - event.clientY;
       if (!dragging.current && Math.abs(dy) < 3) return;
+      if (mouseDrawer) {
+        if (!dragging.current) drag.begin();
+        travel = -dy;
+        drag.move(travel);
+        return;
+      }
       dragging.current = true;
       dragged.current = true;
       fix();
@@ -499,6 +509,11 @@ export function BottomPanel(props: BottomPanelProps) {
     const end = () => {
       if (!start) return;
       start = null;
+      // Snap drawers by mouse travel, even when the pointer crossed a file iframe.
+      if (mouseDrawer) {
+        if (dragging.current) drag.end(travel, 0);
+        return;
+      }
       if (!dragging.current) return;
       dragging.current = false;
       setTimeout(() => { dragged.current = false; }, 0);
@@ -517,7 +532,7 @@ export function BottomPanel(props: BottomPanelProps) {
       handle.removeEventListener("pointerup", move);
       handle.removeEventListener("lostpointercapture", end);
     };
-  }, [mouseResizable, fix, setHeight]);
+  }, [mouseResizable, props.mouseDrag, drag, fix, setHeight]);
 
   const toggle = useCallback(() => {
     if (dragged.current) return;
