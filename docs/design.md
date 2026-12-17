@@ -481,6 +481,13 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
 | Compact | 8 | 16 | body − 1 |
 | Terminal | 8 | 16 | mono, body − 2 |
 
+- For ordinary Markdown in conversations, sidebars, drawers, previews, translations
+  and settings, blend 70% of the active theme’s `foreground` with
+  30% of `foregroundMuted` in premultiplied sRGB. Apply this to prose and web inline
+  code in all three variants. Native inline code keeps its configured colour.
+  Use the theme’s `border` for horizontal rules, including message boundaries.
+  Read the resolved colours for built-in, automatic and custom themes. Keep the
+  existing colours for user prompts, links, warnings, reasoning, and tool rows.
 - Headings use weight 600. Bullets use `•`, `◦`, `‣` by level. Quotes have a 2 pt left
   border and muted text, never italic.
 - Markdown links use the `link` colour (light `#2F5FB3`, dark `#7AA7F5`) and weight 600.
@@ -504,7 +511,7 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   the same resting background in both states, without a persistent selected fill. Keep normal
   hover, press and keyboard focus feedback and the control's accessibility state. Copy retains
   its temporary success icon.
-- Tables: a 1 pt frame, radius 6; the header row on `surface2` with muted weight-500 text;
+- Tables: a 1 pt frame, radius 6; the header row on `surface2` with weight-500 `foreground` text;
   all-numeric columns right-aligned; sideways scroll with the indicator shown only while
   scrolling. The copy control sits at the top left, a 30 pt square with the menu radius (10),
   closed or expanded. On the web it expands under the pointer (a long press on touch) to Copy

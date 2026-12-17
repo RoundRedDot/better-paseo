@@ -190,7 +190,7 @@ describe("iOS Markdown prose", () => {
     expect(renderer.root.findAll((node) => String(node.type) === "EnrichedMarkdownText")).toHaveLength(0);
     expect(native(renderer)[0]!.props).toMatchObject({ selectable: true, enableLinkPreview: false,
       enableBlockContextMenu: false, streamingAnimation: false, allowTrailingMargin: false,
-      markdownStyle: { paragraph: { color: tokens.foreground, marginBottom: variantMetrics("document", tokens.typography.content.size).blockGap },
+      markdownStyle: { paragraph: { color: "#d5d5d5", marginBottom: variantMetrics("document", tokens.typography.content.size).blockGap },
         strong: { fontWeight: "600" }, code: { fontFamily: tokens.fontMono } } });
     expect(renderer.root.findAll((node) => String(node.type) === "Text")).toHaveLength(0);
     await act(async () => renderer.unmount());

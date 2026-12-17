@@ -2152,7 +2152,7 @@ function TimelineTextBody(props: Inner & {
     </View>
   ) : null;
   const markdown = <PathContext.Provider value={imagePaths}>
-    <MarkdownView text={text} codexDirectives={codex} assistantReply={id === "detail-message"} streaming={streaming || translationStreaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={paths.reveal} />
+    <MarkdownView text={text} codexDirectives={codex} assistantReply={id === "detail-message"} tone={id === "detail-message" ? "default" : "user"} streaming={streaming || translationStreaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={paths.reveal} />
   </PathContext.Provider>;
   return (
     <View style={{ paddingHorizontal: 6, paddingTop: 4 }}>

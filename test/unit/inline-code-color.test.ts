@@ -36,7 +36,7 @@ describe("inline code colour on native", () => {
     for (const platform of ["ios", "android"] as const) {
       expect(codeSpan(inlineCodeColor, { colors: LIGHT, platform }).color).toBe(light);
       expect(codeSpan(inlineCodeColor, { colors: DARK, platform }).color).toBe(dark);
-      expect(codeSpan(inlineCodeColor, { platform: "web" }).color).toBe(LIGHT.foreground);
+      expect(codeSpan(inlineCodeColor, { platform: "web" }).color).toBe("#2e2e33");
     }
   });
   it("is dark grey by default", () => {
@@ -82,6 +82,6 @@ describe("inline code colour on native", () => {
   it("keeps the filled chip on the web", () => {
     const style = codeSpan("violet", { platform: "web" });
     expect(style.backgroundColor).toBeDefined();
-    expect(style.color).toBe(LIGHT.foreground);
+    expect(style.color).toBe("#2e2e33");
   });
 });

@@ -15,6 +15,32 @@ const colors = {
 afterEach(() => vi.restoreAllMocks());
 
 describe("shared Markdown styles", () => {
+  it.each([
+    ["#1a1a1e", "#71717a", "#ffffff", "#e4e4e7", "#34343a"],
+    ["#fafafa", "#A1A5A4", "#181B1A", "#252B2A", "#dfe1e0"],
+    ["#fafafa", "#a1a1aa", "#18181b", "#27272a", "#dfdfe2"],
+    ["#fafafa", "#9a9db0", "#161820", "#242636", "#dddee4"],
+    ["#fafafa", "#ada9a5", "#1f1f1e", "#2c2a27", "#e3e2e1"],
+    ["#fafafa", "#c8ccd8", "#282c34", "#353a47", "#ebecf0"],
+    ["#fafafa", "#a1a1aa", "#000000", "#1c1c1c", "#dfdfe2"],
+    ["#fff", "#ffffff80", "#111", "#abcdef80", "rgba(255, 255, 255, 0.851)"],
+  ])("uses theme colours for Markdown on %s / %s / %s", (foreground, foregroundMuted, surface0, border, expected) => {
+    const theme = { ...colors, foreground, foregroundMuted, surface0, border };
+    const metrics = variantMetrics("document", 16);
+    for (const platform of ["web", "ios", "android"] as const) {
+      const tokens = buildThemeTokens(theme, undefined, { platform });
+      const reply = buildStyles(tokens, "document", metrics);
+      expect(reply.paragraph.color).toBe(expected);
+      expect(reply.tableHeaderCell.color).toBe(foreground);
+      expect(reply.itemText.color).toBe(expected);
+      expect(reply.codeSpan.color).toBe(platform === "web" ? expected : tokens.codeInline);
+      expect(reply.rule.backgroundColor).toBe(border);
+      expect(reply.link.color).toBe(tokens.link);
+      expect(buildStyles(tokens, "document", metrics, false, "user").paragraph.color).toBe(foreground);
+      expect(buildStyles(tokens, "document", metrics, true).paragraph.color).toBe(foregroundMuted);
+    }
+  });
+
   it.each(MARKDOWN_VARIANTS)("registers %s styles once across independently mounted rows", (variant) => {
     const first = buildThemeTokens(colors, undefined, { platform: "web" });
     const second = buildThemeTokens(colors, undefined, { platform: "web" });
@@ -43,7 +69,7 @@ describe("shared Markdown styles", () => {
       buildStyles({ ...tokens, warning: "#cc8800" }, "document", metrics, false, "warning"),
     ];
     for (const changed of changes) expect(changed).not.toBe(first);
-    expect(changes[0]!.paragraph.color).toBe("#112233");
+    expect(changes[0]!.paragraph.color).toBe("#293544");
     expect(changes[1]!.paragraph.fontFamily).toBe("Other UI");
     expect(changes[1]!.codeSpan.fontFamily).toBe("Other Mono");
     expect(changes[2]!.paragraph.fontSize).toBe(20);
