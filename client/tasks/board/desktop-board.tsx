@@ -919,7 +919,7 @@ export function DesktopBoard(props: {
                       listRef={publishList[id]}
                       breathing={breathing}
                       room={laneRoom}
-                      onBlank={touch ? letGo : undefined}
+                      onBlank={touch || emptyLanes.includes(id) ? letGo : undefined}
                       inView={wantedLanes.includes(`|${id}|`)}
                       hidden={board.hidden[id]}
                     />
@@ -1800,6 +1800,29 @@ function DesktopLaneView(props: DesktopLaneProps) {
   const headerTap = useTap();
   const collapseTap = useTap();
   const blankTap = useTap();
+  const lastTap = useRef<{ time: number; x: number; y: number } | null>(null);
+  const canFold = ready && !lane.loading && count === 0 && !props.collapsed;
+  useEffect(() => {
+    if (!canFold) lastTap.current = null;
+  }, [canFold]);
+  const pressBlank = (event: GestureResponderEvent) => {
+    const { pageX, pageY, detail } = event.nativeEvent as GestureResponderEvent["nativeEvent"] & { detail?: number };
+    blankTap.tap(() => {
+      props.onBlank?.();
+      if (Platform.OS === "web") {
+        if (detail === 2) props.onToggle();
+        return;
+      }
+      const time = Date.now();
+      const previous = lastTap.current;
+      if (previous && time - previous.time <= 300 && Math.hypot(pageX - previous.x, pageY - previous.y) <= 16) {
+        lastTap.current = null;
+        props.onToggle();
+        return;
+      }
+      lastTap.current = { time, x: pageX, y: pageY };
+    })!(event);
+  };
   const drawn = useDrawnOnce(props.inView);
   const shown = props.collapsed ? LANES.collapsed : props.width;
   const resized = useLaneWidth(shown, props.sizing);
@@ -1856,7 +1879,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
     <View style={{ width: props.width, minHeight: 0, borderRadius: PANEL_RADIUS, overflow: "hidden" }}>
       <Pressable
         accessible={false}
-        disabled={!props.onBlank}
+        disabled={Platform.OS === "web"}
         {...headerTap.pressIn}
         onPress={headerTap.tap(props.onBlank)}
         testID={`lane-header-${lane.id}`}
@@ -1943,14 +1966,16 @@ function DesktopLaneView(props: DesktopLaneProps) {
             if (!board.params.query.trim() && isHistoryLane(lane.id) && lane.hasMore && !lane.loading) board.tasks.loadMoreDone();
           }}
           ListEmptyComponent={
-            <BoardEmptyState
-              theme={theme}
-              icon={LANE_EMPTY_ICON[lane.id]}
-              title={strings.laneEmpty[lane.id]}
-              hint={strings.laneEmptyHint[lane.id]}
-              narrow
-              style={{ marginTop: 36 }}
-            />
+            <Pressable accessible={false} disabled={!canFold} {...blankTap.pressIn} onPress={pressBlank} testID={`lane-empty-${lane.id}`}>
+              <BoardEmptyState
+                theme={theme}
+                icon={LANE_EMPTY_ICON[lane.id]}
+                title={strings.laneEmpty[lane.id]}
+                hint={strings.laneEmptyHint[lane.id]}
+                narrow
+                style={{ marginTop: 36 }}
+              />
+            </Pressable>
           }
           ListFooterComponentStyle={props.onBlank ? { flexGrow: 1 } : undefined}
           ListFooterComponent={
@@ -1960,7 +1985,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
                 <LoadMoreRow shown={count} sortedLoadedOnly={sortsLoadedOnly(board.params.sort)} loading={lane.loading} onPress={board.tasks.loadMoreDone} theme={theme} strings={strings} />
               ) : null}
               <LaneFilterHint board={board} lane={lane.id} count={props.hidden} theme={theme} />
-              {props.onBlank ? <Pressable accessible={false} {...blankTap.pressIn} onPress={blankTap.tap(props.onBlank)} testID={`lane-blank-${lane.id}`} style={{ flexGrow: 1, minHeight: 48 }} /> : null}
+              {props.onBlank ? <Pressable accessible={false} {...blankTap.pressIn} onPress={canFold ? pressBlank : blankTap.tap(props.onBlank)} testID={`lane-blank-${lane.id}`} style={{ flexGrow: 1, minHeight: 48 }} /> : null}
               <LaneRoomSpacer room={props.room} lane={lane.id} />
             </>
           }

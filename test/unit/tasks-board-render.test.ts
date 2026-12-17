@@ -1979,6 +1979,30 @@ describe("Tasks board, desktop", () => {
     expect(cards().map((card) => card.props.card.id)).toContain("sample-running");
   });
 
+  it.each(["web", "ios", "android"])("folds just the double-pressed empty lane on %s", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    act(() => { renderer = TestRenderer.create(screen(false, { q: "ring" })); });
+    layOut(1600);
+    const press = (id: string, detail: number, pageX = 100) => {
+      const event = { nativeEvent: { pageX, pageY: 120, detail: os === "web" ? detail : undefined } };
+      const target = hostsById(id)[0]!;
+      act(() => {
+        target.props.onPressIn(event);
+        target.props.onPress(event);
+      });
+    };
+    for (const id of ["lane-empty-done", "lane-blank-done"]) {
+      press(id, 1, 40);
+      press(id, 1);
+      expect(rememberedCollapsed("host-1")).toEqual([]);
+      press(id, 2);
+      expect(rememberedCollapsed("host-1")).toEqual(["done"]);
+      act(() => pressable("Expand lane: Done").props.onPress());
+      expect(rememberedCollapsed("host-1")).toEqual([]);
+    }
+    expect(hostsById("lane-empty-running")).toHaveLength(0);
+  });
+
   it.each(["web", "ios"])("toggles only the displayed empty lanes on %s and remembers their state", (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     act(() => { renderer = TestRenderer.create(screen(false, { q: "ring" })); });
@@ -2032,6 +2056,7 @@ describe("Tasks board, desktop", () => {
       done.loading = true;
       act(() => { renderer = TestRenderer.create(screen(false, { q: "ring" })); });
       layOut(1600);
+      expect(hostsById("lane-empty-done")[0]!.props.disabled).toBe(true);
       act(() => hostsById("empty-lanes-toggle")[0]!.props.onPress());
       expect(rememberedCollapsed("host-1")).toEqual(["needs_input", "review"]);
     } finally {
