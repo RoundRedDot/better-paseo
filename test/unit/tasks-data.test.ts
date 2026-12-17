@@ -10465,6 +10465,37 @@ describe("Tasks data store, archived lane", () => {
     }
   });
 
+  it("recovers a failed workspace page on a host without background workspaces", async () => {
+    const fake = createFakePaseo({
+      agents: [activeAgent("a", { status: "running" })],
+      workspaces: [workspace(), makeWorkspace({ id: "z" })],
+      workspacePageSize: 1,
+    });
+    const gate = gateBackgroundLists(fake, () => false);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const mounted = await mountTasks(fake);
+    try {
+      await flushLists();
+      fake.setWorkspaceSilently(makeWorkspace({ id: "zz" }));
+      fake.failWorkspacePages(new Error("page failed"));
+      await act(async () => { fake.reconnectSubscriptions(); });
+      await flushLists();
+      fake.failWorkspacePages(null);
+      expect(mounted.current.error).toBe("page failed");
+      expect(mounted.current.workspaces).toHaveLength(2);
+      const before = gate.plainSubscribes;
+      await advanceRecovery(1, LIST_RECOVERY_DELAYS_MS[0]!);
+      expect(mounted.current.workspaces).toHaveLength(3);
+      expect(mounted.current.error).toBeNull();
+      expect(mounted.current.byId.get("a")?.lane).toBe("running");
+      await advanceRecovery(1, LIST_RECOVERY_DELAYS_MS[1]!);
+      expect(gate.plainSubscribes).toBe(before + 1);
+    } finally {
+      mounted.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it("asks for background workspaces again once the host advertises them", async () => {
     const fake = createFakePaseo({
       agents: [

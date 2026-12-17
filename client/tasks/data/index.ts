@@ -1925,7 +1925,7 @@ function createStore(api: PaseoApi): TaskStore {
     }
     endWorkspaceCheck(run);
     clearPageError("workspaces-check");
-    // Read whole, it settles what a failed read of the subscription's pages left open.
+    // This check fills gaps. The subscription must still retry to update existing workspaces.
     clearPageError("workspaces");
     const listed = new Map(all.map((workspace) => [workspace.id, workspace]));
     batchUpdates(() => {
@@ -4160,7 +4160,8 @@ function createStore(api: PaseoApi): TaskStore {
     } catch (caught) {
       if (!isCurrent(run)) return "stale";
       if (includeBackground && isBackgroundWorkspacesGate(caught)) {
-        if (servingList("workspaces")) return "failed";
+        // Keep a healthy plain list on older hosts, but retry it if a page is missing.
+        if (servingList("workspaces") && (backgroundProven || !incompleteLists.has("workspaces"))) return "failed";
         if (backgroundProven) {
           // A list without the flag would know the background workspaces gone: keep what the board has.
           if (!workspacesReady) {
