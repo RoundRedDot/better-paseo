@@ -1,9 +1,7 @@
 /**
  * The floating bottom panel has four rounded corners and the drawer's
  * handle. It is centred in its pane and sits above the bottom safe area.
- * On iOS and Android a tap
- * outside closes it (nothing under the Modal reaches the timeline); on web
- * the timeline behind stays live.
+ * The scrim stays within the pane and consumes the dismissing press.
  */
 import React from "react";
 import { Platform } from "react-native";
@@ -32,7 +30,7 @@ export function FloatingPanel(props: FormPanelProps) {
       bottomPad={0}
       available={availableHeight("floating", stage.height, insets)}
       maxHeight={maxHeight}
-      behind={Platform.OS === "web" ? undefined : () => <OutsideCatcher onPress={onOutside} />}
+      behind={(opacity) => <OutsideCatcher opacity={opacity} onPress={onOutside} />}
     />
   );
 }

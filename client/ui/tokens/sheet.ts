@@ -47,7 +47,9 @@ export const TABLET_SHEET = { sideGap: space.sm, bottomGap: space.xs, topGap: sp
 export function panelShadow(isDark: boolean, up = false): string {
   return `0px ${up ? -8 : 8}px 32px rgba(0, 0, 0, ${isDark ? 0.5 : 0.12})`;
 }
-/** The host sheet's scrim, on both themes. */
+/** Floating panels dim only their own pane. */
+export const FLOATING_SCRIM = "rgba(0, 0, 0, 0.2)";
+export const DESKTOP_SHEET_GAP = 12;
 export const SHEET_SCRIM = "rgba(0, 0, 0, 0.45)";
 
 /** A sheet's footer: 12 above its buttons, the content line at the sides, a divider on top. */

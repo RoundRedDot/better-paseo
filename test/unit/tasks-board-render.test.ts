@@ -1,3 +1,4 @@
+import { DESKTOP_OVERLAY } from "../../client/ui/tokens/motion";
 const sidebarSupport = vi.hoisted(() => ({ enabled: false }));
 vi.mock("../../client/tasks/board/sidebar-version", () => ({ useSidebarOverviewSupport: () => sidebarSupport.enabled }));
 import { chatTarget } from "../../client/tasks/cards/detail-chat";
@@ -287,7 +288,7 @@ const theme = {
     statusDanger: "#d92d20",
   },
 } as never;
-const sidebarThemeColors = (theme as { colors: { accent: string; border: string } }).colors;
+const sidebarThemeColors = (theme as { colors: { accent: string; border: string; foregroundMuted: string } }).colors;
 
 let renderer: ReturnType<typeof TestRenderer.create> | undefined;
 const openAgent = vi.fn();
@@ -348,7 +349,7 @@ function laneEnd(list: ReactTestInstance): number {
 
 function finishSidebarCloseImmediately() {
   const timing = Animated.timing;
-  vi.spyOn(Animated, "timing").mockImplementation((value, config) => (config.toValue === 0 || value === sheetSlide()) && (config.duration === 180 || config.duration === 200)
+  vi.spyOn(Animated, "timing").mockImplementation((value, config) => (config.toValue === 0 || value === sheetSlide()) && (config.duration === 100 || config.duration === 180 || config.duration === 200)
     ? { start: (done) => { (value as Animated.Value).setValue(config.toValue as number); done?.({ finished: true }); }, stop: () => {}, reset: () => {} }
     : timing(value, config));
 }
@@ -2386,8 +2387,8 @@ describe("Tasks board, desktop", () => {
     if (viewport === 900) toggleSidebarControl();
     const panel = hostsById(viewport === 900 ? "sidebar-floating" : "sidebar-inline")[0]!;
     const content = hostsById("details-sidebar")[0]!;
-    const progress = timing.mock.calls.filter(([, config]) => config.toValue === 1 && config.duration === 240).at(-1)![0] as Animated.Value;
-    expect(timing).toHaveBeenCalledWith(progress, expect.objectContaining({ duration: 240, easing: MOTION.ease }));
+    const progress = timing.mock.calls.filter(([, config]) => config.toValue === 1 && config.duration === (viewport === 900 ? 100 : 240)).at(-1)![0] as Animated.Value;
+    expect(timing).toHaveBeenCalledWith(progress, expect.objectContaining({ duration: (viewport === 900 ? 100 : 240), easing: viewport === 900 ? DESKTOP_OVERLAY.ease : MOTION.ease }));
     expect(hostParentOf(content)).toBe(panel);
     expect(panel.findAll((node) => node === hostsById("sidebar-resize")[0])).toHaveLength(1);
     expect(StyleSheet.flatten(hostsById("tasks-board-area")[0]!.props.style).overflow).toBe("hidden");
@@ -2398,6 +2399,14 @@ describe("Tasks board, desktop", () => {
       const reserved = Number(liveNumber(slot.width));
       const shift = Number(liveNumber(surface.transform[0].translateX));
       // Its background, border/shadow, handle and bottom share one fixed-size moving ancestor.
+      if (viewport === 900) {
+        expect(slot).toMatchObject({ top: 12, right: 12, bottom: 12 });
+        expect(liveNumber(surface.opacity)).toBeCloseTo(fraction);
+        expect(shift).toBeCloseTo(2 * (1 - fraction));
+        expect(reserved).toBe(392);
+        expect(hostsById("details-sidebar")[0]).toBe(content);
+        return;
+      }
       expect(surface).toMatchObject({ width: 392, right: 0, top: 0, bottom: 0, paddingTop: 4, paddingBottom: 12, opacity: 1 });
       expect(surface.width - surface.paddingLeft - surface.paddingRight).toBe(364);
       expect(surface.boxShadow).toBeTruthy();
@@ -2861,9 +2870,9 @@ describe("Tasks board, desktop", () => {
     toggleSidebarControl();
     expect(hostsById("sidebar-floating")).toHaveLength(1);
     act(() => { vi.advanceTimersByTime(240); });
-    toggleSidebarControl();
+    act(() => hostsById("sidebar-outside")[0]!.props.onPress());
     expect(hostsById("sidebar-slot")[0]!.props.pointerEvents).toBe("none");
-    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 0, duration: 180 }));
+    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 0, duration: 100 }));
     act(() => { vi.advanceTimersByTime(180); });
     expect(hostsById("sidebar-floating")).toHaveLength(0);
   });
@@ -3518,7 +3527,7 @@ describe("Tasks board, desktop", () => {
     const card = cards().find((node) => node.props.card.id === "sample-running")!;
     act(() => card.props.onSelect(card.props.card));
     expect(hostsById("board-sheet")).toHaveLength(1);
-    // Laid out at full height, the sheet's own box spans nearly the whole board: only what it draws takes a touch, so the lanes above it still scroll.
+    expect(StyleSheet.flatten(hostsById("board-sheet-outside")[0]!.props.style).backgroundColor).toBe("rgba(0, 0, 0, 0.2)");
     expect(hostsById("board-sheet")[0]!.props.pointerEvents).toBe("box-none");
     expect(hostsById("board-sheet-body")[0]!.props.pointerEvents ?? "auto").toBe("auto");
     expect(hostsById("sidebar-floating")).toHaveLength(0);
@@ -3552,14 +3561,14 @@ describe("Tasks board, desktop", () => {
     expect(hostsById("detail-column-head")).toHaveLength(0);
     expect(hostsById("details-sidebar-scroll")).toHaveLength(1);
     const list = renderer!.root.findAll((node) => typeof node.props.renderItem === "function" && node.props.contentContainerStyle !== undefined)[0]!;
-    expect(laneEnd(list)).toBe(8 + 464);
+    expect(laneEnd(list)).toBe(8 + 457 + 12);
     // The handle switches to full height and back.
     const handle = () => renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "board-sheet-handle");
     expect(handle().props.accessibilityLabel).toBe("Expand details");
     // The lanes take the new room without drawing again: only the spacer at each list's end follows it.
     const drawnList = list.props;
     act(() => handle().props.onPress());
-    expect(laneEnd(list)).toBe(8 + 464);
+    expect(laneEnd(list)).toBe(8 + 457 + 12);
     mountFrames();
     timings.finish(timings.sheet().at(-1)!);
     expect(handle().props.accessibilityLabel).toBe("Collapse details");
@@ -3575,9 +3584,9 @@ describe("Tasks board, desktop", () => {
       strip.props.onPanResponderRelease({ nativeEvent: { pageY: 420 } }, { dy: 80, vy: 0 });
     });
     act(() => handle().props.onPress());
-    expect(timings.sheet().at(-1)).toMatchObject({ to: 328, duration: 240 });
+    expect(timings.sheet().at(-1)).toMatchObject({ to: 323, duration: 240 });
     timings.finish(timings.sheet().at(-1)!);
-    expect(laneEnd(list)).toBe(8 + 464);
+    expect(laneEnd(list)).toBe(8 + 457 + 12);
     // A tap on the lanes' blank space puts it away.
     let blank = lanesScroll().parent!;
     while (!blank.props.onResponderGrant) blank = blank.parent!;
@@ -3585,7 +3594,7 @@ describe("Tasks board, desktop", () => {
       blank.props.onResponderGrant({ nativeEvent: { pageX: 10, pageY: 10 } });
       blank.props.onResponderRelease({ nativeEvent: { pageX: 10, pageY: 10 } });
     });
-    expect(timings.slide().at(-1)).toMatchObject({ to: 464, duration: 200 });
+    expect(timings.slide().at(-1)).toMatchObject({ to: 2, duration: 100 });
     expect(hostsById("board-sheet")).toHaveLength(1);
     timings.finish(timings.slide().at(-1)!);
     expect(hostsById("board-sheet")).toHaveLength(0);
@@ -3610,8 +3619,8 @@ describe("Tasks board, desktop", () => {
       const label = () => toggle().props.accessibilityLabel;
       const room = () => laneEnd(renderer!.root.findAll((node) => typeof node.props.renderItem === "function" && node.props.contentContainerStyle !== undefined)[0]!);
       const last = () => timings.sheet().at(-1)!;
-      const full = os === "ios" ? 788 : os === "android" ? 764 : 792;
-      const half = os === "ios" ? 462 : os === "android" ? 448 : 464;
+      const full = os === "ios" ? 788 : os === "android" ? 774 : 780;
+      const half = os === "ios" ? 462 : os === "android" ? 454 : 457;
       const bottomGap = 792 - full;
       const hidden = full - half;
       // The height it shows: laid out at its full height, it stands this far down.
@@ -3625,7 +3634,7 @@ describe("Tasks board, desktop", () => {
       expect(timings.slide()).toHaveLength(0);
       act(() => { vi.advanceTimersByTime(16); });
       // Off the JS thread where there is a native driver: the board's render for the selection cannot hold it.
-      expect(timings.slide().at(-1)).toMatchObject({ to: 0, duration: 240, native: os !== "web" });
+      expect(timings.slide().at(-1)).toMatchObject({ to: 0, duration: os === "web" ? 100 : 280, native: os !== "web" });
       expect(room()).toBe(8);
       timings.finish(timings.slide().at(-1)!);
       expect(room()).toBe(8 + half + bottomGap);
@@ -3699,13 +3708,13 @@ describe("Tasks board, desktop", () => {
       act(() => hostsById("detail-bar-close")[0]!.props.onPress());
       expect(lost.over).toBe(true);
       // It slides out at the height it stands at, and the lanes keep their room until it is out.
-      expect(timings.slide().at(-1)).toMatchObject({ to: half, duration: 200 });
+      expect(timings.slide().at(-1)).toMatchObject({ to: os === "web" ? 2 : half, duration: os === "web" ? 100 : 200 });
       expect(hostsById("board-sheet")).toHaveLength(1);
       expect(room()).toBe(8 + half + bottomGap);
       const closing = timings.slide().at(-1)!;
       open();
       expect(closing.over).toBe(true);
-      expect(timings.slide().at(-1)).toMatchObject({ to: 0, duration: 240 });
+      expect(timings.slide().at(-1)).toMatchObject({ to: 0, duration: os === "web" ? 100 : 280 });
       expect(height()).toBe(half);
       expect([label(), room()]).toEqual(["Expand details", 8 + half + bottomGap]);
       timings.finish(timings.slide().at(-1)!);
@@ -3724,7 +3733,7 @@ describe("Tasks board, desktop", () => {
       });
       act(() => handle().parent!.parent!.props.onPanResponderMove({ nativeEvent: { pageY: 400 } }, { dy: 100, vy: 0 }));
       act(() => handle().parent!.parent!.props.onPanResponderRelease({ nativeEvent: { pageY: 400 } }, { dy: 100, vy: 0 }));
-      expect(timings.slide().at(-1)).toMatchObject({ to: half - 100, duration: 200, native: os !== "web" });
+      expect(timings.slide().at(-1)).toMatchObject({ to: os === "web" ? 2 : half - 100, duration: os === "web" ? 100 : 200, native: os !== "web" });
       expect([hostsById("board-sheet").length, room()]).toEqual([1, 8 + half + bottomGap]);
       timings.finish(timings.slide().at(-1)!);
       expect([hostsById("board-sheet").length, room()]).toEqual([0, 8]);
@@ -3733,7 +3742,7 @@ describe("Tasks board, desktop", () => {
       open();
       expect(height()).toBe(half);
       mountFrames();
-      expect(timings.slide().at(-1)).toMatchObject({ to: 0, duration: 240 });
+      expect(timings.slide().at(-1)).toMatchObject({ to: 0, duration: os === "web" ? 100 : 280 });
 
       // Closed before its first slide starts: nothing slides in, and it slides out from where it waits.
       const slides = timings.slide().length;
@@ -3743,7 +3752,7 @@ describe("Tasks board, desktop", () => {
       open();
       act(() => hostsById("detail-bar-close")[0]!.props.onPress());
       mountFrames();
-      expect(timings.slide().slice(slides + 1).map((run) => run.to)).toEqual([half]);
+      expect(timings.slide().slice(slides + 1).map((run) => run.to)).toEqual([os === "web" ? 2 : half]);
       timings.finish(timings.slide().at(-1)!);
       expect(hostsById("board-sheet")).toHaveLength(0);
     } finally {
@@ -3751,7 +3760,7 @@ describe("Tasks board, desktop", () => {
     }
   });
 
-  it.each([["ios", 34], ["android", 48]])("on a short %s tablet board uses the safe inset and opens task details above the overview", async (os, inset) => {
+  it.each([["ios", 34, 38], ["android", 48, 52], ["android", 24, 18], ["android", 16, 10], ["android", 0, 4]] as const)("on a short %s tablet board uses the safe inset and opens task details above the overview", async (os, inset, bottom) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     const { TurboModuleRegistry } = await import("react-native");
     const safeArea = vi.spyOn(TurboModuleRegistry, "get").mockImplementation(((name: string) =>
@@ -3769,10 +3778,10 @@ describe("Tasks board, desktop", () => {
       mountFrames();
       timings.finish(timings.slide().at(-1)!);
       const style = (id: string) => StyleSheet.flatten(hostsById(id)[0]!.props.style);
-      const usable = area - inset - 4;
+      const usable = area - bottom;
       const full = usable - 8;
       const height = () => style("board-sheet-body").height - (timings.sheetValue() as unknown as { __value: number }).__value;
-      expect(style("board-sheet-clip")).toMatchObject({ left: 8, right: 8, bottom: inset + 4 });
+      expect(style("board-sheet-clip")).toMatchObject({ left: 8, right: 8, bottom });
       expect(height()).toBe(Math.round(usable * 0.58));
       expect(style("sidebar-stats")).toMatchObject({ borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth });
       expect(style("sidebar-groups")).toMatchObject({ borderRadius: 0, borderWidth: 0 });
@@ -3885,10 +3894,10 @@ describe("Tasks board, desktop", () => {
       expect(StyleSheet.flatten(painted[0]!.props.style).bottom).toBe(-4);
       const room = hostsById("sheet-scroll-room");
       expect(room).toHaveLength(1);
-      expect(StyleSheet.flatten(room[0]!.props.style).marginBottom).toBe(os === "ios" ? 326 : os === "android" ? 316 : 328);
+      expect(StyleSheet.flatten(room[0]!.props.style).marginBottom).toBe(os === "ios" ? 326 : os === "android" ? 320 : 323);
       expect(room[0]!.findAll((node) => typeof node.type === "string" && node.props.testID === (os === "web" ? "details-sidebar-scroll" : "detail-tab-short-scroll"))).toHaveLength(1);
       // The sheet is laid out at its full height whatever it shows.
-      expect(StyleSheet.flatten(hostsById("board-sheet-body")[0]!.props.style).height).toBe(os === "ios" ? 788 : os === "android" ? 764 : 792);
+      expect(StyleSheet.flatten(hostsById("board-sheet-body")[0]!.props.style).height).toBe(os === "ios" ? 788 : os === "android" ? 774 : 780);
     } finally {
       timings.restore();
     }
@@ -3959,9 +3968,12 @@ describe("Tasks board, desktop", () => {
       expect((timings.sheetValue() as unknown as { __value: number }).__value).toBe(0);
       expect(toggle().props.accessibilityLabel).toBe("Collapse details");
       act(() => toggle().props.onPress());
-      expect((timings.sheetValue() as unknown as { __value: number }).__value).toBe(328);
+      expect((timings.sheetValue() as unknown as { __value: number }).__value).toBe(323);
       expect(toggle().props.accessibilityLabel).toBe("Expand details");
-      act(() => hostsById("detail-bar-close")[0]!.props.onPress());
+      act(() => hostsById("board-sheet-outside")[0]!.props.onPress());
+      const fade = timings.runs().filter((run) => run.duration === 120 && run.to === 0).at(-1)!;
+      expect(hostsById("board-sheet-outside")).toHaveLength(1);
+      timings.finish(fade);
       expect(hostsById("board-sheet")).toHaveLength(0);
     } finally {
       act(() => onReduce(false));
@@ -3981,7 +3993,7 @@ describe("Tasks board, desktop", () => {
       timings.finish(timings.slide().at(-1)!);
       toggleSidebarControl();
       expect(hostsById("board-sheet")[0]!.props.pointerEvents).toBe("none");
-      expect(timings.slide().at(-1)).toMatchObject({ to: os === "ios" ? 462 : 448, duration: 200 });
+      expect(timings.slide().at(-1)).toMatchObject({ to: os === "ios" ? 462 : 454, duration: 200 });
       timings.finish(timings.slide().at(-1)!);
       expect(hostsById("board-sheet")).toHaveLength(0);
     } finally {
@@ -4232,20 +4244,18 @@ describe("Tasks board, desktop", () => {
     layOut(900);
     toggleSidebarControl();
     expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).width).toBe(340);
-    expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).right).toBe(0);
+    expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).right).toBe(8);
     expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).paddingLeft).toBe(12);
     expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style)).toMatchObject({
-      borderRadius: 0, borderWidth: 0, backgroundColor: "#ffffff",
-      top: 0, bottom: 0, paddingTop: 4, paddingBottom: 12, paddingRight: 10,
+      borderRadius: 16, backgroundColor: "#ffffff",
+      top: 8, bottom: 4, paddingTop: 4, paddingBottom: 12, paddingRight: 10,
     });
     expect(StyleSheet.flatten(hostsById("floating-sidebar-resize")[0]!.props.style).width).toBe(12);
     expect(StyleSheet.flatten(hostsById("sidebar-stat-label-running")[0]!.props.style).fontSize).toBe(Math.round(12 * base / 14 * 0.9));
     expect(hostsById("floating-sidebar-grabber")).toHaveLength(1);
     expect(StyleSheet.flatten(hostsById("floating-sidebar-grabber")[0]!.props.style)).toMatchObject({ width: 3, height: 36, opacity: 0.45 });
-    expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).boxShadow).toBeUndefined();
-    expect(hostsById("tasks-sidebar-shadow")).toHaveLength(1);
-    expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-bottom")[0]!.props.style)).toMatchObject({ height: 44,
-      experimental_backgroundImage: expect.stringContaining("transparent 100%") });
+    expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).boxShadow).toBeTruthy();
+    expect(hostsById("sidebar-outside")).toHaveLength(1);
     layOut(1600);
     expect(hostsById("floating-sidebar-resize")).toHaveLength(0);
     expect(StyleSheet.flatten(hostsById("sidebar-stat-label-running")[0]!.props.style).fontSize).toBe(Math.round(12 * base / 14));
@@ -4281,7 +4291,7 @@ describe("Tasks board, desktop", () => {
         handle().props.onPanResponderGrant();
       });
       expect(StyleSheet.flatten(hostsById("floating-sidebar-grabber")[0]!.props.style)).toMatchObject({ opacity: 1, backgroundColor: sidebarThemeColors.accent });
-      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-top")[0]!.props.style).experimental_backgroundImage).toContain(sidebarThemeColors.accent);
+      expect(hostsById("tasks-sidebar-rule-top")).toHaveLength(0);
       expect(handleSetJSResponder).toHaveBeenCalledWith(expect.any(Number), true);
       expect(flushOperations).toHaveBeenCalledTimes(1);
       expect(width()).toBe(340);
@@ -4306,7 +4316,7 @@ describe("Tasks board, desktop", () => {
       });
       const saved = finish === "release" ? 240 : 340;
       expect(width()).toBe(saved);
-      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-top")[0]!.props.style).experimental_backgroundImage).toContain(sidebarThemeColors.border);
+      expect(StyleSheet.flatten(hostsById("floating-sidebar-grabber")[0]!.props.style)).toMatchObject({ opacity: 0.45, backgroundColor: sidebarThemeColors.foregroundMuted });
       act(() => {
         handle().props.onStartShouldSetPanResponderCapture(event(900 - saved));
         expect(handle().props.onStartShouldSetPanResponder()).toBe(true);
@@ -4426,8 +4436,8 @@ describe("Tasks board, desktop", () => {
       const floatingStyle = { ...StyleSheet.flatten(panel().props.style) };
       delete floatingStyle.opacity;
       delete floatingStyle.transform;
-      expect(floatingStyle).toEqual(inlineStyle);
-      expect(StyleSheet.flatten(hostsById("sidebar-slot")[0]!.props.style)).toMatchObject({ top: 0, bottom: 0 });
+      expect(floatingStyle).toEqual({ ...inlineStyle, borderRadius: 16, overflow: "hidden" });
+      expect(StyleSheet.flatten(hostsById("sidebar-slot")[0]!.props.style)).toMatchObject({ top: 12, bottom: 12 });
       expect(hostsById("sidebar-inline")).toHaveLength(0);
       act(() => hostsById("sidebar-resize")[0]!.props.onPointerDown({ nativeEvent: { pageX: 1000, clientY: 200 } }));
       for (const [pageX, expected] of [[0, 800], [2000, 260], [950, 430]] as const) {

@@ -7,6 +7,7 @@ type Listener = (event: unknown) => void;
 interface FakeNode {
   nodeType: number;
   scrollTop: number;
+  scrollHeight?: number;
   parentElement: FakeNode | null;
 }
 
@@ -37,6 +38,10 @@ function loadPage() {
   return {
     win,
     body,
+    edges: () => posted.filter((value): value is { scrolled: boolean } =>
+      typeof value === "object" && value !== null && "scrolled" in value).map((value) => value.scrolled),
+    more: () => posted.filter((value): value is { more: boolean } =>
+      typeof value === "object" && value !== null && "more" in value).map((value) => value.more),
     tops: () => posted.filter((value): value is { type: string; top: boolean } =>
       typeof value === "object" && value !== null && (value as { type?: unknown }).type === "bp-page-top").map((value) => value.top),
     scroll: () => fire(listeners.document, "scroll"),
@@ -46,6 +51,30 @@ function loadPage() {
 }
 
 describe("the page script's top report", () => {
+  it("casts the edge during a drag without giving the gesture back to the drawer", () => {
+    const page = loadPage();
+    page.touchStart(page.body);
+    page.win.scrollY = 50;
+    page.scroll();
+    page.win.scrollY = 0;
+    page.scroll();
+    expect(page.edges()).toEqual([true, false]);
+    expect(page.tops()).toEqual([]);
+  });
+
+  it("only fades the bottom while the page has more to scroll", () => {
+    const page = loadPage();
+    page.body.scrollHeight = 1200;
+    page.scroll();
+    page.win.scrollY = 100;
+    page.scroll();
+    page.win.scrollY = 400;
+    page.scroll();
+    page.win.scrollY = 100;
+    page.scroll();
+    expect(page.more()).toEqual([true, false, true]);
+  });
+
   it("tells the drawer each time the page leaves or reaches its top", () => {
     const page = loadPage();
     page.win.scrollY = 300;

@@ -6,15 +6,14 @@
 import { useState } from "react";
 import { Animated, Platform } from "react-native";
 import { cubicBezier } from "../../tasks/board/board-style";
-import { DESKTOP_OVERLAY } from "../../ui/tokens/motion";
+import { DESKTOP_OVERLAY, SHEET_MOTION } from "../../ui/tokens/motion";
 
 export const DETAILS_MOTION = {
   /** Drawer and floating panel: translateY 100% to 0. */
-  openMs: 280,
+  ...SHEET_MOTION,
   scrimMs: 200,
   /** A detent change; a released drag takes `settleMs` instead. */
   detentMs: 240,
-  closeMs: 200,
   /** Side panel: translateX 24 to 0 with a fade, and back. */
   sideOpenMs: 240,
   sideCloseMs: 160,
@@ -27,7 +26,7 @@ export const DETAILS_MOTION = {
   /** A form change: the old form fades out, the new one fades in, nothing moves. */
   formOutMs: 120,
   formInMs: 160,
-  reducedMs: 120,
+
   /** How long the window must hold its size before the form is chosen again. */
   resizeSettleMs: 150,
 } as const;

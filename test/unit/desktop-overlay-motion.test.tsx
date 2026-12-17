@@ -197,7 +197,11 @@ describe("desktop overlay entry", () => {
     expect(style.opacity.__value).toBe(os === "web" ? 0.9 : 1);
     expect(style.transform[0].translateY.__value).toBe(os === "web" ? 2 : 300);
     expect(timings.some((entry) => entry.duration === (os === "web" ? 100 : 280))).toBe(true);
+    const start = timings.length;
     act(() => tree.update(<BottomPanel {...props} leaving><div /></BottomPanel>));
-    expect(exited).toHaveBeenCalledTimes(os === "web" ? 1 : 0);
+    expect(exited).not.toHaveBeenCalled();
+    expect(timings.slice(start).map(({ toValue, duration }) => [toValue, duration])).toEqual(
+      os === "web" ? [[2, 100], [0, 100], [0, 100]] : [[300, 200], [0, 200]],
+    );
   });
 });

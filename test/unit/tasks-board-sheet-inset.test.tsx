@@ -42,7 +42,7 @@ describe("board sheet bottom spacing", () => {
     const shadow = node("board-sheet-shadow");
     const body = StyleSheet.flatten(node("board-sheet-body")!.props.style);
     if (os === "web") {
-      expect(clip).toBeUndefined();
+      expect(StyleSheet.flatten(clip!.props.style)).toMatchObject({ left: 12, right: 12, borderBottomLeftRadius: 16 });
       expect(shadow).toBeUndefined();
       expect(body.boxShadow).toBe("0 -8px 28px rgba(0, 0, 0, 0.14)");
     } else {

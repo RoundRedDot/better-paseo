@@ -648,6 +648,17 @@ describe("form", () => {
     expect(flat(byTestId(renderer, "details-header")!.props.style).minHeight).toBe(height);
   });
 
+  it("keeps a single-line file title compact on tablets", async () => {
+    screen.width = 834;
+    fake.box.blocks = [block("file", 1, {
+      compactTitle: true, subtitle: [], navigable: false, icon: "FileText",
+      render: () => createElement(HoverPreviewHeader, { tokens, icon: "FileText" }),
+    })];
+    const renderer = render(slot());
+    await act(async () => fake.api.open(AGENT, "file"));
+    expect(flat(byTestId(renderer, "details-header")!.props.style).minHeight).toBe(44);
+  });
+
   it("reserves the desktop timeline for work details, aligns the chrome and restores it on close", async () => {
     webDesktop();
     screen.width = 1280;
@@ -719,6 +730,7 @@ describe("form", () => {
     const panelWidth = Math.min(width - 32, 760);
     expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ width: panelWidth, left: (width - panelWidth) / 2 });
     expect(byTestId(renderer, "details-outside")).not.toBeNull();
+    expect(flat(byTestId(renderer, "details-floating-scrim")!.props.style).backgroundColor).toBe("rgba(0, 0, 0, 0.2)");
     expect(keys.press("Backspace").defaultPrevented).toBe(true);
   });
 
@@ -2101,6 +2113,10 @@ describe("content gestures in the drawer", () => {
     act(() => page.send!({ type: "bp-page-top", top: false }));
     expect(pull(panel, 40)).toBe(false);
     expect(pull(panel, 120, 1100)).toBe(false);
+    act(() => page.send!({ type: "bp-page-more", more: true }));
+    expect(byTestId(renderer, "details-bottom-fade")!.props.pointerEvents).toBe("none");
+    act(() => page.send!({ type: "bp-page-more", more: false }));
+    expect(byTestId(renderer, "details-bottom-fade")).toBeNull();
     act(() => page.send!({ type: "bp-page-top", top: true }));
     expect(pull(panel, 40)).toBe(true);
   });
@@ -2258,6 +2274,16 @@ describe("a phone body at its top", () => {
     });
     return { renderer, body, panel: byTestId(renderer, "details-body")!.props as Handlers };
   }
+
+  it.each(["ios", "android"])("only fades the %s drawer while content remains below", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const { renderer, body } = fresh(`fade-${os}`);
+    expect(byTestId(renderer, "details-bottom-fade")!.props.pointerEvents).toBe("none");
+    act(() => { body().onScroll!({ nativeEvent: { contentOffset: { y: 600 }, layoutMeasurement: { height: 300 }, contentSize: { height: 900 } } }); });
+    expect(byTestId(renderer, "details-bottom-fade")).toBeNull();
+    act(() => { body().onContentSizeChange!(390, 1000); });
+    expect(byTestId(renderer, "details-bottom-fade")).not.toBeNull();
+  });
 
   it.each(["ios", "android"])("on %s moves the drawer for a pull down without any scroll event", (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;

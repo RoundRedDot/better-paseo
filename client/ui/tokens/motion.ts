@@ -13,6 +13,8 @@
  * `Animated.timing` accepts any `(t) => number` as its easing.
  */
 
+export const SHEET_MOTION = { openMs: 280, closeMs: 200, reducedMs: 120 } as const;
+
 export const duration = {
   /** Fades and state changes. */
   fast: 120,

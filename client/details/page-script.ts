@@ -58,6 +58,26 @@ export const PAGE_SCRIPT = `<script>
   function end() { start = null; }
   window.addEventListener("touchend", end);
   window.addEventListener("touchcancel", end);
+  // Drag handover holds its top reading until lift. The toolbar follows the live scroll.
+  let scrolled = false;
+  document.addEventListener("scroll", function () {
+    const next = !atTop();
+    if (next === scrolled) return;
+    scrolled = next;
+    window.parent.postMessage({ type: "bp-page-scrolled", scrolled }, "*");
+  }, { capture: true, passive: true });
+  let moreBelow;
+  function reportBottom() {
+    const root = document.scrollingElement || document.body;
+    const more = root.scrollHeight - window.innerHeight - window.scrollY > 1;
+    if (more === moreBelow) return;
+    moreBelow = more;
+    window.parent.postMessage({ type: "bp-page-more", more }, "*");
+  }
+  window.addEventListener("load", reportBottom);
+  window.addEventListener("resize", reportBottom);
+  document.addEventListener("scroll", reportBottom, { passive: true });
+  if (window.ResizeObserver) new window.ResizeObserver(reportBottom).observe(document.body);
   let touched = null;
   let held = false;
   let sent = true;

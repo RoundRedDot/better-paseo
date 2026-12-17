@@ -650,7 +650,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
         {sidebarChat}
         {props.actions !== false && (!questionInHeader || sidebarChat) ? (
           <SheetFoot card={tabletSheet ? undefined : { background: tokens.card.background, border: tokens.card.border, radius: DETAIL_CARD.radius }}>
-            <View testID="detail-action-bar-frame" style={{ paddingBottom: tabletSheet && Platform.OS === "android" ? 6 : 10 }}>
+            <View testID="detail-action-bar-frame" style={{ paddingBottom: tabletSheet && Platform.OS === "android" ? 0 : 10 }}>
               <EdgeActionBar
                 {...props}
                 chrome={chrome}

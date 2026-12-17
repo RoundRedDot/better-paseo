@@ -22,7 +22,7 @@ import { zoomTokens } from "../../ui/text-zoom";
 import { SHEET_EDGE, sheetIconRowInset } from "../../ui/tokens/sheet";
 
 /** Header height and its buttons: touch, then pointer. The phone drawer's header, two lines like the host sheet's, is 64. */
-export const DETAILS_HEADER = { touch: 52, pointer: 44, drawer: 64, compactDrawer: 44 } as const;
+export const DETAILS_HEADER = { touch: 52, pointer: 44, drawer: 64 } as const;
 export const HEADER_BUTTONS: Readonly<Record<"touch" | "pointer", ToolbarMetrics>> = {
   touch: { button: 36, icon: 18 },
   pointer: { button: 28, icon: 16 },
@@ -51,12 +51,11 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
   const navigable = shell.index > 0 && shell.count > 0;
   const subtitle = subtitleParts(entry, navigable ? `${shell.index} / ${shell.count}` : null);
   const hasSubtitle = streaming || subtitle.length > 0 || Boolean(meta);
+  const compact = entry.compactTitle && !hasSubtitle;
   const desktopSide = Platform.OS === "web" && pointer && shell.form === "side";
   const window = useWindowDimensions();
   // The phone drawer: its icon and ‹ › × on the sheet's content line, the subtitle under the title.
   const drawer = shell.form === "drawer";
-  const compactDrawer = window.width < DETAILS_BREAKPOINTS.drawerEnter && entry.compactTitle && !hasSubtitle;
-  const drawerHeight = compactDrawer ? DETAILS_HEADER.compactDrawer : DETAILS_HEADER.drawer;
   const inset = horizontalInset === undefined && drawer
     ? { left: SHEET_EDGE - (ICON_TILE - TILE_ICON) / 2, right: sheetIconRowInset(metrics) }
     : { left: horizontalInset ?? space.sm, right: horizontalInset ?? space.sm };
@@ -81,7 +80,7 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
       testID="details-header"
       {...(shell.headerHandlers ?? {})}
       style={[styles.header, { paddingLeft: inset.left, paddingRight: inset.right,
-        minHeight: desktopSide ? 36 : tabletSide ? 44 : drawer ? drawerHeight : DETAILS_HEADER[pointer ? "pointer" : "touch"] },
+        minHeight: desktopSide ? 36 : tabletSide || compact ? DETAILS_HEADER.pointer : drawer ? DETAILS_HEADER.drawer : DETAILS_HEADER[pointer ? "pointer" : "touch"] },
         (desktopSide || tabletSide) && { paddingVertical: 0, borderBottomWidth: 1, borderBottomColor: tokens.border }]}
     >
       {shell.back ? <SpokenLabelsContext.Provider value><ToolbarMetricsContext.Provider value={metrics}>

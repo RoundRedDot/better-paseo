@@ -20,18 +20,19 @@ import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { useEnhancerPreferences } from "../../preferences";
 import { DETAILS_MOTION, animate, animateLayout, useNativeAnimatedValue } from "./motion";
 import { OVERDRAG, panelResponder, type DragTarget } from "./gestures";
+import { PanelSurface } from "../chrome/bottom-fade";
 import { detailsPalette } from "./scrim";
 import type { Insets } from "./safe-area";
 import type { BodyWatch } from "./body-handover";
 import { keepOffWindowDrag } from "./web-layer";
 import { DESKTOP_OVERLAY } from "../../ui/tokens/motion";
 import { edgeShadow, edgeTone } from "../../ui/edge";
-import { SHEET_CORNER, SHEET_HANDLE, TABLET_SHEET, panelShadow } from "../../ui/tokens/sheet";
+import { DESKTOP_SHEET_GAP, SHEET_CORNER, SHEET_HANDLE, TABLET_SHEET, panelShadow } from "../../ui/tokens/sheet";
 
 /** The handle's strip: the host sheet's 30 × 4 bar, centred in a row a finger can take. */
 export const HANDLE = SHEET_HANDLE.strip;
 export const CORNER = SHEET_CORNER;
-const WEB_FLOATING = { fit: 0.5, topGap: 24, bottomGap: 12 } as const;
+const WEB_FLOATING = { fit: 0.5, topGap: 24, bottomGap: DESKTOP_SHEET_GAP } as const;
 
 export type BottomForm = "drawer" | "floating";
 
@@ -225,6 +226,7 @@ export function BottomPanel(props: BottomPanelProps) {
     const panel = now.current.height;
     if (now0.entrance === "slide" && !now0.reduced) {
       if (Platform.OS === "web" && now0.form === "floating") {
+        animate(backdrop, 1, DESKTOP_OVERLAY.ms, undefined, "linear");
         setTranslate(DESKTOP_OVERLAY.shift);
         opacity.setValue(DESKTOP_OVERLAY.opacity);
         now.current.translate = 0;
@@ -342,11 +344,14 @@ export function BottomPanel(props: BottomPanelProps) {
     };
   }, [props.blockId, fix, free, moveHeight]);
 
+  // Reopening must also cancel an opacity-only exit under reduced motion.
+  const exiting = useRef(false);
   // Closed: down off the screen (or a fade), then gone.
   useEffect(() => {
     if (!props.leaving) {
       // Opened again while leaving: back up.
-      if (entered.current && now.current.translate !== 0) {
+      if (entered.current && exiting.current) {
+        exiting.current = false;
         now.current.translate = 0;
         animate(translate, 0, latest.current.reduced ? 0 : DETAILS_MOTION.detentMs);
         animate(opacity, 1, 0);
@@ -356,11 +361,8 @@ export function BottomPanel(props: BottomPanelProps) {
     }
     slidingIn.current = false;
     deferredMeasured.current = null;
+    exiting.current = true;
     const done = () => latest.current.onExited();
-    if (Platform.OS === "web" && latest.current.form === "floating") {
-      done();
-      return;
-    }
     if (!entered.current) {
       done();
       return;
@@ -368,6 +370,13 @@ export function BottomPanel(props: BottomPanelProps) {
     if (latest.current.reduced) {
       animate(opacity, 0, DETAILS_MOTION.reducedMs, done);
       animate(backdrop, 0, DETAILS_MOTION.reducedMs, undefined, "linear");
+      return;
+    }
+    if (Platform.OS === "web" && latest.current.form === "floating") {
+      now.current.translate = DESKTOP_OVERLAY.shift;
+      animate(translate, DESKTOP_OVERLAY.shift, DESKTOP_OVERLAY.ms, undefined, "overlay");
+      animate(backdrop, 0, DESKTOP_OVERLAY.ms, undefined, "linear");
+      animate(opacity, 0, DESKTOP_OVERLAY.ms, done, "overlay");
       return;
     }
     now.current.translate = now.current.height;
@@ -593,7 +602,7 @@ export function BottomPanel(props: BottomPanelProps) {
               <View style={styles.grabber} />
             </Pressable>
           </View>
-          <View style={[styles.content, fixed && styles.contentFill]}>{props.children}</View>
+          <View style={[styles.content, fixed && styles.contentFill]}><PanelSurface.Provider value={tokens.surface0}>{props.children}</PanelSurface.Provider></View>
           {props.bottomPad > 0 ? <View style={{ height: props.bottomPad }} /> : null}
         </Animated.View>
       </Animated.View>

@@ -45,7 +45,6 @@ import { DETAILS_MOTION, animate, useNativeAnimatedValue } from "./motion";
 import { OVERDRAG, panelResponder, type DragTarget } from "./gestures";
 import { useSafeInsets } from "./safe-area";
 import { KEY_OWNER } from "../../ui/key-owner";
-import { OutsideCatcher } from "./scrim";
 import { useDetailsLayout } from "./use-details-layout";
 import { bindDetailsLayer, bindTimelineSpace, bindWorkOutsideClick, keepOffWindowDrag, layerTakesKey, webBodyAtTop } from "./web-layer";
 import { bindDetailsKeys, registerDetailsKeyboardActions } from "../keyboard";
@@ -565,11 +564,9 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     </Animated.View>
   );
   if (Platform.OS === "web") {
-    const catchOutside = layout.sidebarChat && form === "floating";
     return <>
       <View ref={paneRef} testID="details-pane-probe" onLayout={layout.measure} collapsable={false} style={styles.paneProbe} />
-      <WebLayer layerRef={layerRef} catches={form === "drawer" || catchOutside}>
-        {catchOutside ? <OutsideCatcher onPress={close} /> : null}
+      <WebLayer layerRef={layerRef} catches={form === "drawer"}>
         {stage}
       </WebLayer>
     </>;
@@ -589,7 +586,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
 
 /**
  * The web layer: raised to the top layer over the window on mount. It lets
- * the pointer through outside the panel, except for the drawer and sidebar chat.
+ * the pointer through outside the pane. A floating panel catches presses in its own stage.
  */
 function WebLayer({ layerRef, catches, children }: {
   layerRef: React.RefObject<View | null>;

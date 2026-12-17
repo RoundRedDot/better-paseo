@@ -7,6 +7,7 @@ import { isHtmlPath, revealPathRpc } from "../../shared/file-rpc";
 import { isMarkdownPath, isPdfPath, isSvgPath, pdfFileRpc, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
 import { copyOpenerFallback, fileOpenError } from "../i18n/file-open-error";
 import { BlockPlacementContext, DetailsShellContext, type BlockEntry, type Detent, type DetailsShellValue, type DetailsZoom } from "./contracts";
+import { FloatingPanel } from "./shell/floating-panel";
 import { BottomDrawer } from "./shell/bottom-drawer";
 import { createBodyScroll, DetailsBodyContext } from "./shell/body-handover";
 import type { DragTarget } from "./shell/gestures";
@@ -155,6 +156,7 @@ function SidebarFileDrawer({ file, close, bleed, panelRef }: {
   panelRef: React.RefObject<View | null>;
 }) {
   const [stage, setStage] = useState({ width: 0, height: 0 });
+  const Panel = Platform.OS === "web" ? FloatingPanel : BottomDrawer;
   const [detent, setDetent] = useState<Detent>("fit");
   const [leaving, setLeaving] = useState(false);
   const dismiss = useCallback(() => setLeaving(true), []);
@@ -172,7 +174,7 @@ function SidebarFileDrawer({ file, close, bleed, panelRef }: {
       }}
     >
       {stage.width > 0 && stage.height > 0 && (
-        <BottomDrawer
+        <Panel
           mouseDrag blockId={file.path} tokens={file.context.tokens} stage={stage} insets={{ top: 0, bottom: 0 }}
           detent={detent} onDetent={setDetent} reduced={reduced} entrance="slide"
           leaving={leaving} onExited={close} onClose={dismiss} onOutside={dismiss} onTop={noop}
@@ -184,7 +186,7 @@ function SidebarFileDrawer({ file, close, bleed, panelRef }: {
               <SidebarFileShell file={file} close={dismiss} detent={detent} />
             </View>
           </DetailsBodyContext.Provider>
-        </BottomDrawer>
+        </Panel>
       )}
     </View>
   );
@@ -226,7 +228,7 @@ function SidebarFileShell({ file, close, detent }: { file: SidebarFile; close():
   }), [file.path, title]);
   const [zoomControls] = useState(createZoomControls);
   const shell = useMemo<DetailsShellValue>(() => ({
-    agentId: SIDEBAR_FILE_AGENT, entry, form: detent ? "drawer" : "side", detent: detent ?? "full", fullscreen: false,
+    agentId: SIDEBAR_FILE_AGENT, entry, form: !detent ? "side" : Platform.OS === "web" ? "floating" : "drawer", detent: detent ?? "full", fullscreen: false,
     pointer: capabilities.hover, index: 0, count: 0, canStep: NO_STEP, step: noop, close, back: close, zoom, zoomControls,
   }), [entry, capabilities.hover, close, zoom, zoomControls, detent]);
   const [bodyScrolled, setBodyScrolled] = useState(false);
@@ -577,6 +579,14 @@ window.addEventListener("keydown", function (event) {
 });
 </script>`;
 
+// The top inset belongs to the document so it scrolls under the toolbar.
+const filePageInset = `<script>
+{
+  const root = document.documentElement;
+  root.style.paddingTop = "calc(" + getComputedStyle(root).paddingTop + " + ${space.sm}px)";
+}
+</script>`;
+
 const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, reveal, bundle, remoteHostId, onSidebarBack }: { onSidebarBack?: () => void; remoteHostId?: string; agentId?: string; at?: number; bundle?: boolean; path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
   const tokens = zoomTokens(context.tokens, 0);
   const bodyTokens = useZoomedTokens(tokens);
@@ -623,6 +633,8 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
     fontSize: bodyTokens.typography.mono.size,
     lineHeight: bodyTokens.typography.mono.lineHeight,
   }), [bodyTokens.foreground, bodyTokens.fontMono, bodyTokens.typography.mono.size, bodyTokens.typography.mono.lineHeight]);
+  const shell = useContext(DetailsShellContext);
+  const actions = useContext(PreviewActionsContext);
   const htmlShown = !bundle && text !== null && !markdown && (html || svg) && !raw;
   let body: React.ReactNode;
   if (bundle) {
@@ -632,9 +644,10 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
   } else if (htmlShown && HtmlFrame) {
     const htmlSource = svg ? wrapSvgHtml(text, tokens.isDark) : text;
     body = (
-      <View testID="file-html-preview" style={{ flex: 1, minHeight: 360 }}>
+      <View testID="file-html-preview" style={{ flex: 1, minHeight: shell ? 0 : 360 }}>
         <PageFrame Frame={HtmlFrame} tokens={tokens}
-          html={onSidebarBack && html ? htmlSource + sidebarBackScript : htmlSource}
+          html={htmlSource + (shell && html ? filePageInset : "") + (onSidebarBack && html ? sidebarBackScript : "")}
+          onScrolledChange={shell ? actions?.setBodyScrolled : undefined}
           onMessage={onSidebarBack && html ? (value) => { if (value === SIDEBAR_BACK) onSidebarBack(); } : undefined}
           frameId="file-html-frame"
         />
@@ -675,7 +688,7 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
         {file?.status === "ready" ? <ToolbarCopyButton text={file.text} label="Copy file content" tokens={tokens} /> : null}
       </>
     </HoverPreviewHeader>
-    <HoverPreviewBody key={raw ? "raw" : "rendered"} fillContent={htmlShown}><BlockPlacementContext.Provider value={placement}><PathContext.Provider value={paths}>{body}</PathContext.Provider></BlockPlacementContext.Provider></HoverPreviewBody>
+    <HoverPreviewBody filePreview key={raw ? "raw" : "rendered"} fillContent={htmlShown}><BlockPlacementContext.Provider value={placement}><PathContext.Provider value={paths}>{body}</PathContext.Provider></BlockPlacementContext.Provider></HoverPreviewBody>
   </>;
 });
 
@@ -731,6 +744,6 @@ const PdfFilePreview = memo(function PdfFilePreview({ agentId, path, context, re
         {agentId ? null : <ToolbarCopyButton text={shownPath} icon="Link" label="Copy path" tokens={tokens} />}
       </>
     </HoverPreviewHeader>
-    <HoverPreviewBody>{body}</HoverPreviewBody>
+    <HoverPreviewBody filePreview>{body}</HoverPreviewBody>
   </>;
 });

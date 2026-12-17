@@ -4,10 +4,8 @@
  * inside the row on its own: a virtualized row's transform would make the row
  * its containing block (host facts §6); the top layer has the viewport.
  *
- * The layer is non-modal. Its stage lets the pointer through outside the
- * panel (`pointerEvents="box-none"`), so the timeline behind stays live and a
- * click on another row switches the panel to it; only the phone-width drawer
- * catches the pointer, on its scrim.
+ * The layer lets the pointer through outside the pane. Drawers and floating
+ * panels catch an outside press on the scrim inside their stage.
  */
 import { Platform } from "react-native";
 

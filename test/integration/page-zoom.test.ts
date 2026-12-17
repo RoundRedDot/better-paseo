@@ -17,7 +17,7 @@ it.skipIf(!paseoBin() || !webHostAvailable() || !htmlFrame)("scales a rendered p
     await installDirectoryPlugin(daemon, path.resolve(__dirname, "footer-provider"), "bp-footer");
     plugin = pluginCopy(undefined);
     await paseo(["plugin", "install", plugin, "--home", daemon.home], 600_000);
-    fs.writeFileSync(path.join(daemon.home, "sample.html"), '<input><span>Sample</span><svg width="100" height="20"></svg>');
+    fs.writeFileSync(path.join(daemon.home, "sample.html"), '<style>html{padding-top:3px}</style><input><span>Sample</span><svg width="100" height="20"></svg><div style="height:2000px"></div>');
     const connection = await connect(daemon.host, "page-zoom");
     let id: string;
     try {
@@ -38,6 +38,17 @@ it.skipIf(!paseoBin() || !webHostAvailable() || !htmlFrame)("scales a rendered p
     const frame = page.getByTestId("file-html-preview").frameLocator("iframe");
     const widths = () => frame.locator("span,svg").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().width));
     await frame.locator("input").fill("retained");
+    const edge = () => toolbar.evaluate((bar) => getComputedStyle(bar).boxShadow);
+    const root = frame.locator("html");
+    expect(await root.evaluate((node) => getComputedStyle(node).paddingTop)).toBe("11px");
+    const frameBox = await page.getByTestId("file-html-preview").boundingBox();
+    const barBox = await toolbar.boundingBox();
+    expect(Math.abs(frameBox!.y - barBox!.y - barBox!.height)).toBeLessThan(2);
+    expect(await edge()).toBe("none");
+    await root.evaluate(() => window.scrollTo(0, 120));
+    await expect.poll(edge).not.toBe("none");
+    await root.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(edge).toBe("none");
     const [text, image] = await widths();
     expect(image).toBe(100);
     await toolbar.getByLabel("Zoom in", { exact: true }).click();
@@ -49,7 +60,13 @@ it.skipIf(!paseoBin() || !webHostAvailable() || !htmlFrame)("scales a rendered p
     await toolbar.getByLabel("Zoom out", { exact: true }).click();
     await toolbar.getByText("100%").waitFor();
     expect(await widths()).toEqual([text, image]);
-    await toolbar.getByLabel("View source", { exact: true }).click();
+    const source = toolbar.getByLabel("View source", { exact: true });
+    if (await source.isVisible()) {
+      await source.click();
+    } else {
+      await toolbar.getByLabel("More", { exact: true }).click();
+      await page.getByTestId("details-copy-menu").getByText("View source", { exact: true }).click();
+    }
     await toolbar.getByLabel("Increase text size", { exact: true }).waitFor();
     expect(errors).toEqual([]);
   } finally {

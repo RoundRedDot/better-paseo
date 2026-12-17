@@ -1,15 +1,13 @@
 /**
- * What lies behind the details panel. The phone drawer dims the timeline and
- * closes on a tap there; the floating and side panels on iOS and Android sit
- * on a clear catcher that closes them the same way, since nothing under a
- * Modal reaches the timeline anyway (host facts §1). On web only the sidebar chat catches outside clicks.
+ * The phone drawer and floating panel dim their pane. Native side panels
+ * keep their transparent outside target.
  */
 import React from "react";
 import { Animated, Pressable, StyleSheet } from "react-native";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { useEnhancerPreferences } from "../../preferences";
-import { SHEET_SCRIM } from "../../ui/tokens/sheet";
+import { FLOATING_SCRIM, SHEET_SCRIM } from "../../ui/tokens/sheet";
 
 /** Colours the design adds (table 5.6), from the theme. */
 export function detailsPalette(tokens: ExtendedThemeTokens) {
@@ -39,14 +37,16 @@ export function Scrim({ tokens, opacity, onPress }: {
   );
 }
 
-/** A clear full-screen press target under a panel with no scrim. */
-export function OutsideCatcher({ onPress }: { onPress(): void }) {
+/** Only floating panels supply an animated scrim. */
+export function OutsideCatcher({ onPress, opacity }: { onPress(): void; opacity?: Animated.Value }) {
   return (
     <Pressable
       testID="details-outside"
       accessible={false}
       onPress={onPress}
       style={StyleSheet.absoluteFill}
-    />
+    >
+      {opacity && <Animated.View testID="details-floating-scrim" pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: FLOATING_SCRIM, opacity }]} />}
+    </Pressable>
   );
 }

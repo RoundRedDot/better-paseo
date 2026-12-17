@@ -34,6 +34,7 @@ import { useDetailsBodyScroll } from "../details/shell/body-handover";
 import { usePreviewEntrance } from "./use-preview-entrance";
 import { BlockPlacementContext, DetailsShellContext, type DetailsShellValue } from "../details/contracts";
 import { detailsApi } from "../details/details-store";
+import { BottomFade } from "../details/chrome/bottom-fade";
 import { DetailsHeader } from "../details/chrome/details-header";
 import { DetailsToolbar, type DetailsWrap } from "../details/chrome/details-toolbar";
 import { BackToLatestPill } from "../details/chrome/back-to-latest";
@@ -852,10 +853,12 @@ function detailsWrap(actions: PreviewActions | null, kind: DetailsShellValue["en
  * scrolled down from its top, so a bar above it can cast an edge over the
  * content it now covers.
  */
-export function HoverPreviewBody({ children, streaming = false, follow, fullBleed = false, fillContent = false, rightInset, stickySteps = false, onScrolledChange, scrollToTopRef }: {
+export function HoverPreviewBody({ children, streaming = false, follow, fullBleed = false, fillContent = false, filePreview = false, rightInset, stickySteps = false, onScrolledChange, scrollToTopRef }: {
   children: ReactNode;
   /** The content takes the body's whole height (an embedded page that scrolls itself), not its own. */
   fillContent?: boolean;
+  /** File text scrolls its top padding away. A rendered page owns that padding itself. */
+  filePreview?: boolean;
   streaming?: boolean;
   follow?: PreviewFollowBand;
   fullBleed?: boolean;
@@ -969,10 +972,32 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
       bindSelectionScopeElement(node, null);
     };
   }, [selectionScope]);
+  const [moreBelow, setMoreBelow] = useState(false);
   const [webSticky] = useState(() => createWebStickySource(() => webBody.current as unknown as HTMLElement | null));
   useEffect(() => (details && Platform.OS === "web" ? webSticky.bind() : undefined), [details, webSticky]);
   useEffect(() => (details && Platform.OS === "web" ? webSticky.subscribe(() => noteOffset(webSticky.offset())) : undefined),
     [details, webSticky, noteOffset]);
+  useLayoutEffect(() => {
+    if (!details || !shell || shell.form === "side" || fillContent) return;
+    if (Platform.OS !== "web") {
+      const update = () => {
+        const { offset, content, viewport } = scroller.metrics.current;
+        setMoreBelow(viewport > 0 && content - viewport - offset > 1);
+      };
+      update();
+      return scroller.viewport.subscribe(update);
+    }
+    const node = webBody.current as unknown as HTMLElement | null;
+    if (!node) return;
+    const update = () => setMoreBelow(node.scrollHeight - node.clientHeight - node.scrollTop > 1);
+    const Observer = node.ownerDocument?.defaultView?.ResizeObserver;
+    const observer = Observer ? new Observer(update) : null;
+    observer?.observe(node);
+    if (node.firstElementChild) observer?.observe(node.firstElementChild);
+    update();
+    const unsubscribe = webSticky.subscribe(update);
+    return () => { unsubscribe(); observer?.disconnect(); };
+  }, [details, shell?.form, fillContent, webSticky, scroller.metrics, scroller.viewport, children]);
   const tail = useStreamingTail(streaming, webBody, band, behind.onChange);
   useWebScrollMemory(webBody, memoryKey, remembered, streaming, tail.pinned, !details && onBodyScrolled ? noteOffset : undefined);
   // Lines keep their length; the body scrolls sideways, with a track under it
@@ -1000,13 +1025,14 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
     // Text sits 16 in on every form: on the drawer's content line, and in the
     // side and floating panels as in the Tasks details sidebar.
     const horizontalInset = fullBleed ? styles.fullBleed : shell?.form === "drawer" ? styles.drawerInset : styles.panelInset;
+    const fileInset = filePreview ? { paddingTop: fillContent ? 0 : space.sm } : null;
     const rightPadding = rightInset === undefined ? undefined : { paddingRight: rightInset };
     // The drawer's and the floating panel's pull, on the body alone.
     const pan = shell && shell.form !== "side" ? report?.panHandlers() : undefined;
     return (
       <View testID="details-body" ref={pinch.body} collapsable={false} {...pan} {...pinch.handlers} style={styles.detailsBody}>
         {Platform.OS !== "web" ? (
-          <Animated.ScrollView ref={scroller.ref} testID="hover-preview-body" style={[styles.pressBody, styles.pressBodyFill]} contentContainerStyle={[styles.pressBodyContent, horizontalInset, rightPadding, fillContent && styles.fillContent]}
+          <Animated.ScrollView ref={scroller.ref} testID="hover-preview-body" style={[styles.pressBody, styles.pressBodyFill]} contentContainerStyle={[styles.pressBodyContent, horizontalInset, fileInset, rightPadding, fillContent && styles.fillContent]}
             scrollEnabled={!scroller.held && !(pulls && bodyTop)} scrollEventThrottle={16} {...detailsScroll} onScroll={detailsOnScroll}
             bounces={!(pulls && bodyTop)} disableScrollViewPanResponder={pulls && bodyTop}>
             <PreviewScrollerContext.Provider value={scroller.value}>
@@ -1023,11 +1049,12 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
             </PreviewScrollerContext.Provider>
           </Animated.ScrollView>
         ) : (
-          <View ref={scopeData ? bindWebBody : webBody} {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : {})} testID="hover-preview-body" style={[styles.body, styles.bodyFill, styles.detailsScroll, shell?.form === "side" && (fullBleed ? styles.sideScroll : styles.sideScrollInset), horizontalInset, rightPadding]}>
+          <View ref={scopeData ? bindWebBody : webBody} {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : {})} testID="hover-preview-body" style={[styles.body, styles.bodyFill, styles.detailsScroll, filePreview ? styles.sideScroll : shell?.form === "side" && (fullBleed ? styles.sideScroll : styles.sideScrollInset), fileInset, horizontalInset, rightPadding]}>
             <DetailsStickySourceContext.Provider value={webSticky}>{content}</DetailsStickySourceContext.Provider>
             {wrap && <DetailsSelectionMenu key={memoryKey} body={webBody} tokens={wrap.tokens} />}
           </View>
         )}
+        {!fillContent && moreBelow && <BottomFade />}
         {pill}
         {zoom && pinch.badge !== null && wrap ? (
           <ZoomBadge size={pinch.badge} tokens={wrap.tokens}
@@ -1326,7 +1353,7 @@ function usePreviewScroller(
   const resume = useCallback(() => {
     tail.resume(state.current.viewport, state.current.content, still.current);
   }, [tail]);
-  return { ref, held, value, props, resume, viewport };
+  return { ref, held, value, props, resume, viewport, metrics: state };
 }
 
 const styles = StyleSheet.create({

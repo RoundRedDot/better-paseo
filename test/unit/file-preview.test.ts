@@ -341,7 +341,7 @@ describe("file links in the timeline", () => {
     expect(readDetails("file-agent").openId).toBeNull();
   });
 
-  it("opens a drawer sized to the sidebar including its column insets", async () => {
+  it("floats a file sized to the sidebar including its column insets", async () => {
     platform.__rnMockOS = "web";
     act(() => { renderer = TestRenderer.create(React.createElement(SidebarFileBleedContext.Provider, { value: { left: 12, right: 16 } },
       React.createElement(SidebarFilePanel, { taskId: "task" },
@@ -350,10 +350,10 @@ describe("file links in the timeline", () => {
     const panel = renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })[0]!;
     expect(StyleSheet.flatten(panel.props.style)).toMatchObject({ top: 0, bottom: 0, left: -12, right: -16 });
     act(() => panel.props.onLayout({ nativeEvent: { layout: { width: 380, height: 800 } } }));
-    const drawer = () => panel.findAll((node) => typeof node.type === "string" && node.props.testID === "details-drawer")[0]!;
-    expect(StyleSheet.flatten(drawer().props.style).maxHeight).toBe(464);
+    const drawer = () => panel.findAll((node) => typeof node.type === "string" && node.props.testID === "details-floating")[0]!;
+    expect(StyleSheet.flatten(drawer().props.style).maxHeight).toBe(394);
     act(() => panel.props.onLayout({ nativeEvent: { layout: { width: 480, height: 600 } } }));
-    expect(StyleSheet.flatten(drawer().props.style).maxHeight).toBe(348);
+    expect(StyleSheet.flatten(drawer().props.style).maxHeight).toBe(294);
     expect(panel.findAllByProps({ testID: "details-handle" }).length).toBeGreaterThan(0);
     act(() => renderer!.update(React.createElement(SidebarFileBleedContext.Provider, { value: { left: 12, right: 16 } },
       React.createElement(SidebarFilePanel, { taskId: "next" }))));
@@ -361,7 +361,7 @@ describe("file links in the timeline", () => {
   });
 
   it("starts the sidebar file a little under its toolbar, which casts an edge once the body scrolls", async () => {
-    for (const os of ["web", "ios"]) {
+    for (const os of ["web", "ios", "android"]) {
       // The link renders as on the web; the panel it opens draws for `os`.
       platform.__rnMockOS = "web";
       act(() => { renderer = TestRenderer.create(React.createElement(SidebarFilePanel, { taskId: os },
@@ -374,6 +374,7 @@ describe("file links in the timeline", () => {
       if (os === "web") {
         expect(StyleSheet.flatten(host("hover-preview-body").props.style)).toMatchObject({ marginTop: 0, paddingTop: 8 });
       } else {
+        expect(StyleSheet.flatten(host("hover-preview-body").props.contentContainerStyle).paddingTop).toBe(8);
         const scroll = (y: number) => act(() => host("hover-preview-body").props.onScroll({ nativeEvent: { contentOffset: { x: 0, y },
           contentSize: { width: 400, height: 2000 }, layoutMeasurement: { width: 400, height: 600 } } }));
         scroll(40);
@@ -384,6 +385,38 @@ describe("file links in the timeline", () => {
       act(() => renderer!.unmount());
       renderer = null;
     }
+  });
+
+  it.each(["web", "ios", "android"])("scrolls file padding inside the page and clears the toolbar shadow in source view on %s", async (os) => {
+    platform.__rnMockOS = "web";
+    state.hover = true;
+    state.read.mockResolvedValueOnce({ path: "/repo/page.html", text: "<p>Page</p>", bytes: 11, error: null });
+    act(() => { renderer = TestRenderer.create(React.createElement(SidebarFileBleedContext.Provider, { value: { left: 12, right: 16 } },
+      React.createElement(SidebarFilePanel, { taskId: "scroll" },
+        React.createElement(MarkdownView, { text: "[Page](/repo/page.html)", tokens, variant: "document", onRevealPath: reveal })))); });
+    platform.__rnMockOS = os;
+    await pressLink("/repo/page.html");
+    const host = (id: string) => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === id);
+    act(() => host("sidebar-file-panel").props.onLayout({ nativeEvent: { layout: { width: 380, height: 800 } } }));
+    const edge = () => StyleSheet.flatten(host("details-toolbar").props.style).boxShadow;
+    const body = () => StyleSheet.flatten(host("hover-preview-body").props[os === "web" ? "style" : "contentContainerStyle"]);
+    const scroll = (top: boolean) => act(() => host("file-html-frame").props.onMessage({ type: "bp-page-scrolled", scrolled: !top }));
+    expect(body().marginTop ?? 0).toBe(0);
+    expect(body().paddingTop).toBe(0);
+    expect(host("file-html-frame").props.html).toContain("root.style.paddingTop");
+    expect(edge()).toBeUndefined();
+    scroll(false);
+    expect(edge()).toBeTruthy();
+    scroll(true);
+    expect(edge()).toBeUndefined();
+    scroll(false);
+    act(() => host("file-html-frame").props.onLoad());
+    expect(edge()).toBeUndefined();
+    scroll(false);
+    act(() => host("details-toolbar").find((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "View source").props.onPress());
+    expect(edge()).toBeUndefined();
+    expect(body().paddingTop).toBe(8);
+    expect(body().marginTop ?? 0).toBe(0);
   });
 
   it("lets an HTML page reach the foot of the phone body, while text keeps its own height", async () => {

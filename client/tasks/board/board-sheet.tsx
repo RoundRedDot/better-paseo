@@ -1,6 +1,7 @@
-import { SHEET_CORNER, SHEET_HANDLE, SHEET_SURFACE_INSET, TABLET_SHEET, panelShadow } from "../../ui/tokens/sheet";
+import { DESKTOP_OVERLAY, SHEET_MOTION } from "../../ui/tokens/motion";
+import { DESKTOP_SHEET_GAP, FLOATING_SCRIM, SHEET_CORNER, SHEET_HANDLE, SHEET_SURFACE_INSET, TABLET_SHEET, panelShadow } from "../../ui/tokens/sheet";
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { Animated, PanResponder, Platform, Pressable, View, type GestureResponderEvent } from "react-native";
+import { Animated, PanResponder, Platform, Pressable, StyleSheet, View, type GestureResponderEvent } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { MOTION, boardPalette } from "./board-style";
@@ -14,8 +15,7 @@ const HANDLE = SHEET_HANDLE.strip;
 /**
  * The details of a board too narrow to float them beside its lanes
  * (`https://github.com/RoundRedDot/better-paseo/blob/f2ab453297c4ccb88a08e2129af0cb3528c4e628/docs/prototypes/task-board-pad.md`): a sheet over the lanes' lower part,
- * not modal and without a scrim, so the lanes above it still scroll and take
- * a click. Half height leaves the lanes' top in view; full leaves a strip.
+ * with a dismissing scrim above the lanes. Half height leaves the lanes' top in view; full leaves a strip.
  * Only the handle drags it (the content scrolls); a tap on the handle
  * switches the two heights, a drag down from half closes it.
  *
@@ -42,8 +42,6 @@ export interface BoardSheetHandle {
 
 const native = () => Platform.OS !== "web";
 
-/** A first slide in: as long as coming back on the way out, and the side panels' 240. */
-const SLIDE_IN_MS = 240;
 
 export const BoardSheet = forwardRef<BoardSheetHandle, {
   /** The lanes' area the sheet rises in. */
@@ -73,7 +71,8 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
   const shift = useRef(new Animated.Value(target)).current;
   const foot = useRef(Animated.multiply(shift, -1)).current;
   // How far below its place the sheet sits: opening and closing move only this, on the native driver.
-  const slide = useRef(new Animated.Value(props.open && !reduced ? full - target : 0)).current;
+  const visibility = useRef(new Animated.Value(0)).current;
+  const slide = useRef(new Animated.Value(reduced ? 0 : native() ? full - target : DESKTOP_OVERLAY.shift)).current;
   // What a scroller gives up below the board (`SheetFrame.hidden`).
   const [hidden, setHiddenState] = useState(target);
   const hiddenNow = useRef(target);
@@ -119,13 +118,14 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
     slideTo(to: number, duration: number, done: () => void) {
       motionNow.unwait();
       slideRun.current?.stop();
-      if (reducedNow.current || duration === 0) {
-        slideRun.current = null;
-        slide.setValue(to);
-        done();
-        return;
-      }
-      const run = Animated.timing(slide, { toValue: to, duration, easing: MOTION.ease, useNativeDriver: native() });
+      const fade = reducedNow.current;
+      const opening = phase.current === "entering";
+      if (fade) slide.setValue(0);
+      const ms = fade ? SHEET_MOTION.reducedMs : native() ? duration : DESKTOP_OVERLAY.ms;
+      const config = { duration: ms, easing: native() ? MOTION.ease : DESKTOP_OVERLAY.ease, useNativeDriver: native() };
+      const opacity = Animated.timing(visibility, { ...config, toValue: opening ? 1 : 0 });
+      if (!fade) opacity.start();
+      const run = fade ? opacity : Animated.timing(slide, { ...config, toValue: native() || opening ? to : DESKTOP_OVERLAY.shift });
       slideRun.current = run;
       run.start(({ finished }) => {
         if (slideRun.current !== run) return;
@@ -144,7 +144,7 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
       motionNow.unwait();
       slideWait.current = afterFrames(() => {
         slideWait.current = null;
-        motionNow.slideTo(0, SLIDE_IN_MS, done);
+        motionNow.slideTo(0, SHEET_MOTION.openMs, done);
       });
     },
     unwait() {
@@ -169,7 +169,8 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
     aimed.current = target;
     laid.current = { area: props.area, target };
     setHidden(target);
-    slide.setValue(reduced ? 0 : full - target);
+    visibility.setValue(0);
+    slide.setValue(reduced ? 0 : native() ? full - target : DESKTOP_OVERLAY.shift);
     phase.current = "entering";
     setPresent(true);
   }
@@ -184,7 +185,7 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
       phase.current = "leaving";
       shown((height) => {
         if (phase.current !== "leaving") return;
-        slideTo(height, reduced ? 0 : 200, () => {
+        slideTo(height, SHEET_MOTION.closeMs, () => {
           phase.current = "out";
           setPresent(false);
         });
@@ -209,7 +210,7 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
         latest.current.onShown?.(true);
       };
       // Coming back, the details are mounted already.
-      if (back || reduced) slideTo(0, reduced ? 0 : SLIDE_IN_MS, done);
+      if (back || reduced) slideTo(0, SHEET_MOTION.openMs, done);
       else motionNow.slideInAfterMount(done);
       return;
     }
@@ -363,8 +364,9 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
   }, [shift, motion, motionNow, moving, setHidden, hold]);
 
   const touch = native();
-  const tokens = touch ? taskTokens(props.theme) : null;
-  const panelColor = tokens?.card.background ?? boardPalette(props.theme).panel;
+  const tokens = taskTokens(props.theme);
+  const side = touch ? TABLET_SHEET.sideGap : DESKTOP_SHEET_GAP;
+  const panelColor = touch ? tokens.card.background : boardPalette(props.theme).panel;
   const pad = 4;
   const frame = useMemo<SheetFrame>(() => ({ hidden, foot, panel: panelColor, pad }), [hidden, foot, panelColor]);
   const shadowHeight = Math.max(1, full - hidden);
@@ -378,9 +380,7 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
   const panel = (
     <Animated.View
       testID="board-sheet"
-      // Laid out at its full height (`shift` moves it down), this view spans
-      // nearly the whole board: only what it draws takes a touch, so the lanes
-      // above a half sheet still scroll and take a tap.
+      // The scrim receives presses above the visible portion of the sheet.
       pointerEvents={props.open ? "box-none" : "none"}
       style={{ position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 20, transform: [{ translateY: slide }] }}
     >
@@ -432,17 +432,22 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
       </Animated.View>
     </Animated.View>
   );
-  if (!tokens) return panel;
+  const fade = reduced || !touch ? visibility : 1;
   return (
     <>
+      <Animated.View style={[StyleSheet.absoluteFill, { zIndex: 18, opacity: visibility }]}>
+        <Pressable testID="board-sheet-outside" accessible={false} onPress={props.open ? props.onClose : undefined}
+          style={[StyleSheet.absoluteFill, { backgroundColor: FLOATING_SCRIM }]} />
+      </Animated.View>
       {/* Match the exposed height with the same native values that slide the body under the clip. */}
-      <Animated.View
+      {touch && <Animated.View
         testID="board-sheet-shadow"
         pointerEvents="none"
         style={{
           position: "absolute",
-          left: TABLET_SHEET.sideGap,
-          right: TABLET_SHEET.sideGap,
+          left: side,
+          opacity: fade,
+          right: side,
           bottom: props.bottomInset,
           height: shadowHeight,
           borderRadius: SHEET_CORNER,
@@ -451,15 +456,16 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
           transformOrigin: "center bottom",
           transform: [{ scaleY: shadowScale }],
         }}
-      />
-      <View
+      />}
+      <Animated.View
         testID="board-sheet-clip"
         pointerEvents="box-none"
         style={{
           position: "absolute",
           top: 0,
-          left: TABLET_SHEET.sideGap,
-          right: TABLET_SHEET.sideGap,
+          left: side,
+          opacity: fade,
+          right: side,
           bottom: props.bottomInset,
           borderBottomLeftRadius: SHEET_CORNER,
           borderBottomRightRadius: SHEET_CORNER,
@@ -468,7 +474,7 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
         }}
       >
         {panel}
-      </View>
+      </Animated.View>
     </>
   );
 });
