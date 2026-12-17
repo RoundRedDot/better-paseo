@@ -12,6 +12,7 @@ export const markdownSweeps = [
 
 export const unitTestOptions = {
   environment: "node",
+  maxWorkers: 4,
   // Several render tests reset the module registry and import the client
   // graph again (`tool-callouts`, `live-renderers`) for every case. That
   // costs about a second on an idle machine, but on a shared one at load
