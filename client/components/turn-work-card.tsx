@@ -590,7 +590,7 @@ function WorkSteps({ agentId, at, calls, callKinds: kindList, kinds, filterKey, 
   const outerPathContext = useContext(PathContext);
   const pathContext = usePathContextValue(agentId, outerPathContext.reveal);
   const placement = useMemo(() => ({ agentId, at, kind: "tool" as const }), [agentId, at]);
-  const stripe = withAlpha(tokens.foreground, tokens.isDark ? 0.045 : 0.04);
+  const stripe = tokens.row.stripe;
   let shownIndex = 0;
   return (
     <PathContext.Provider value={pathContext}>

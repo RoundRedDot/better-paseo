@@ -675,6 +675,7 @@ describe("preview line numbers and shading", () => {
     expect((gutter.children as JsonNode[]).map((node) => styleOf(node).top)).toEqual([0, 2 * line, 3 * line, 4 * line]);
     const stripes = findJson(lines, (node) => node.props.testID === "preview-line-stripes")!;
     expect((stripes.children as JsonNode[]).map((node) => [styleOf(node).top, styleOf(node).height])).toEqual([[2 * line, line], [4 * line, line]]);
+    expect((stripes.children as JsonNode[]).map((node) => styleOf(node).backgroundColor)).toEqual([tokens.row.stripe, tokens.row.stripe]);
     // The layout that follows says the same, and draws nothing again.
     const before = commits;
     act(() => text().props.onTextLayout({ nativeEvent: { lines: ["a long ", "line\n", "b\n", "c\n", "d"] } }));

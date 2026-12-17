@@ -404,7 +404,7 @@ function PreviewLinesBody({ lines, style: given, tokens: rowTokens, renderLine, 
         style={wraps ? styles.wrapped : styles.unwrapped}>
         <View testID="preview-line-stripes" pointerEvents="none" style={StyleSheet.absoluteFill}>
           {tops.map((top, index) => {
-            const backgroundColor = lineBackgrounds?.[index] ?? ((index + stripeOffset) % 2 === 1 ? tokens.v2.surface1 : undefined);
+            const backgroundColor = lineBackgrounds?.[index] ?? ((index + stripeOffset) % 2 === 1 ? tokens.row.stripe : undefined);
             return backgroundColor ? <View key={index} style={[styles.stripe, {
               top,
               height: (tops[index + 1] ?? bottom) - top,

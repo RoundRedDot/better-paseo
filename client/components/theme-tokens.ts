@@ -174,6 +174,8 @@ export interface ExtendedThemeTokens {
    * colours; see `rowTone` in `disclosure-header.tsx`.
    */
   row: {
+    /** Alternating rows in previews, work steps and tables. */
+    stripe: string;
     /** Translucent highlight over both plain and striped row backgrounds. */
     hover: string;
     /** Command, path, verb: `foregroundMuted`. */
@@ -444,6 +446,7 @@ export function buildThemeTokens(
     borderSubtle,
 
     row: {
+      stripe: withAlpha(fg, isDark ? 0.045 : 0.04),
       hover: withAlpha(fg, isDark ? 0.08 : 0.06),
       target: colors.foregroundMuted,
       targetActive: mix(colors.foregroundMuted, fg, 0.5),

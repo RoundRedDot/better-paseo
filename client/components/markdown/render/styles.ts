@@ -553,7 +553,7 @@ export function buildStyles(
       borderBottomColor: tokens.v2.borderSubtle,
     },
     tableRowAlternate: {
-      backgroundColor: withAlpha(tokens.foreground, tokens.isDark ? 0.045 : 0.04),
+      backgroundColor: tokens.row.stripe,
     },
     tableRowLast: {
       borderBottomWidth: 0,

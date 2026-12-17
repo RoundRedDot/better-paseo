@@ -38,7 +38,7 @@ vi.mock("../../client/components/tool-callouts", () => ({
 }));
 
 import { TurnWorkCard, callKind, callKinds } from "../../client/components/turn-work-card";
-import { buildThemeTokens, radiusV2, withAlpha } from "../../client/components/theme-tokens";
+import { buildThemeTokens, radiusV2 } from "../../client/components/theme-tokens";
 import { createTurnFooterStore } from "../../client/state/turn-footers";
 import { collectTurnWork, splitTurns } from "../../client/state/turn-work";
 import { updateEnhancerPreferences, getEnhancerPreferences } from "../../client/preferences";
@@ -300,9 +300,9 @@ describe("turn work card", () => {
       .map((number) => number.children.join("")))
       .toEqual(["1", "2", "3", "4", "5", "6", "7"]);
     expect(cells.map((cell) => StyleSheet.flatten(cell.props.style).backgroundColor)).toEqual([
-      undefined, withAlpha(tokens.foreground, tokens.isDark ? 0.045 : 0.04), undefined,
-      withAlpha(tokens.foreground, tokens.isDark ? 0.045 : 0.04), undefined,
-      withAlpha(tokens.foreground, tokens.isDark ? 0.045 : 0.04), undefined,
+      undefined, tokens.row.stripe, undefined,
+      tokens.row.stripe, undefined,
+      tokens.row.stripe, undefined,
     ]);
     const close = panel.root.findAll((node) => node.props?.accessibilityLabel === "关闭详情" && typeof node.props.onPress === "function").at(-1)!;
     expect(close).toBeDefined();
@@ -1093,7 +1093,7 @@ describe("work details filter", () => {
     const shownNumbers = () => shownCells(panel).map((cell) => cell.findAll((node) => node.props?.testID === "work-step-number" &&
       (node.type as unknown) === "Text")[0]!.children.join(""));
     const stripes = () => shownCells(panel).map((cell) => StyleSheet.flatten(cell.props.style).backgroundColor);
-    const stripe = withAlpha(tokens.foreground, tokens.isDark ? 0.045 : 0.04);
+    const stripe = tokens.row.stripe;
     expect(shownNumbers()).toEqual(["1", "2", "3", "4", "5", "6"]);
     // Striped by the shown cells, and the opened step's pinned row takes its cell's stripe.
     expect(stripes()).toEqual([undefined, stripe, undefined, stripe, undefined, stripe]);

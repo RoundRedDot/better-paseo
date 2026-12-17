@@ -72,7 +72,7 @@ export function FooterDetails({ agentName, modelId, modelName, thinkingLabel, st
       <View testID="footer-details-table" style={{ padding: TABLE_INSET }}>
         {rows.map((row, index) => (
           <View key={row.label} testID={`footer-detail-${row.label}`} style={[styles.row,
-            { backgroundColor: index % 2 === 0 ? tokens.surface0 : tokens.v2.surface1 },
+            { backgroundColor: index % 2 === 0 ? tokens.surface0 : tokens.row.stripe },
             index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.v2.borderSubtle }]}>
             <View style={[styles.type, { width: labelWidth(language), borderRightColor: tokens.v2.borderSubtle }]}>
               <Text style={textStyle}>{toolbarLabel(row.label, language)}</Text>

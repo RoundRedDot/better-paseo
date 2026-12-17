@@ -99,9 +99,9 @@ afterEach(() => {
 
 describe("details row press zones and registration", () => {
   it.each([
-    { surface: "#ffffff", foreground: "#111111", alpha: 0.06 },
-    { surface: "#181818", foreground: "#eeeeee", alpha: 0.08 },
-  ])("uses a translucent highlight over plain and striped $surface backgrounds", ({ surface, foreground, alpha }) => {
+    { surface: "#ffffff", foreground: "#111111", alpha: 0.06, stripeAlpha: 0.04 },
+    { surface: "#181818", foreground: "#eeeeee", alpha: 0.08, stripeAlpha: 0.045 },
+  ])("uses a translucent highlight over plain and striped $surface backgrounds", ({ surface, foreground, alpha, stripeAlpha }) => {
     const themed = buildThemeTokens({ surface0: surface, surface1: surface, surface2: surface, border: surface,
       foreground, foregroundMuted: foreground, accent: "#0000ff", accentForeground: "#ffffff",
       statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20" });
@@ -113,7 +113,8 @@ describe("details row press zones and registration", () => {
     expect(Number(match![4])).toBe(alpha);
     const background = parseInt(surface.slice(1, 3), 16);
     const ink = Number(match![1]);
-    const stripe = background * (1 - 0.04) + ink * 0.04;
+    expect(themed.row.stripe).toBe(`rgba(${ink}, ${ink}, ${ink}, ${stripeAlpha})`);
+    const stripe = background * (1 - stripeAlpha) + ink * stripeAlpha;
     const composite = (base: number) => base * (1 - alpha) + ink * alpha;
     expect(Math.abs(composite(background) - background)).toBeGreaterThan(5);
     expect(Math.abs(composite(stripe) - stripe)).toBeGreaterThan(5);
