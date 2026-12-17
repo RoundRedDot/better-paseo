@@ -634,6 +634,20 @@ describe("form", () => {
     expect(byTestId(renderer, "details-side")).toBeNull();
   });
 
+  it.each([
+    { compactTitle: true, subtitle: [], height: 44 },
+    { compactTitle: true, subtitle: ["Ready"], height: 64 },
+    { compactTitle: false, subtitle: [], height: 64 },
+  ])("sizes the phone drawer header for %o", async ({ compactTitle, subtitle, height }) => {
+    fake.box.blocks = [block("file", 1, {
+      compactTitle, subtitle, navigable: false, icon: "FileText",
+      render: () => createElement(HoverPreviewHeader, { tokens, icon: "FileText" }),
+    })];
+    const renderer = render(slot());
+    await act(async () => fake.api.open(AGENT, "file"));
+    expect(flat(byTestId(renderer, "details-header")!.props.style).minHeight).toBe(height);
+  });
+
   it("reserves the desktop timeline for work details, aligns the chrome and restores it on close", async () => {
     webDesktop();
     screen.width = 1280;
