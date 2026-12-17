@@ -22,7 +22,7 @@ import { readUploadImage } from "./server/upload-images";
 import { readCodexImage } from "./server/codex-image";
 import { imageRpc } from "./shared/image-rpc";
 import { fileStatRpc } from "./shared/file-stat-rpc";
-import { isPdfPath, pdfFileRpc, previewsAsText, textFileRpc } from "./shared/text-file-rpc";
+import { isPdfPath, pdfFileRpc, previewsAsText, textFileRpc, workspacePanelOnly } from "./shared/text-file-rpc";
 import { previewPdfFile, previewTextFile } from "./server/text-file";
 import { faviconRpc } from "./shared/favicon-rpc";
 import { createFaviconLookup } from "./server/favicon";
@@ -390,7 +390,7 @@ export default function contribute(server: PluginServerContext) {
       try {
         const entry = await stat(target);
         if (!entry.isFile()) return { path: target, inWorkspace: false, text: null, bytes: null, error: "Not a file", errorKind: "not_file" as const };
-        if (!previewsAsText(target)) return { path: target, inWorkspace: false, text: null, bytes: null, error: "Not a text file type", errorKind: "unsupported" as const };
+        if (!previewsAsText(target) && !workspacePanelOnly(target)) return { path: target, inWorkspace: false, text: null, bytes: null, error: "Not a text file type", errorKind: "unsupported" as const };
         return { path: target, inWorkspace: true, text: null, bytes: entry.size, error: null };
       } catch (error) {
         const errorKind = isMissing(error) ? "missing" as const : "read_failed" as const;

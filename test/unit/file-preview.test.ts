@@ -764,7 +764,7 @@ describe("file links in the timeline", () => {
     expect(reveal).not.toHaveBeenCalled();
   });
 
-  const renderChat = (href: string, layout = true, hover = true) => {
+  const renderChat = (href: string, layout = true, hover = true, text = `[Source](${href})`) => {
     state.workspaceId = "chat-workspace";
     state.layout = layout;
     state.hover = hover;
@@ -772,10 +772,51 @@ describe("file links in the timeline", () => {
     platform.__rnMockOS = "web";
     act(() => {
       const children = React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "activity" } },
-        React.createElement(MarkdownView, { text: `[Source](${href})`, tokens, variant: "document" }));
+        React.createElement(MarkdownView, { text, tokens, variant: "document" }));
       renderer = TestRenderer.create(React.createElement(PathProvider, { agentId: "file-agent", reveal, children }));
     });
   };
+
+  it("opens a workspace image in inline code beside the chat", async () => {
+    const path = "/repo/docs/assets/avatar.png";
+    renderChat("docs/assets/avatar.png", true, true, "See `docs/assets/avatar.png`");
+    await pressLink(path);
+    expect(state.read).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", path, workspaceDirectory: "/repo", skipContentInWorkspace: true });
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      "chat-workspace", { panelId: "paseo/file", params: { path } }, { placement: { type: "beside" } },
+    );
+    expect(reveal).not.toHaveBeenCalled();
+    expect(readDetails("file-agent").openId).toBeNull();
+  });
+
+  it.each(["shot.JPG", "a.jpeg", "art.webp", "demo.gif", "app.jsonc", "main.zig", ".gitignore"])(
+    "opens workspace-only links beside the chat (%s)", async (name) => {
+      renderChat("docs/" + name);
+      await pressLink("/repo/docs/" + name);
+      expect(state.open).toHaveBeenCalledExactlyOnceWith(
+        "chat-workspace", { panelId: "paseo/file", params: { path: "/repo/docs/" + name } }, { placement: { type: "beside" } },
+      );
+    },
+  );
+
+  it("keeps the path action for a workspace-only type outside the workspace", async () => {
+    const path = "/tmp/output.png";
+    state.read.mockResolvedValueOnce({ path, text: null, bytes: 0, error: "Not a text file type", errorKind: "unsupported", inWorkspace: false });
+    renderChat(path);
+    await pressLink(path);
+    expect(reveal).toHaveBeenCalledWith(path, expect.any(Function));
+    expect(state.open).not.toHaveBeenCalled();
+    expect(state.error).not.toHaveBeenCalled();
+  });
+
+  it.each([[true, false], [false, true]])("keeps workspace image path actions with layout=%s hover=%s", async (layout, hover) => {
+    renderChat("docs/avatar.png", layout, hover);
+    await pressLink("/repo/docs/avatar.png");
+    expect(state.read).not.toHaveBeenCalled();
+    expect(state.open).not.toHaveBeenCalled();
+    if (hover) expect(reveal).toHaveBeenCalled();
+    else expect(state.copy).toHaveBeenCalledWith("Source");
+  });
 
   it.each([
     ["index.ts", ":12", "/repo/index.ts", { lineStart: 12 }],

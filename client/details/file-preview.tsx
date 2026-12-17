@@ -4,7 +4,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import * as pluginClient from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { isHtmlPath, revealPathRpc } from "../../shared/file-rpc";
-import { isMarkdownPath, isPdfPath, isSvgPath, pdfFileRpc, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
+import { isMarkdownPath, isPdfPath, isSvgPath, pdfFileRpc, previewsAsText, textFileRpc, workspacePanelOnly, type TextFileErrorKind } from "../../shared/text-file-rpc";
 import { copyOpenerFallback, fileOpenError } from "../i18n/file-open-error";
 import { BlockPlacementContext, DetailsShellContext, type BlockEntry, type Detent, type DetailsShellValue, type DetailsZoom } from "./contracts";
 import { FloatingPanel } from "./shell/floating-panel";
@@ -423,14 +423,15 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   // (or our PDF file panel actually registered) and we're not on Android (where native DocumentFrame rejects PDFs).
   const hostCanRenderPdfPanel = isPdfFilePanelRegistered() || (hostDocumentFrame() !== null && resolveUseFileUrl() !== null);
   const canLayoutPdf = Boolean(layout && workspace && !touchOnly && Platform.OS !== "android" && hostCanRenderPdfPanel);
-  if (knownPath !== undefined && !(sidebar && /\.xcresult[\\/]?$/i.test(knownPath)) && !previewTarget(knownPath, cwd, canDocumentPdf || canLayoutPdf)) return null;
+  const allowWorkspacePanel = Boolean(layout && workspace?.directory && !touchOnly);
+  if (knownPath !== undefined && !(sidebar && /\.xcresult[\\/]?$/i.test(knownPath)) && !previewTarget(knownPath, cwd, canDocumentPdf || canLayoutPdf, allowWorkspacePanel)) return null;
   return (target, onMissing, onUnreadable, options) => {
     if (sidebar && /\.xcresult[\\/]?$/i.test(target)) {
       const path = resolveLocalLink(target.replace(/[\\/]$/, ""), cwd);
       sidebar({ path: home && path.startsWith("~/") ? home + path.slice(1) : path, context, reveal, bundle: true });
       return true;
     }
-    const fileTarget = previewTarget(target, cwd, canDocumentPdf || canLayoutPdf);
+    const fileTarget = previewTarget(target, cwd, canDocumentPdf || canLayoutPdf, allowWorkspacePanel);
     if (!fileTarget) return false;
     const { path: targetPath, lines, pdf } = fileTarget;
     const absolutePath = home && targetPath.startsWith("~/") ? home + targetPath.slice(1) : targetPath;
@@ -521,6 +522,10 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       void read({ cwd, path: absolutePath, workspaceDirectory: workspace.directory, skipContentInWorkspace: true }).then((reply) => {
         clearPending();
         if (!claim()) return;
+        if (fileTarget.panelOnly && !reply.inWorkspace && (reply.errorKind === "unsupported" || reply.errorKind === "not_file")) {
+          if (onUnreadable) return onUnreadable();
+          if (reveal) return reveal(absolutePath, onMissing);
+        }
         if (reply.error) return showError(reply.errorKind ?? null, reply.error, reply.path);
         const shownPath = reply.path || absolutePath;
         if (reply.inWorkspace && openInWorkspace(shownPath, lines)) return;
@@ -548,14 +553,15 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   };
 }
 
-function previewTarget(target: string, cwd: string, allowPdf: boolean) {
+function previewTarget(target: string, cwd: string, allowPdf: boolean, allowWorkspacePanel = false) {
   const location = fileLocation(target);
   const { path } = location;
   const pdf = allowPdf && isPdfPath(path);
-  if (!pdf && !previewsAsText(path)) return null;
+  const panelOnly = !pdf && !previewsAsText(path);
+  if (panelOnly && !(allowWorkspacePanel && workspacePanelOnly(path))) return null;
   // Without the agent's directory the daemon would resolve a relative path from its own.
   if (!cwd && !/^(?:~(?:[\\/]|$)|[\\/]|[A-Za-z]:[\\/])/.test(path)) return null;
-  return { ...location, pdf };
+  return { ...location, pdf, panelOnly };
 }
 
 function folderOf(path: string): string {

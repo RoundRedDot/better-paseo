@@ -1050,6 +1050,21 @@ describe("automatic file.image and file.stat stay within the current workspace",
     }
   });
 
+  it("locates workspace-only files without reading their contents or following links out", async () => {
+    const read = await revealHandler("file.text");
+    const input = { cwd: workspaceA, workspaceDirectory: workspaceA, skipContentInWorkspace: true };
+    const image = join(workspaceA, "shots", "inside.png");
+    const source = join(workspaceA, "app.jsonc");
+    await writeFile(source, "{}");
+    for (const path of [image, source]) {
+      await expect(read({ ...input, path })).resolves.toMatchObject({ path, inWorkspace: true, text: null, error: null });
+      await expect(read({ ...input, path, skipContentInWorkspace: false })).resolves.toMatchObject({ text: null, errorKind: "unsupported" });
+    }
+    for (const path of [join(workspaceA, "shots", "escape.png"), join(outsideDir, "secret.png")]) {
+      await expect(read({ ...input, path })).resolves.toMatchObject({ inWorkspace: false, text: null, errorKind: "unsupported" });
+    }
+  });
+
   it("keeps file.stat inside the current workspace, including after resolving symlinks", async () => {
     const fileStat = await revealHandler("file.stat");
     const listProjects = vi.fn(async () => ({

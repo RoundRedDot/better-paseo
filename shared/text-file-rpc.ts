@@ -5,10 +5,8 @@ import { isNetworkOrDevicePath } from "./network-path";
 const MARKDOWN_EXTENSIONS = new Set(["md", "markdown", "mdx", "mdown", "mkd"]);
 
 /**
- * Text files a link opens in the panel. Anything else (images, folders,
- * documents, archives, keys) keeps the path press: the editor or the system
- * app on the host, or a copy on touch. The client decides whether to ask; the
- * daemon refuses anything outside the list as well, as `file.image` does.
+ * Types the plugin can read as text for its own details panel. Passing
+ * a workspace path to a host panel does not grant text access.
  */
 const TEXT_EXTENSIONS = new Set([
   ...MARKDOWN_EXTENSIONS,
@@ -39,6 +37,27 @@ export function previewsAsText(path: string): boolean {
   if (!path || isNetworkOrDevicePath(path) || /[\\/]$/.test(path)) return false;
   const extension = extensionOf(path);
   return extension === null ? TEXT_NAMES.has(nameOf(path).toLowerCase()) : TEXT_EXTENSIONS.has(extension);
+}
+
+// Hand these to Paseo's image or source panel by path only. They never
+// authorize a text read, including when a symlink leads out of the workspace.
+const WORKSPACE_PANEL_EXTENSIONS = new Set([
+  "png", "jpg", "jpeg", "gif", "webp",
+  "groovy", "cxx", "hh", "hxx", "csx", "fs", "fsx",
+  "r", "jl", "pl", "pm", "ex", "exs", "erl", "hrl", "clj", "hs", "zig", "nim", "v", "sol",
+  "astro", "styl", "graphqls", "gql", "prisma", "ipynb", "pyi", "pyx", "bat", "cmd",
+  "xcconfig", "pbxproj", "xcstrings", "strings", "entitlements", "mk",
+  "tf", "hcl", "nix", "lock", "jsonc", "geojson", "tex", "srt", "vtt",
+]);
+const WORKSPACE_PANEL_NAMES = new Set([
+  ".gitignore", ".gitattributes", ".gitmodules", ".dockerignore", ".editorconfig", ".prettierignore",
+  "podfile", "rakefile", "justfile", "brewfile", "containerfile",
+]);
+
+export function workspacePanelOnly(path: string): boolean {
+  if (isNetworkOrDevicePath(path)) return false;
+  const extension = extensionOf(path);
+  return extension === null ? WORKSPACE_PANEL_NAMES.has(nameOf(path).toLowerCase()) : WORKSPACE_PANEL_EXTENSIONS.has(extension);
 }
 
 export function isMarkdownPath(path: string): boolean {
