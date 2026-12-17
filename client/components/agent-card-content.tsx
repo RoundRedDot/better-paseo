@@ -10,6 +10,7 @@ import { PreviewChromeContext, usePreviewPanel } from "../ui/hover-preview";
 import { DetailsShellContext } from "../details/contracts";
 import { blockProseBase } from "../ui/tokens/typography";
 import { mixBorder, radiusV2, space, withAlpha, type ExtendedThemeTokens } from "./theme-tokens";
+import { fadeGradientStyle } from "../ui/fade-gradient";
 import { useCopy } from "../ui/use-copy";
 import { useHover } from "../ui/use-hover";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
@@ -166,7 +167,6 @@ export function AgentNote({ text, tokens, testID }: { text: string; tokens: Exte
 
 const FOLD_HEIGHT = 200;
 const FADE_HEIGHT = 48;
-const FADE_STEPS = 8;
 
 /**
  * Markdown the card is about. Inline, a long body folds to 200px under a fade
@@ -192,10 +192,7 @@ export function AgentMarkdown({ text, tokens, mobile, raw = false, testID, codex
   return <View testID={testID}>
     <View testID={folded ? "agent-body-folded" : undefined} style={folded ? styles.folded : undefined}>
       {content}
-      {folded ? <View pointerEvents="none" style={styles.fade}>
-        {Array.from({ length: FADE_STEPS }, (_, step) => <View key={step}
-          style={{ flex: 1, backgroundColor: withAlpha(surface, (step + 1) / FADE_STEPS) }} />)}
-      </View> : null}
+      {folded ? <View testID="agent-body-fade" pointerEvents="none" style={[styles.fade, fadeGradientStyle(surface, "to bottom")]} /> : null}
     </View>
     {foldable ? <Pressable testID="agent-body-toggle" accessibilityRole="button" hitSlop={mobile ? 8 : 4}
       onPress={() => setOpen((value) => !value)} style={[styles.toggle, { minHeight: mobile ? 36 : 24 }]}>

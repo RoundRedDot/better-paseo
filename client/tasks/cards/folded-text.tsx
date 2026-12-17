@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, Platform, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { withAlpha } from "../../components/theme-tokens";
+import { fadeGradientStyle } from "../../ui/fade-gradient";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { HoverControl } from "../hover-control";
 import { MOTION } from "../board/board-style";
@@ -11,7 +11,6 @@ import { tipProps } from "./card-hints";
 import { foldStrings } from "./fold-strings";
 import type { TaskTokens } from "./tokens";
 
-const FADE_STEPS = 6;
 /**
  * The fold's clip must not size what it clips. Yoga hands a box's children its
  * height limit (`maxHeight`), and Fabric's text measure clamps to that limit
@@ -115,12 +114,12 @@ export function FoldedText(props: {
           {props.children}
         </View>
         {folded ? (
-          // A heading or code block cuts the last line anywhere: fade it out.
-          <View testID={`${props.id}-fade`} pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: props.line, flexDirection: "column" }}>
-            {Array.from({ length: FADE_STEPS }, (_, step) => (
-              <View key={step} style={{ flex: 1, backgroundColor: withAlpha(props.fadeColor, (step + 1) / FADE_STEPS) }} />
-            ))}
-          </View>
+          // A heading, image, or code block cuts the bottom anywhere: fade it out smoothly.
+          <View
+            testID={`${props.id}-fade`}
+            pointerEvents="none"
+            style={[{ position: "absolute", left: 0, right: 0, bottom: 0, height: props.line }, fadeGradientStyle(props.fadeColor, "to bottom")]}
+          />
         ) : null}
       </Animated.View>
       {long && total > 0 ? (

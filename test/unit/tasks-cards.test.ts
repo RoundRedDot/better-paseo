@@ -1129,11 +1129,14 @@ describe("TaskCardView rows", () => {
     expect(tree.root.findAll((node) => typeof node.type === "string" && (node.props.testID === "task-card-todo-scroll-up" || node.props.testID === "task-card-todo-scroll-down"))).toHaveLength(0);
     expect(hostByTestId(tree.root, "task-card-todo").findAll((node) => (node.type as unknown) === "Icon" && (node.props.name === "ChevronsUp" || node.props.name === "ChevronsDown"))).toHaveLength(0);
 
-    // At top: only bottom fade overlays the obscured bottom edge.
+    // At top: only bottom fade overlays the obscured bottom edge as one continuous gradient.
     expect(topFade()).toHaveLength(0);
     expect(bottomFade()).toHaveLength(1);
     expect(bottomFade()[0]!.props.pointerEvents).toBe("none");
-    expect(flat(bottomFade()[0]!.props.style)).toMatchObject({ position: "absolute", bottom: 0 });
+    expect(bottomFade()[0]!.children).toHaveLength(0);
+    const bottomStyle = flat(bottomFade()[0]!.props.style);
+    expect(bottomStyle).toMatchObject({ position: "absolute", bottom: 0 });
+    expect(bottomStyle.experimental_backgroundImage ?? bottomStyle.backgroundImage).toMatch(/^linear-gradient\(to bottom, rgba\(/);
 
     // Mid-scroll: both top and bottom fades appear.
     await act(async () => scroll().props.onScroll({
@@ -2341,21 +2344,24 @@ describe("TaskCardView context ring", () => {
     await layout(row, 200);
     await layout(textBox, 120);
     expect(fades(tree)).toHaveLength(0);
-    // Text cut off by the ring fades out over its last 20 pt in bands of the card's fill.
+    // Text cut off by the ring fades out over its last 20 pt as one continuous gradient of the card's fill.
     await layout(textBox, 200);
     const fade = fades(tree)[0]!;
-    expect(flat(fade.props.style)).toMatchObject({ position: "absolute", right: 0, width: 20 });
+    const fadeStyle = flat(fade.props.style);
+    expect(fadeStyle).toMatchObject({ position: "absolute", right: 0, width: 20 });
     expect(fade.props.pointerEvents).toBe("none");
-    const bands = fade.children.filter((child): child is ReactTestInstance => typeof child !== "string");
-    expect(bands).toHaveLength(10);
+    expect(fade.children).toHaveLength(0);
     const fill = String(flat(hostByTestId(tree.root, "task-card-sample-running").props.style).backgroundColor);
-    expect(flat(bands[9]!.props.style).backgroundColor).toBe(withAlpha(fill, 1));
-    expect(flat(bands[0]!.props.style).backgroundColor).toBe(withAlpha(fill, 0.1));
+    const expectedGradient = `linear-gradient(to right, ${withAlpha(fill, 0)}, ${fill})`;
+    expect(fadeStyle.experimental_backgroundImage ?? fadeStyle.backgroundImage).toBe(expectedGradient);
     // Hover leaves the fill alone, so the fade stays on that same colour.
     await act(async () => hostByTestId(tree.root, "task-card-sample-running").props.onHoverIn());
     const hovered = String(flat(hostByTestId(tree.root, "task-card-sample-running").props.style).backgroundColor);
     expect(hovered).toBe(fill);
-    expect(flat(fades(tree)[0]!.children.filter((child): child is ReactTestInstance => typeof child !== "string")[9]!.props.style).backgroundColor).toBe(withAlpha(hovered, 1));
+    const hoveredFadeStyle = flat(fades(tree)[0]!.props.style);
+    expect(hoveredFadeStyle.experimental_backgroundImage ?? hoveredFadeStyle.backgroundImage).toBe(
+      `linear-gradient(to right, ${withAlpha(hovered, 0)}, ${hovered})`,
+    );
     // Without a ring the text ends in an ellipsis as before.
     await act(async () => tree.update(noAgentPill({ ...sample("sample-running"), context: null })));
     expect(hostByTestId(tree.root, "task-card-meta-location").props.ellipsizeMode).toBe("tail");

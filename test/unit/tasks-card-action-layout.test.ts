@@ -868,7 +868,12 @@ describe("phone card action bar under native (Yoga) layout", () => {
       const undo = after.get(host(`task-title-undo-${card.id}`))!;
       expect(after.get(host("task-card-title"))!.width).toBeCloseTo(titleWidth, 0);
       expect(undo.left + undo.width).toBeCloseTo(width + 6, 0);
-      expect(after.has(host(`task-title-undo-fade-${card.id}`))).toBe(true);
+      const undoFade = host(`task-title-undo-fade-${card.id}`);
+      expect(after.has(undoFade)).toBe(true);
+      const undoFadeChildren = undoFade.children.filter((node): node is ReactTestInstance => typeof node !== "string");
+      expect(undoFadeChildren).toHaveLength(2);
+      const undoGradientStyle = Object.assign({}, ...[undoFadeChildren[0]!.props.style].flat(Infinity));
+      expect(undoGradientStyle.experimental_backgroundImage ?? undoGradientStyle.backgroundImage).toMatch(/^linear-gradient\(to right, rgba\(/);
       await act(async () => control.undoTitle(card.id));
     },
   );

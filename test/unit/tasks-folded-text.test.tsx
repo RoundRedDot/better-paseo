@@ -171,6 +171,11 @@ describe("folded text, measured as iOS measures text", () => {
     expect(lines).toBeGreaterThan(LIMIT);
     expect(frames.get(host("fold-text"))!.height).toBe(LIMIT * LINE);
     expect(hosts("fold-fade")).toHaveLength(1);
+    const fade = host("fold-fade");
+    expect(fade.children).toHaveLength(0);
+    const fadePaint = Object.assign({}, ...[fade.props.style].flat(Infinity));
+    expect(fadePaint.experimental_backgroundImage).toBe("linear-gradient(to bottom, rgba(255, 255, 255, 0), #ffffff)");
+    expect(fadePaint.backgroundImage).toBeUndefined();
     expect(textOf(host("fold-more"))).toBe(`Show all · ${lines} lines`);
     // Further frames change nothing: the row neither drops nor returns.
     for (let pass = 0; pass < 4; pass++) {
@@ -320,6 +325,11 @@ describe("folded text, measured as iOS measures text", () => {
       const frames = await settle(300, false);
       expect(host("fold-text").props.style.overflow).toBe("hidden");
       expect(frames.get(host("fold-text"))!.height).toBe(LIMIT * LINE);
+      const webFade = host("fold-fade");
+      expect(webFade.children).toHaveLength(0);
+      const webFadePaint = Object.assign({}, ...[webFade.props.style].flat(Infinity));
+      expect(webFadePaint.backgroundImage).toBe("linear-gradient(to bottom, rgba(255, 255, 255, 0), #ffffff)");
+      expect(webFadePaint.experimental_backgroundImage).toBeUndefined();
       expect(hosts("fold-more")).toHaveLength(1);
     } finally {
       delete (globalThis as { __rnMockOS?: string }).__rnMockOS;

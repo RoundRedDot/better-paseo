@@ -495,8 +495,12 @@ describe("agent status card presentation", () => {
     act(() => row.props.onPress());
     expect(renderer!.root.findAllByProps({ testID: "agent-status-title" })).toHaveLength(0);
     expect(renderer!.root.findByType(MarkdownView).props.text).toBe(statusBody);
-    // Inline, the long reply folds under "Show all"; the preview never folds.
+    // Inline, the long reply folds under "Show all" with one continuous gradient; the preview never folds.
     expect(renderer!.root.findByProps({ testID: "agent-body-folded" })).toBeDefined();
+    const fade = renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "agent-body-fade");
+    expect(fade.children).toHaveLength(0);
+    const fadePaint = Object.assign({}, ...[fade.props.style].flat(Infinity));
+    expect(fadePaint.experimental_backgroundImage ?? fadePaint.backgroundImage).toMatch(/^linear-gradient\(to bottom, rgba\(/);
     expect(textOf(renderer!.toJSON())).toContain(`Show all · ${statusBody.split("\n").length} lines`);
   });
 

@@ -60,6 +60,7 @@ import { cardStrings, requestDividerLabel, requestTitle, subtaskSummary, waiting
 import { TagMark } from "./tag-mark";
 import { pillTint, readableOn, taskTokens, type TaskTokens } from "./tokens";
 import { mix, mixBorder, withAlpha } from "../../components/theme-tokens";
+import { fadeGradientStyle } from "../../ui/fade-gradient";
 import { useTitleUpdateState, type TitleUpdateControl } from "../actions/title-update";
 import { AvailabilityCorner, shownIssue } from "./availability-tag";
 import { taskOperationIssue } from "../availability";
@@ -563,29 +564,23 @@ function CornerMark(props: { color: string; inset: number }) {
 
 /** The archived tag's space after the parent link. */
 const ARCHIVED_TAG_GAP = 6;
-/** Where the meta text fades out before the context ring: this wide, in this many bands of the card's fill. */
-const META_FADE = { width: 20, steps: 10 } as const;
+/** Where the meta text fades out before the context ring. */
+const META_FADE_WIDTH = 20;
 /** A clipped line on web: RNW draws one-line text with an ellipsis and ignores `ellipsizeMode`. */
 const CLIP_TEXT = (Platform.OS === "web" ? { textOverflow: "clip" } : {}) as TextStyle;
 
 /**
- * The end of a clipped line fading into the card (`META_FADE`): bands of the
- * card's fill, each more opaque, over the text's last points. It follows the
- * fill's hover transition, so nothing lags behind it.
+ * The end of a clipped line fading into the card (`META_FADE_WIDTH`): one
+ * continuous gradient of the card's fill over the text's last points.
  */
 function EdgeFade(props: { color: string }) {
-  const { width, steps } = META_FADE;
   return (
     <View
       pointerEvents="none"
-      style={{ position: "absolute", top: 0, bottom: 0, right: 0, width, flexDirection: "row" }}
+      style={[{ position: "absolute", top: 0, bottom: 0, right: 0, width: META_FADE_WIDTH }, fadeGradientStyle(props.color, "to right")]}
       testID="task-card-meta-fade"
       {...ariaHidden()}
-    >
-      {Array.from({ length: steps }, (_, step) => (
-        <View key={step} style={{ flex: 1, backgroundColor: withAlpha(props.color, (step + 1) / steps), ...webTransition }} />
-      ))}
-    </View>
+    />
   );
 }
 
@@ -601,7 +596,7 @@ function ErrorDismissButton(props: { label: string; size: number; iconSize: numb
 
 const VISIBLE_ROWS = 8;
 const SCROLL_EDGE_EPS = 2;
-const SCROLL_EDGE_FADE = { height: 22, steps: 8 } as const;
+const SCROLL_EDGE_FADE_HEIGHT = 22;
 
 /** Edge fade overlay for a scrolling card list: sits over the obscured top or bottom edge without changing layout height. */
 function ScrollEdgeFade({ edge, color, rightInset, testID }: {
@@ -610,28 +605,23 @@ function ScrollEdgeFade({ edge, color, rightInset, testID }: {
   rightInset: number;
   testID: string;
 }) {
-  const { height, steps } = SCROLL_EDGE_FADE;
   return (
     <View
       testID={testID}
       pointerEvents="none"
       {...ariaHidden()}
-      style={{
-        position: "absolute",
-        left: 0,
-        right: rightInset,
-        ...(edge === "top" ? { top: 0 } : { bottom: 0 }),
-        height,
-        flexDirection: "column",
-        zIndex: 2,
-      }}
-    >
-      {Array.from({ length: steps }, (_, step) => {
-        // Dense at the clipped edge, tapering smoothly into the list body.
-        const t = edge === "top" ? (steps - step) / steps : (step + 1) / steps;
-        return <View key={step} style={{ flex: 1, backgroundColor: withAlpha(color, t), ...webTransition }} />;
-      })}
-    </View>
+      style={[
+        {
+          position: "absolute",
+          left: 0,
+          right: rightInset,
+          ...(edge === "top" ? { top: 0 } : { bottom: 0 }),
+          height: SCROLL_EDGE_FADE_HEIGHT,
+          zIndex: 2,
+        },
+        fadeGradientStyle(color, edge === "top" ? "to top" : "to bottom"),
+      ]}
+    />
   );
 }
 

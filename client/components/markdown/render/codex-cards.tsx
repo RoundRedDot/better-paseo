@@ -25,6 +25,7 @@ import { previewsAsText } from "../../../../shared/text-file-rpc";
 import { useFilePreview } from "../../../details/file-preview";
 import { openLink } from "../../open-link";
 import { mix, withAlpha as colorWithAlpha } from "../../theme-tokens";
+import { fadeGradientStyle } from "../../../ui/fade-gradient";
 import { insertIntoComposer } from "../../selection-actions";
 import { codexFileName, codexPath, urlFileName, type CodexFollowup, type CodexToken, type WritingSection } from "../codex";
 import { blockSelectionText } from "./block-selection";
@@ -58,8 +59,7 @@ const DRAFT = { icon: "PenLine", zh: "成稿", en: "Draft" };
 
 /** Lines of body a long settled card shows before "Show all". */
 const FOLD_LINES = 14;
-const FADE_ALPHAS = [0.15, 0.35, 0.55, 0.75, 0.9];
-const FADE_STEP = 10;
+const FADE_HEIGHT = 50;
 
 const CJK = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uac00-\ud7af]/g;
 
@@ -87,14 +87,6 @@ export function writingTitle(tokens: readonly Token[]): { title: string; rest: T
   const rest = tokens.slice(index + 1);
   if (!rest.some((token) => token.type !== "space")) return null;
   return { title: text, rest };
-}
-
-function withAlpha(color: string, alpha: number): string | null {
-  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color)?.[1];
-  if (!hex) return null;
-  const full = hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
-  const [r, g, b] = [0, 2, 4].map((at) => parseInt(full.slice(at, at + 2), 16));
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 function mailto(attrs: Record<string, string>, body: string): string | null {
@@ -139,7 +131,6 @@ export function CodexWritingCard({ token, context, open, renderTokens }: {
       .filter((field): field is readonly [string, string] => !!field[1])
     : [];
   const onLayout = (event: LayoutChangeEvent) => setHeight(event.nativeEvent.layout.height);
-  const fades = FADE_ALPHAS.map((alpha) => withAlpha(tokens.surface0, alpha));
   const renderCard = (inline?: InlineTranslationState) => {
     const translated = inlineTranslationText(inline);
     const visibleTokens = translated !== null
@@ -187,9 +178,13 @@ export function CodexWritingCard({ token, context, open, renderTokens }: {
             text={titled.title} /> : null}
           {visibleTokens ? renderTokens(titled ? titled.rest : visibleTokens, `t${Math.min(tone, sections.length - 1)}`) : null}
         </View>
-        {folded ? <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
-          {fades.map((color, index) => color ? <View key={index} style={{ height: FADE_STEP, backgroundColor: color }} /> : null)}
-        </View> : null}
+        {folded ? (
+          <View
+            testID="codex-writing-fade"
+            pointerEvents="none"
+            style={[{ position: "absolute", left: 0, right: 0, bottom: 0, height: FADE_HEIGHT }, fadeGradientStyle(tokens.surface0, "to bottom")]}
+          />
+        ) : null}
       </View>
       {foldable ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)}
         style={{ height: 40, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderTopWidth: 1, borderTopColor: tokens.v2.border }}>

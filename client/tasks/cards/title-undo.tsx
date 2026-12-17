@@ -5,7 +5,8 @@ import { useTitleUndoState, type TitleUpdateControl } from "../actions/title-upd
 import type { TasksLanguage } from "../i18n";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { useHover } from "../../ui/use-hover";
-import { mix, withAlpha } from "../../components/theme-tokens";
+import { mix } from "../../components/theme-tokens";
+import { fadeGradientStyle } from "../../ui/fade-gradient";
 import { taskControlHeight, useTasksFontScale } from "../typography";
 import { tipProps } from "./card-hints";
 import { cardStrings } from "./strings";
@@ -41,7 +42,7 @@ export function TitleUndo(props: { agentId: string; control?: TitleUpdateControl
   return <Animated.View style={{ opacity, flexShrink: 0 }}>
     {props.fadeColor ? <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       testID={`task-title-undo-fade-${props.agentId}`} style={{ position: "absolute", top: props.fadeHeight === undefined ? 0 : (size - props.fadeHeight) / 2, height: props.fadeHeight ?? size, right: 0, width: size + 20, flexDirection: "row" }}>
-      {Array.from({ length: 10 }, (_, step) => <View key={step} style={{ width: 2, backgroundColor: withAlpha(props.fadeColor!, (step + 1) / 10) }} />)}
+      <View style={[{ width: 20 }, fadeGradientStyle(props.fadeColor, "to right")]} />
       <View style={{ width: size, backgroundColor: props.fadeColor }} />
     </View> : null}
     <Pressable accessibilityRole="button" accessibilityLabel={strings.undoTitle} disabled={!visible}

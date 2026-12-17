@@ -144,7 +144,14 @@ describe("Codex writing card", () => {
     };
     const label = (tree: Tree) => JSON.stringify(tree.toJSON()).match(/Show (all|less)/)?.[0];
     const settled = render(long);
-    try { layOut(settled); expect(label(settled)).toBe("Show all"); } finally { act(() => settled.unmount()); }
+    try {
+      layOut(settled);
+      expect(label(settled)).toBe("Show all");
+      const fade = settled.root.find((node) => typeof node.type === "string" && node.props.testID === "codex-writing-fade");
+      expect(fade.children).toHaveLength(0);
+      const fadePaint = Object.assign({}, ...[fade.props.style].flat(Infinity));
+      expect(fadePaint.backgroundImage).toBe("linear-gradient(to bottom, rgba(255, 255, 255, 0), #ffffff)");
+    } finally { act(() => settled.unmount()); }
     resetDisclosureStore();
     let watched!: Tree;
     act(() => { watched = TestRenderer.create(<MarkdownView codexDirectives text={long} tokens={tokens} variant="document" streaming />); });
