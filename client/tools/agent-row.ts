@@ -74,10 +74,12 @@ export function summarizeAgentRow(view: ToolCallView): AgentRow | undefined {
     const agent = view.subAgent;
     const actions = agent.actions?.length ?? 0;
     const failed = view.status === "failed";
-    const type = agent.subAgentType ? agent.subAgentType[0]!.toUpperCase() + agent.subAgentType.slice(1) : undefined;
+    const target = firstLine(agent.description) ?? agent.subAgentType ?? "Agent task";
+    const label = agent.subAgentType ? agent.subAgentType[0]!.toUpperCase() + agent.subAgentType.slice(1) : undefined;
+    const type = label?.toLowerCase() === target.toLowerCase() ? undefined : label;
     return {
       verb: view.status === "running" ? "Running subtask" : failed ? "Subtask failed" : "Subtask",
-      target: firstLine(agent.description) ?? agent.subAgentType ?? "Agent task",
+      target,
       meta: failed ? compact([type, failure]) :
         compact([type, actions > 0 ? `${actions} action${actions === 1 ? "" : "s"}` : undefined]),
       tone: failed ? "danger" : "default", icon: "Workflow",

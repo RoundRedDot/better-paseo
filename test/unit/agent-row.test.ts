@@ -60,6 +60,18 @@ describe("agent row grammar", () => {
       agent: { icon: "ShieldAlert" } });
   });
 
+  it.each(["running", "completed"] as const)("omits a repeated subtask type while %s", (status) => {
+    const summary = summarizeTool(classifyTool({ name: "Task", status, detail: { type: "sub_agent",
+      subAgentType: "Sub-agent", description: "Sub-agent", log: "" } }));
+    expect(summary).toMatchObject({ target: "Sub-agent", meta: [] });
+  });
+
+  it("keeps action counts when the subtask title already names the type", () => {
+    const summary = summarizeTool(classifyTool({ name: "Task", status: "completed", detail: { type: "sub_agent",
+      subAgentType: "explore", description: "Explore", log: "", actions: [{ index: 0, toolName: "Grep" }] } }));
+    expect(summary).toMatchObject({ target: "Explore", meta: ["1 action"] });
+  });
+
   it("keeps the subtask type and action count as one meta entry", () => {
     const summary = summarizeTool(classifyTool({ name: "Task", status: "running", detail: { type: "sub_agent",
       subAgentType: "explore", description: "Map the store", log: "", actions: [{ index: 0, toolName: "Grep" }] } }));
