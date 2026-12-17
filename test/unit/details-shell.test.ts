@@ -2536,15 +2536,15 @@ describe("a pinch in the phone drawer", () => {
   }
   const zoomed = () => createElement(HoverPreviewBody, null, createElement(ZoomProbe));
   it.each([
-    { os: "ios", width: 390, height: 844, tablet: false },
-    { os: "ios", width: 844, height: 390, tablet: false },
-    { os: "ios", width: 834, height: 1194, tablet: true },
-    { os: "ios", width: 1194, height: 834, tablet: true },
-    { os: "android", width: 390, height: 844, tablet: false },
-    { os: "android", width: 844, height: 390, tablet: false },
-    { os: "android", width: 826, height: 889, tablet: true },
-    { os: "android", width: 1194, height: 834, tablet: true },
-  ])("sizes panel prose and code relative to the timeline on $os at $width×$height", ({ os, width, height, tablet }) => {
+    { os: "ios", width: 390, height: 844 },
+    { os: "ios", width: 844, height: 390 },
+    { os: "ios", width: 834, height: 1194 },
+    { os: "ios", width: 1194, height: 834 },
+    { os: "android", width: 390, height: 844 },
+    { os: "android", width: 844, height: 390 },
+    { os: "android", width: 826, height: 889 },
+    { os: "android", width: 1194, height: 834 },
+  ])("sizes panel prose and code relative to the timeline on $os at $width×$height", ({ os, width, height }) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     screen.width = width;
     screen.height = height;
@@ -2563,18 +2563,18 @@ describe("a pinch in the phone drawer", () => {
     open("relative-prose");
     const shown = () => renderer.root.findAll((node) => typeof node.type === "string" && flat(node.props.style).fontSize !== undefined)
       .map((node) => flat(node.props.style).fontSize);
-    // Both the Markdown body and the command output follow the timeline at tablet reset.
-    const initial = tablet ? 16 : 15;
+    // Both the Markdown body and the command output follow the timeline at the default size.
+    const initial = 16;
     expect(shown().filter((size) => size === initial)).toHaveLength(2);
     act(() => renderer.update(element(24)));
-    expect(shown()).toContain(tablet ? 24 : 22);
+    expect(shown()).toContain(24);
     expect(shown()).not.toContain(initial);
     act(() => updateEnhancerPreferences({ detailsFontSize: 21 }));
-    expect(shown()).toContain(tablet ? 39 : 36);
+    expect(shown()).toContain(36);
     expect(getEnhancerPreferences().detailsFontSize).toBe(21);
     act(() => updateEnhancerPreferences({ detailsFontSize: 14 }));
     act(() => renderer.update(element(12)));
-    expect(shown()).toContain(tablet ? 13 : 12);
+    expect(shown()).toContain(12);
   });
   const fingers = (...ys: number[]) => ({ nativeEvent: { pageX: 100, pageY: ys[0], timestamp: 0, touches: ys.map((pageY) => ({ pageX: 100, pageY })) } });
   /** A drawer whose body is 300 tall from 400 down, over 900 of content scrolled to `offset`. */
@@ -2616,13 +2616,13 @@ describe("a pinch in the phone drawer", () => {
         act(() => byTestId(renderer, "details-zoom-increase")!.props.onPress());
         act(() => { vi.advanceTimersByTime(149); });
       }
-      expect(shown()).toBe("15");
+      expect(shown()).toBe("16");
       expect(zoomMounts).toBe(mounts);
       expect(notified).not.toHaveBeenCalled();
       const words = byTestId(renderer, "details-zoom-badge")!.findAll((node) => typeof node.props.children === "string").map((node) => node.props.children);
-      expect(words).toContain("Text size 20");
+      expect(words).toContain("Text size 21");
       act(() => { vi.advanceTimersByTime(1); });
-      expect(shown()).toBe("23");
+      expect(shown()).toBe("24");
       expect(zoomMounts).toBe(mounts + 1);
       expect(notified).toHaveBeenCalledTimes(1);
       act(() => byTestId(renderer, "details-zoom-reset")!.props.onPress());
@@ -2644,23 +2644,23 @@ describe("a pinch in the phone drawer", () => {
     // Held still: the fingers moving apart do not scroll the body.
     expect(body().scrollEnabled).toBe(false);
     expect(byTestId(renderer, "details-zoom-badge")).not.toBeNull();
-    // 100 apart to 150: the relative zoom grows by 1.5, from 15 to 23.
+    // 100 apart to 150: the relative zoom grows by 1.5, from 16 to 24.
     act(() => { panel().onTouchMove!(fingers(475, 625)); });
-    expect(shown()).toBe("23");
-    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
+    expect(shown()).toBe("24");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
     // The midpoint, 150 into the body, was half way down the content: still there at 1350.
     act(() => { body().onContentSizeChange!(390, 1350); });
     expect(web.scrolls.at(-1)).toBe(525);
     act(() => { panel().onTouchEnd!(fingers(475)); });
-    expect(getEnhancerPreferences().detailsFontSize).toBe(20);
-    expect(shown()).toBe("23");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(21);
+    expect(shown()).toBe("24");
     expect(body().scrollEnabled).toBe(true);
     const words = byTestId(renderer, "details-zoom-badge")!.findAll((node) => typeof node.props.children === "string").map((node) => node.props.children);
-    expect(words).toEqual(expect.arrayContaining(["Text size 20", "Reset"]));
+    expect(words).toEqual(expect.arrayContaining(["Text size 21", "Reset"]));
     act(() => { (byTestId(renderer, "details-zoom-reset")!.props.onPress as () => void)(); });
     act(() => { vi.advanceTimersByTime(150); });
-    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
-    expect(shown()).toBe("15");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(shown()).toBe("16");
     expect(byTestId(renderer, "details-zoom-badge")).not.toBeNull();
     expect(byTestId(renderer, "details-zoom-reset")).not.toBeNull();
   });
@@ -2677,10 +2677,10 @@ describe("a pinch in the phone drawer", () => {
     });
     // The badge counts; the text waits.
     const words = () => byTestId(renderer, "details-zoom-badge")!.findAll((node) => typeof node.props.children === "string").map((node) => node.props.children);
-    expect(words()).toContain("Text size 20");
-    expect(shown()).toBe("15");
+    expect(words()).toContain("Text size 21");
+    expect(shown()).toBe("16");
     act(() => { panel().onTouchEnd!(fingers(475)); });
-    expect(shown()).toBe("23");
+    expect(shown()).toBe("24");
     // 3150 of 9000 under the midpoint: at 13500 that is 4725, 150 into the body.
     act(() => { body().onContentSizeChange!(390, 13500); });
     expect(web.scrolls.at(-1)).toBe(4575);
@@ -2753,16 +2753,16 @@ describe("a pinch in the phone drawer", () => {
     await act(async () => {});
     const button = (label: string) => renderer.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === label);
     act(() => button("Increase text size").props.onPress());
-    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
-    expect(zooms.at(-1)).toBe(0);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(15);
+    expect(zooms.at(-1)).toEqual({ scale: 15 / 14 });
     act(() => fake.api.open(AGENT, "zoom-b"));
-    expect(zooms.at(-1)).toBe(0);
+    expect(zooms.at(-1)).toEqual({ scale: 15 / 14 });
     act(() => button("Decrease text size").props.onPress());
-    expect(zooms.at(-1)).toEqual({ scale: 13 / 14 });
+    expect(zooms.at(-1)).toBe(0);
     act(() => button("Increase text size").props.onPress());
     act(() => button("Reset zoom").props.onPress());
-    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
-    expect(zooms.at(-1)).toEqual({ scale: 13 / 14 });
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(zooms.at(-1)).toBe(0);
   });
 
   it("leaves a rendered page's pinch to its frame in the phone drawer", () => {
@@ -2787,12 +2787,12 @@ describe("a pinch in the phone drawer", () => {
     page.update({ size: 100, canDecrease: true, canIncrease: true, step, reset, showBadge: vi.fn() });
     keys.press("+");
     expect(step).toHaveBeenCalledWith(1);
-    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
     keys.press("0");
     expect(reset).toHaveBeenCalledOnce();
     page.detach();
     keys.press("+");
-    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(15);
   });
 
   it("changes and resets desktop text size from the keyboard within its bounds", async () => {
@@ -2802,10 +2802,10 @@ describe("a pinch in the phone drawer", () => {
     open("keyboard-zoom");
     await act(async () => {});
     keys.press("+");
-    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
-    expect(zooms.at(-1)).toBe(0);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(15);
+    expect(zooms.at(-1)).toEqual({ scale: 15 / 14 });
     keys.press("-");
-    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
     act(() => updateEnhancerPreferences({ detailsFontSize: 26 }));
     keys.press("+");
     expect(getEnhancerPreferences().detailsFontSize).toBe(26);
@@ -2813,8 +2813,8 @@ describe("a pinch in the phone drawer", () => {
     keys.press("-");
     expect(getEnhancerPreferences().detailsFontSize).toBe(9);
     keys.press("0");
-    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
-    expect(zooms.at(-1)).toEqual({ scale: 13 / 14 });
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(zooms.at(-1)).toBe(0);
   });
 
   it.each([
@@ -2842,7 +2842,7 @@ describe("a pinch in the phone drawer", () => {
       act(() => byTestId(renderer, `details-zoom-${control}`)!.props.onPress());
       act(() => { vi.advanceTimersByTime(150); });
     };
-    expect(shown()).toBe("23");
+    expect(shown()).toBe("22");
     act(() => {
       body().onContentSizeChange(420, 900);
       body().onScroll({ nativeEvent: { contentOffset: { y: 100 }, layoutMeasurement: { height: 300 }, contentSize: { height: 900 } } });
@@ -2851,20 +2851,20 @@ describe("a pinch in the phone drawer", () => {
     expect(body().scrollEnabled).toBe(false);
     expect(byTestId(renderer, "details-zoom-badge")).not.toBeNull();
     act(() => panel().onTouchMove(fingers(490, 610)));
-    expect(shown()).toBe("28");
+    expect(shown()).toBe("26");
     expect(getEnhancerPreferences().detailsFontSize).toBe(19);
     act(() => panel().onTouchEnd(fingers()));
     expect(body().scrollEnabled).toBe(true);
     expect(getEnhancerPreferences().detailsFontSize).toBe(23);
     press("increase");
-    expect(shown()).toBe("30");
+    expect(shown()).toBe("27");
     expect(getEnhancerPreferences().detailsFontSize).toBe(24);
     press("decrease");
-    expect(shown()).toBe("28");
+    expect(shown()).toBe("26");
     expect(getEnhancerPreferences().detailsFontSize).toBe(23);
     press("reset");
     expect(shown()).toBe("16");
-    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
     expect(byTestId(renderer, "details-zoom-badge")).not.toBeNull();
     press("reset");
     expect(byTestId(renderer, "details-zoom-reset")).not.toBeNull();
@@ -2896,9 +2896,12 @@ describe("a pinch in the phone drawer", () => {
     act(() => { vi.advanceTimersByTime(150); });
     expect(getEnhancerPreferences().detailsFontSize).toBe(14);
     expect(byTestId(renderer, "zoom-probe")!.props.children).toBe("16");
+    act(() => button("Increase text size")!.props.onPress());
+    act(() => { vi.advanceTimersByTime(150); });
+    expect(getEnhancerPreferences().detailsFontSize).toBe(15);
     act(() => button("Reset zoom")!.props.onPress());
     act(() => { vi.advanceTimersByTime(150); });
-    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
     act(() => updateEnhancerPreferences({ detailsFontSize: 9 }));
     expect(button("Decrease text size")!.props.accessibilityState?.disabled ?? button("Decrease text size")!.props.disabled).toBe(true);
     act(() => updateEnhancerPreferences({ detailsFontSize: 13 }));
@@ -2944,6 +2947,6 @@ describe("a pinch in the phone drawer", () => {
     expect(byTestId(renderer, "details-floating")).not.toBeNull();
     expect(byTestId(renderer, "zoom-probe")!.props.children).toBe("17");
     expect(byTestId(renderer, "details-body")!.props.onTouchStart).toBeDefined();
-    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(15);
   });
 });

@@ -57,7 +57,7 @@ export function clampCodeFontSize(value: number): number {
 }
 
 /** The initial and reset value for the details size control. */
-export const DETAILS_FONT_SIZE_DEFAULT = 13;
+export const DETAILS_FONT_SIZE_DEFAULT = 14;
 export const DETAILS_FONT_SIZE_MIN = 9;
 export const DETAILS_FONT_SIZE_MAX = 26;
 

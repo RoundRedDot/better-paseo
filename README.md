@@ -767,16 +767,15 @@ panels close on a tap outside them, and Android's back button closes any form.
   up to that cap. Tap the handle to switch between fit and full height; drag the handle or the
   header, or pull down once the body is at its top. A drag down from fit closes it, and a quick
   flick down from full height closes it too.
-- **Text size.** One size, **Details font size** (9–26, default 13), sets the details text; prose
+- **Text size.** One size, **Details font size** (9–26, default 14), sets the details text; prose
   and code move by the same step and the header and toolbar keep their size. Change it from the
   toolbar, from the settings page, with +, − and 0 on web and desktop, or on iOS and Android by
   pinching the body with two fingers: the line under your fingers stays under them, and a **Text
   size** badge with **Reset** shows while you pinch and for two seconds after. The size is saved on
   the daemon, so every client of the host reads with it. On a very long body a pinch lays the text
   out once when the fingers lift rather than live.
-- **Prose size.** On iOS and Android, block prose in the details starts from the timeline's body
-  size (7/8 of it on a tablet) and scales with the details size; rows and previews keep **Block
-  text size**.
+- **Prose size.** On iOS and Android, the default details size of 14 matches the timeline's
+  body text on both phones and tablets. Rows and previews keep **Block text size**.
 - **Row menu.** A long press, or a right-click, opens the row's menu: the tool's copies first, then
   view image, open details and expand or collapse in the timeline.
 - **Selected text (web and desktop).** A right-click on text selected in the panel offers **Copy**
@@ -990,7 +989,7 @@ and hides Agent steps and the Tool calls, Spacing, Messages and Hover previews g
 | Messages | Selection toolbar | On | Web and desktop: Copy and Add to chat on selected text; the bar closes on scroll. |
 | Hover previews | Hover previews | On | Preview collapsed rows and paths on desktop hover; with block details off, long-press a collapsed row on a touch screen. |
 | Hover previews | Block details panel (preview) | On | On a touch screen a tap opens a row's [details](#block-details) in a drawer or panel, and a long press shows the row's actions; on desktop the hover preview and right-click menu open the panel. Off, a tap expands the row and a long press previews it. |
-| Hover previews | Details font size | 13 | 9–26 for the [details](#block-details) text, also set from the details toolbar or a pinch. |
+| Hover previews | Details font size | 14 | 9–26 for the [details](#block-details) text, also set from the details toolbar or a pinch. |
 | Hover previews | Delay | 1 s | 0–10 s, saved to tenths of a second, before the desktop preview opens. Web and desktop only. |
 | Hover previews | Wrap lines | On | Wrap long lines in preview panels, including raw text in maximized code previews; turn off to scroll horizontally. |
 | Hover previews | Line numbers | On | Show line numbers beside files, diffs and command output; diffs use the file's own line numbers. |
