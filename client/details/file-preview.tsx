@@ -694,7 +694,7 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
         {file?.status === "ready" ? <ToolbarCopyButton text={file.text} label="Copy file content" tokens={tokens} /> : null}
       </>
     </HoverPreviewHeader>
-    <HoverPreviewBody filePreview key={raw ? "raw" : "rendered"} fillContent={htmlShown}><BlockPlacementContext.Provider value={placement}><PathContext.Provider value={paths}>{body}</PathContext.Provider></BlockPlacementContext.Provider></HoverPreviewBody>
+    <HoverPreviewBody filePreview key={raw ? "raw" : "rendered"} fullBleed={htmlShown && html} fillContent={htmlShown}><BlockPlacementContext.Provider value={placement}><PathContext.Provider value={paths}>{body}</PathContext.Provider></BlockPlacementContext.Provider></HoverPreviewBody>
   </>;
 });
 

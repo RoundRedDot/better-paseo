@@ -436,6 +436,7 @@ describe("file links in the timeline", () => {
       const host = (id: string) => renderer!.root.findAll((node) => typeof node.type === "string" && node.props.testID === id)[0];
       // A scroller's content keeps its own height unless it grows; the frame's flex then had only its 360 minimum.
       expect(StyleSheet.flatten(host("hover-preview-body")!.props.contentContainerStyle).flexGrow).toBe(fills ? 1 : undefined);
+      expect(StyleSheet.flatten(host("hover-preview-body")!.props.contentContainerStyle).paddingHorizontal).toBe(fills ? 0 : 16);
       if (fills) expect(StyleSheet.flatten(host("file-html-preview")!.props.style)).toMatchObject({ flex: 1 });
       act(() => renderer!.unmount());
       renderer = null;

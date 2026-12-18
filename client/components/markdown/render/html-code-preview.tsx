@@ -107,7 +107,7 @@ function HtmlCodePreviewCard({
           <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
         </>
       </HoverPreviewHeader>
-      <HoverPreviewBody fillContent={!panelRaw} key={panelRaw ? "raw" : "rendered"}>
+      <HoverPreviewBody fullBleed={!panelRaw && !isSvg} fillContent={!panelRaw} key={panelRaw ? "raw" : "rendered"}>
         {panelRaw ? (
           <PreviewLines text={code} lines={lines} tokens={tokens} style={monoStyle} />
         ) : (
