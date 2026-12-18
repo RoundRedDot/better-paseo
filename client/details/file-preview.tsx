@@ -97,9 +97,10 @@ const SidebarFileContext = createContext<SidebarOpen | null>(null);
  * sidebar's room for its resize handle and scroll bar). The file page
  * reaches over them, edge to edge with the column.
  */
-export const SidebarFileBleedContext = createContext<{ left: number; right: number } | null>(null);
+type FileInsets = { left: number; right: number; inPlace?: boolean };
+export const SidebarFileBleedContext = createContext<FileInsets | null>(null);
 
-export function SidebarFileBleed({ insets, children }: { insets: { left: number; right: number }; children?: React.ReactNode }) {
+export function SidebarFileBleed({ insets, children }: { insets: FileInsets; children?: React.ReactNode }) {
   return <SidebarFileBleedContext.Provider value={insets}>{children}</SidebarFileBleedContext.Provider>;
 }
 
@@ -137,9 +138,9 @@ export function SidebarFilePanel({ taskId = null, children }: { taskId?: string 
   useEffect(() => shown ? bindSidebarFileEscape(panelRef.current, close) : undefined, [shown, close]);
   return <SidebarFileContext.Provider value={open}>
     {children}
-    {file && (bleed
+    {file && (bleed && !bleed.inPlace
       ? <SidebarFileDrawer key={file.path} file={file} close={close} bleed={bleed} panelRef={panelRef} />
-      : <View ref={panelRef} testID="sidebar-file-panel" style={[StyleSheet.absoluteFill, { zIndex: 2, backgroundColor: file.context.tokens.v2.surface0 }]}>
+      : <View ref={panelRef} testID="sidebar-file-panel" style={[StyleSheet.absoluteFill, bleed && { left: -bleed.left, right: -bleed.right }, { zIndex: 2, backgroundColor: file.context.tokens.v2.surface0 }]}>
           <SidebarFileShell key={file.path} file={file} close={close} />
         </View>)}
   </SidebarFileContext.Provider>;

@@ -1433,6 +1433,8 @@ function FloatingSidebar(props: {
     animation.start();
     return () => animation.stop();
   }, [x, opacity, reduced]);
+  const left = props.resize ? 12 : 8;
+  const right = props.flushRight ? 10 : 8;
   return (
     <Animated.View testID="floating-sidebar-motion" pointerEvents="box-none" style={{
       position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 20,
@@ -1448,8 +1450,9 @@ function FloatingSidebar(props: {
           bottom: props.flushRight ? 0 : 12,
           width: dragging ? liveWidth : props.width,
           padding: 8,
-          paddingLeft: props.resize ? 12 : 8,
-          ...(props.flushRight ? { paddingTop: 4, paddingBottom: 12, paddingRight: 10 } : null),
+          paddingLeft: left,
+          paddingRight: right,
+          ...(props.flushRight ? { paddingTop: 4, paddingBottom: 12 } : null),
           borderRadius: props.flushRight ? 0 : 16,
           borderWidth: props.flushRight ? 0 : HAIRLINE,
           borderColor: chrome.border,
@@ -1482,7 +1485,7 @@ function FloatingSidebar(props: {
             <View pointerEvents="none" testID="floating-sidebar-grabber" style={{ width: 3, height: 36, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.45 }} />
           </View>
         ) : null}
-        {props.children}
+        <SidebarFileBleed insets={{ left, right, inPlace: true }}>{props.children}</SidebarFileBleed>
       </Animated.View>
     </Animated.View>
   );

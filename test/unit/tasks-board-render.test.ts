@@ -3415,6 +3415,7 @@ describe("Tasks board, desktop", () => {
     await act(async () => card.props.onSelect(card.props.card));
     expect(hostsById("board-sheet")).toHaveLength(1);
     expect(StyleSheet.flatten(hostsById("board-sheet-content")[0]!.props.style).paddingHorizontal).toBe(8);
+    expect(hostsById("board-sheet-content")[0]!.findByType(SidebarFileBleed).props.insets).toEqual({ left: 8, right: 8, inPlace: true });
     const scroll = hostsById("detail-tab-short-scroll")[0]!;
     expect(StyleSheet.flatten(scroll.props.style).marginRight).toBe(-8);
     expect(scroll.props.contentContainerStyle).toEqual({ paddingRight: 8 });
@@ -4259,6 +4260,7 @@ describe("Tasks board, desktop", () => {
     expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).width).toBe(340);
     expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).right).toBe(0);
     expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).paddingLeft).toBe(12);
+    expect(hostsById("sidebar-floating")[0]!.findByType(SidebarFileBleed).props.insets).toEqual({ left: 12, right: 10, inPlace: true });
     expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style)).toMatchObject({
       borderRadius: 0, borderWidth: 0, backgroundColor: "#ffffff",
       top: 0, bottom: 0, paddingTop: 4, paddingBottom: 12, paddingRight: 10,
@@ -8723,6 +8725,8 @@ describe("Tasks board, phone", () => {
     await act(async () => alone!.props.onSelect(alone!.props.card));
     expect(hostsById("sheet-stepper")).toHaveLength(0);
     expect(StyleSheet.flatten(hostsById("sheet-card-frame")[0]!.props.style)).toMatchObject({ paddingHorizontal: 12, paddingTop: 8 });
+    // The file is already an absolute child of the padded frame.
+    expect(hostsById("sheet-card-frame")[0]!.findAllByType(SidebarFileBleed)).toHaveLength(0);
   });
 
   it.each(["ios", "android", "web"])("shows message and info tabs with a pinned action bar in the %s phone sheet", async (os) => {

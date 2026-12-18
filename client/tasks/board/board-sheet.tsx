@@ -1,3 +1,4 @@
+import { SidebarFileBleed } from "../../details/file-preview";
 import { SHEET_CORNER, SHEET_HANDLE, SHEET_SURFACE_INSET, TABLET_SHEET, panelShadow } from "../../ui/tokens/sheet";
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { Animated, PanResponder, Platform, Pressable, View, type GestureResponderEvent } from "react-native";
@@ -365,6 +366,7 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
   const touch = native();
   const tokens = touch ? taskTokens(props.theme) : null;
   const panelColor = tokens?.card.background ?? boardPalette(props.theme).panel;
+  const side = Platform.OS === "web" ? 12 : SHEET_SURFACE_INSET;
   const pad = 4;
   const frame = useMemo<SheetFrame>(() => ({ hidden, foot, panel: panelColor, pad }), [hidden, foot, panelColor]);
   const shadowHeight = Math.max(1, full - hidden);
@@ -424,9 +426,11 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
             />
           </Pressable>
         </View>
-        <View testID="board-sheet-content" style={{ flex: 1, minHeight: 0, paddingHorizontal: Platform.OS === "web" ? 12 : SHEET_SURFACE_INSET, paddingBottom: pad }}>
+        <View testID="board-sheet-content" style={{ flex: 1, minHeight: 0, paddingHorizontal: side, paddingBottom: pad }}>
           <SheetMotionContext.Provider value={moving}>
-            <SheetFrameContext.Provider value={frame}>{content.current}</SheetFrameContext.Provider>
+            <SheetFrameContext.Provider value={frame}>
+              <SidebarFileBleed insets={{ left: side, right: side, inPlace: true }}>{content.current}</SidebarFileBleed>
+            </SheetFrameContext.Provider>
           </SheetMotionContext.Provider>
         </View>
       </Animated.View>

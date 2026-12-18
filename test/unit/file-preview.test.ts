@@ -365,6 +365,19 @@ describe("file links in the timeline", () => {
     expect(renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })).toHaveLength(0);
   });
 
+  it.each(["ios", "android", "web"])("extends the in-place file chrome across the card gutters on %s", async (os) => {
+    platform.__rnMockOS = "web";
+    updateEnhancerPreferences({ blockDetails: true });
+    act(() => { renderer = TestRenderer.create(React.createElement(SidebarFileBleedContext.Provider, { value: { left: 12, right: 10, inPlace: true } },
+      React.createElement(SidebarFilePanel, { taskId: os },
+        React.createElement(MarkdownView, { text: "[Notes](/repo/notes.md)", tokens, variant: "document", onRevealPath: reveal })))); });
+    platform.__rnMockOS = os;
+    await pressLink("/repo/notes.md");
+    const panel = renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })[0]!;
+    expect(StyleSheet.flatten(panel.props.style)).toMatchObject({ left: -12, right: -10 });
+    for (const testID of ["details-header", "details-toolbar"]) expect(panel.findAllByProps({ testID }).length).toBeGreaterThan(0);
+  });
+
   it("starts the sidebar file a little under its toolbar, which casts an edge once the body scrolls", async () => {
     for (const os of ["web", "ios", "android"]) {
       // The link renders as on the web; the panel it opens draws for `os`.
