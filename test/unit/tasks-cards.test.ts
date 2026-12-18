@@ -4914,6 +4914,18 @@ describe("TaskDetailCards", () => {
     expect(tree.root.findAllByType(MarkdownView).map(node => node.props.text)).toEqual(["Again", text]);
   });
 
+  it("renders sidebar markdown images with TimelineImage (no ImagePreview path header)", async () => {
+    const promptRead = { prompt: { state: "ready", text: "![Image](file:///tmp/sidebar-prompt.webp)" } as const, load: vi.fn() };
+    const replyRead = { prompt: { state: "ready", text: "![Image](file:///tmp/sidebar-reply.webp)" } as const, load: vi.fn() };
+    const tree = await render(details(sample("sample-failed"), { firstPrompt: promptRead, lastMessage: replyRead }, "zh"));
+    for (const id of ["detail-prompt", "detail-message"]) {
+      const section = hostByTestId(tree.root, id);
+      expect(section.findAll(node => node.props.testID === "timeline-image-wrapper").length).toBeGreaterThan(0);
+      expect(section.findAll(node => typeof node.props.accessibilityLabel === "string" && node.props.accessibilityLabel.includes("Hide the image"))).toHaveLength(0);
+    }
+  });
+
+
   it("shows a bridge message's own words in the prompt and sent message, the bridge's text folded", async () => {
     const load = vi.fn();
     const read = (text: string) => ({ prompt: { state: "ready", text } as const, load });

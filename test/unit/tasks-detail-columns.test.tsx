@@ -30,7 +30,9 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   return { Icon: () => null, ScrollView: (props: React.ComponentProps<typeof rn.ScrollView>) => <rn.ScrollView {...props} />, copyText: vi.fn(), useToast: () => ({ show() {}, error() {} }) };
 });
 vi.mock("../../client/components/markdown/markdown-view", () => ({
-  MarkdownView: () => <PathContext.Consumer>{(paths) => <span data-cwd={paths.cwd} data-paths={paths} />}</PathContext.Consumer>,
+  MarkdownView: (props: { imagePaths?: readonly string[] }) => (
+    <PathContext.Consumer>{(paths) => <span data-cwd={paths.cwd} data-paths={paths} data-image-paths={props.imagePaths} />}</PathContext.Consumer>
+  ),
 }));
 import { PathContext } from "../../client/ui/path-text";
 
@@ -115,15 +117,22 @@ describe("details columns", () => {
     const view = (id: string, text: string, remote = false) => <TaskDetailCards {...base} tabs touch={touch}
       card={{ ...base.card, id, provider: "codex", host: { id: "test", label: "test", online: true, local: !remote } }}
       firstPrompt={message(first)} humanMessage={message("Follow-up")} lastMessage={message(text)} />;
-    const paths = (section = "detail-message") => host(renderer!.root, section).findByType("span").props["data-paths"];
+    const span = (section = "detail-message") => host(renderer!.root, section).findByType("span");
+    const paths = (section = "detail-message") => span(section).props["data-paths"];
+    const imagePaths = (section = "detail-message") => span(section).props["data-image-paths"];
     await act(async () => { renderer = TestRenderer.create(view("one", first + "\n\n" + second)); });
     expect(paths()).toMatchObject({ agentId: "one", imageBatch: ["/tmp/first shot.png", "/tmp/second.png"] });
+    expect(imagePaths()).toEqual(["/tmp/first shot.png", "/tmp/second.png"]);
+    expect(imagePaths("detail-prompt")).toEqual(["/tmp/first shot.png"]);
     expect(paths("detail-prompt").agentId).toBeUndefined();
     await act(async () => renderer!.update(view("two", second + "\n\n" + first)));
     expect(paths()).toMatchObject({ agentId: "two", imageBatch: ["/tmp/second.png", "/tmp/first shot.png"] });
+    expect(imagePaths()).toEqual(["/tmp/second.png", "/tmp/first shot.png"]);
     await act(async () => renderer!.update(view("two", first, true)));
     expect(paths()).toMatchObject({ foreign: true, remoteHostId: "test", agentId: "two", imageBatch: ["/tmp/first shot.png"] });
+    expect(imagePaths()).toEqual(["/tmp/first shot.png"]);
   });
+
 
   it.each([{ tabs: true, columns: false }, { tabs: false, columns: true }, { tabs: false, columns: false }])("shows and updates the plan in details ($tabs, $columns)", async (layout) => {
     const todo = { completed: 1, total: 2, items: [{ text: "First step", completed: true }, { text: "A long second step", status: "in_progress" }] };

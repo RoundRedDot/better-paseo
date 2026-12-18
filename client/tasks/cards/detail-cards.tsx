@@ -2142,6 +2142,9 @@ function TimelineTextBody(props: Inner & {
   // A user message the Feishu bridge wrote into shows the user's words; its rules fold to one row.
   const userText = id !== "detail-message" && first?.prompt.state === "ready" ? first.prompt.text : null;
   const bridge = useMemo(() => userText ? parseBridgePrompt(userText) : null, [userText]);
+  const translated = inlineTranslationText(props.translation);
+  const shownText = first?.prompt.state === "ready" ? (translated ?? (bridge ? bridge.own : first.prompt.text)) : null;
+  const messageImagePaths = useMemo(() => (shownText ? replyImagePaths(shownText, codex) : undefined), [shownText, codex]);
   const [bridgeOpen, setBridgeOpen] = useState(false);
   const [bridgeSearchFold, setBridgeSearchFold] = useState({ query: "", closed: false });
   const bridgeHit = !!query && !!bridge && bridge.appendix.toLowerCase().includes(query.toLowerCase());
@@ -2170,8 +2173,7 @@ function TimelineTextBody(props: Inner & {
       </View>
     );
   }
-  const translated = inlineTranslationText(props.translation);
-  const text = translated ?? (bridge ? bridge.own : prompt.text);
+  const text = shownText!;
   const translationStreaming = inlineTranslationStreaming(props.translation);
   const bridgeNote = bridge ? (
     <View style={bridge.kind === "handoff" ? { marginBottom: text ? 6 : 0 } : { marginTop: text ? 6 : 0 }}>
@@ -2182,7 +2184,7 @@ function TimelineTextBody(props: Inner & {
     </View>
   ) : null;
   const renderBody = (body: string) => (
-    <MarkdownView text={body} codexDirectives={codex} assistantReply={id === "detail-message"} tone={id === "detail-message" ? "default" : "user"} streaming={streaming || translationStreaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={paths.reveal} />
+    <MarkdownView text={body} codexDirectives={codex} assistantReply={id === "detail-message"} tone={id === "detail-message" ? "default" : "user"} streaming={streaming || translationStreaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} imagePaths={body === text ? messageImagePaths : replyImagePaths(body, codex)} onRevealPath={paths.reveal} />
   );
   const uploads = userText && text.includes("Uploaded file:");
   const markdown = <PathContext.Provider value={uploads ? { ...paths, agentId: props.card.id } : imagePaths}>

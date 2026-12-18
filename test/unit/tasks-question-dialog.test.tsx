@@ -911,4 +911,14 @@ describe("agent note above the question", () => {
     await act(async () => tree!.update(<TaskInlineQuestions card={current} source={source} submit={vi.fn(async () => {})} theme={theme} language="zh" context={null} />));
     expect(tree!.root.findAll((node) => node.props.testID === "task-question-note")).toHaveLength(0);
   });
+
+  it("passes imagePaths to question note MarkdownView so images render without the card header", async () => {
+    const source = createQuestionDialogStore();
+    const current = asked();
+    const read = { context: { state: "ready" as const, text: "![shot](file:///tmp/question-shot.webp)", timestamp: "2026-11-13T08:51:57Z" }, retry: vi.fn() };
+    await act(async () => { tree = TestRenderer.create(<TaskInlineQuestions card={current} source={source} submit={vi.fn(async () => {})} theme={theme} language="zh" context={read} />); });
+    const note = host("task-question-note");
+    expect(note.findByType(MarkdownView).props.imagePaths).toEqual(["/tmp/question-shot.webp"]);
+    expect(note.findAll((node) => node.props.testID === "timeline-image-wrapper").length).toBeGreaterThan(0);
+  });
 });

@@ -109,6 +109,7 @@ function NoteBody(props: NoteProps & { ready: Extract<QuestionContext, { state: 
   const line = variantMetrics(preferences.markdownVariant, font, props.compact === true).bodyLineHeight;
   const text = inlineTranslationText(props.translation) ?? ready?.text;
   const translationStreaming = inlineTranslationStreaming(props.translation);
+  const noteImagePaths = useMemo(() => (text ? replyImagePaths(text, codex) : undefined), [text, codex]);
   return <View testID="task-question-note" style={{ gap: 8 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28 }}>
       <Icon name="MessageSquareText" size={14} color={colors.foregroundMuted} />
@@ -131,8 +132,8 @@ function NoteBody(props: NoteProps & { ready: Extract<QuestionContext, { state: 
         expanded={expanded} fadeColor={colors.surface1} touch={props.compact} onToggle={() => setExpanded((open) => !open)}>
         <HoverPreviewContext.Provider value>
           {props.translationAgentId ? <SelectionTranslationScope agentId={props.translationAgentId} kind="assistant_message" streaming={false}>
-            <PathContext.Provider value={paths}><MarkdownView text={text!} codexDirectives={codex} assistantReply streaming={translationStreaming} tokens={prose} variant={preferences.markdownVariant} compact={props.compact === true} size={font} /></PathContext.Provider>
-          </SelectionTranslationScope> : <PathContext.Provider value={paths}><MarkdownView text={text!} codexDirectives={codex} assistantReply streaming={translationStreaming} tokens={prose} variant={preferences.markdownVariant} compact={props.compact === true} size={font} /></PathContext.Provider>}
+            <PathContext.Provider value={paths}><MarkdownView text={text!} codexDirectives={codex} assistantReply streaming={translationStreaming} tokens={prose} variant={preferences.markdownVariant} compact={props.compact === true} size={font} imagePaths={noteImagePaths} /></PathContext.Provider>
+          </SelectionTranslationScope> : <PathContext.Provider value={paths}><MarkdownView text={text!} codexDirectives={codex} assistantReply streaming={translationStreaming} tokens={prose} variant={preferences.markdownVariant} compact={props.compact === true} size={font} imagePaths={noteImagePaths} /></PathContext.Provider>}
         </HoverPreviewContext.Provider>
       </FoldedText>
     </View> : <View testID="task-question-note-loading" accessible accessibilityRole="progressbar" accessibilityLabel={words.contextLoading} style={box}>
