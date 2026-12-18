@@ -1,5 +1,5 @@
 import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { Animated, findNodeHandle, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, type GestureResponderEvent, type FlatList as NativeFlatList, type TextInput as NativeTextInput } from "react-native";
+import { Animated, findNodeHandle, PanResponder, Platform, Pressable, ScrollView, View, type GestureResponderEvent, type FlatList as NativeFlatList, type TextInput as NativeTextInput } from "react-native";
 import { FlatList, Icon, Modal } from "@getpaseo/plugin/client/ui";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -9,7 +9,7 @@ import { LANE_ORDER, LANE_STATUS, hostKeyOf, isHistoryLane, openOnHost, searchMe
 
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
-import { MOTION, PANEL_RADIUS, boardPalette } from "./board-style";
+import { HAIRLINE, MOTION, PANEL_RADIUS, boardPalette } from "./board-style";
 import { BoardEmptyState } from "./empty-state";
 import { LANE_EMPTY_ICON } from "./strings";
 import { LANE_SCROLLBAR_WIDTH, laneScrollProps, useLaneScrollbar } from "./lane-scrollbar";
@@ -25,6 +25,7 @@ import { buildFilterOptions } from "./filter-options";
 import { SWITCH_MS } from "../../ui/switch-track";
 import { LANES, boardKeyReducer, clampFocus, boardLaneLayout, type BoardFocus, type LaneShape } from "./navigation";
 import { BoardNavigationHandlers, hostOwnsNavigation, isBoardMoveKey, useBoardNavigationReady } from "./navigation-shortcuts";
+import { menuChrome } from "../../ui/menu/menu-model";
 import { DetailsSidebar } from "./details-sidebar";
 import { selectedCard, selectionReady, useSelectionGone } from "./selected-card";
 import { SidebarFileBleed } from "../../details/file-preview";
@@ -59,11 +60,10 @@ import { findCard, type BoardController, type BoardLayoutHandlers } from "./use-
 import { MENU_SHORTCUT, focusedTaskCard, focusedTaskCardId, focusTaskBoard, type MenuShortcutEvent } from "../../web";
 import { KEY_OWNER_DATA } from "../../ui/key-owner";
 import { tasksSettingsOpener } from "./enabled";
-import { sidebarSurface } from "../../ui/tokens/sidebar-shadow";
+import { sidebarShadow, sidebarSurface } from "../../ui/tokens/sidebar-shadow";
 import { TabletSidebarEdge } from "../../ui/tablet-sidebar-edge";
-import { ANDROID_NAV_FALLBACK, androidContentBottomPad, useSafeInsets } from "../../details/shell/safe-area";
-import { DESKTOP_OVERLAY, SHEET_MOTION } from "../../ui/tokens/motion";
-import { DESKTOP_SHEET_GAP, FLOATING_SCRIM, panelShadow, SHEET_CORNER, TABLET_SHEET } from "../../ui/tokens/sheet";
+import { androidContentBottomPad, useSafeInsets } from "../../details/shell/safe-area";
+import { TABLET_SHEET } from "../../ui/tokens/sheet";
 
 const nativeDriver = Platform.OS !== "web";
 
@@ -271,9 +271,7 @@ export function DesktopBoard(props: {
   const inSheet = floating && mode === "sheet";
   const [boardInsets, boardInsetProbe] = useSafeInsets("view");
   const safeBottom = Platform.OS === "ios" ? boardInsets?.bottom ?? 0 : androidContentBottomPad(0);
-  // For gesture insets, the 4dp gap and 8dp inside the sheet keep buttons above the bar.
-  const sheetInset = Platform.OS === "android" && safeBottom <= ANDROID_NAV_FALLBACK ? Math.max(0, safeBottom - 10) : safeBottom;
-  const sheetBottom = touch ? TABLET_SHEET.bottomGap + sheetInset : DESKTOP_SHEET_GAP;
+  const sheetBottom = touch ? TABLET_SHEET.bottomGap + safeBottom : 0;
   const sheetArea = Math.max(0, boardHeight - sheetBottom);
   const lastSheetFit = useRef<number>(SHEET.half);
   if (inSheet) {
@@ -290,7 +288,7 @@ export function DesktopBoard(props: {
   // The lanes read it from here: a new room once the sheet is in, out or at another height drew every lane again (50-95 ms on an Android foldable).
   const [laneRoom] = useState(createLaneRoom);
   useLayoutEffect(() => laneRoom.set(sheetRoom), [laneRoom, sheetRoom]);
-  const panelWidth = touch && !inline && mode !== "sheet"
+  const panelWidth = tabletFloating
     ? tabletSidebarWidth(boardWidth, floatingDragWidth ?? preference.floatingWidth)
     : sidebarWidth(boardWidth, dragWidth ?? preference.width, narrow || floating ? "floating" : "inline", sidebarMin);
   const lanesWidth = Math.max(0, boardWidth - (inline ? panelWidth + SIDEBAR.gap : 0));
@@ -955,24 +953,22 @@ export function DesktopBoard(props: {
             {sidebar}
           </BoardSheet>
         ) : !touch ? (
-          <SidebarColumn open={floating} floating onOutside={letGo} width={panelWidth} theme={theme} label={strings.sidebar.resize} fit={fitFloating} onDrag={dragSidebar} onResize={(width) => setPreference((current) => ({ ...current, width }))}>
+          <SidebarColumn open={floating} floating width={panelWidth} theme={theme} label={strings.sidebar.resize} fit={fitFloating} onDrag={dragSidebar} onResize={(width) => setPreference((current) => ({ ...current, width }))}>
             {sidebar}
           </SidebarColumn>
-        ) : !inline ? (
+        ) : floating ? (
           <FloatingSidebar
-            onOutside={letGo}
             width={panelWidth}
             theme={theme}
-            open={floating}
-            bottomInset={TABLET_SHEET.bottomGap + safeBottom}
-            resize={{
+            flushRight={tabletFloating}
+            resize={tabletFloating ? {
               label: strings.sidebar.resize,
               max: tabletSidebarWidth(boardWidth, TABLET_SIDEBAR.max),
               onDrag: dragFloating,
               onResize: (width) => setPreference((current) => ({ ...current, floatingWidth: width })),
-            }}
+            } : undefined}
           >
-            <TasksTypographyScale factor={TABLET_SIDEBAR.fontScale}>{sidebar}</TasksTypographyScale>
+            {tabletFloating ? <TasksTypographyScale factor={TABLET_SIDEBAR.fontScale}>{sidebar}</TasksTypographyScale> : sidebar}
           </FloatingSidebar>
         ) : null}
       </View>
@@ -1140,7 +1136,6 @@ function LaneGap(props: { onPress(): void }) {
 function SidebarColumn(props: {
   open: boolean;
   floating?: boolean;
-  onOutside?(): void;
   width: number;
   theme: PluginTheme;
   label: string;
@@ -1153,10 +1148,10 @@ function SidebarColumn(props: {
   const [dragging, setDragging] = useState(false);
   const [mounted, setMounted] = useState(props.open);
   const liveWidth = useRef(new Animated.Value(props.width)).current;
-  const progress = useRef(new Animated.Value(reduced && props.open && !props.floating ? 1 : 0)).current;
+  const progress = useRef(new Animated.Value(reduced && props.open ? 1 : 0)).current;
   if (props.open && !mounted) setMounted(true);
   useEffect(() => {
-    if (reduced && !props.floating) {
+    if (reduced) {
       progress.setValue(props.open ? 1 : 0);
       if (!props.open) setMounted(false);
       return;
@@ -1164,15 +1159,15 @@ function SidebarColumn(props: {
     // Reuse the current progress when reversed; never reset a half-open panel.
     const animation = Animated.timing(progress, {
       toValue: props.open ? 1 : 0,
-      duration: props.floating ? reduced ? SHEET_MOTION.reducedMs : DESKTOP_OVERLAY.ms : props.open ? 240 : 180,
-      easing: props.floating ? DESKTOP_OVERLAY.ease : MOTION.ease,
+      duration: props.open ? 240 : 180,
+      easing: MOTION.ease,
       useNativeDriver: Platform.OS !== "web",
     });
     animation.start(({ finished }) => {
       if (finished && !props.open) setMounted(false);
     });
     return () => animation.stop();
-  }, [progress, props.open, props.floating, reduced]);
+  }, [progress, props.open, reduced]);
   const lastDown = useRef(0);
   const live = useRef(props);
   live.current = props;
@@ -1306,7 +1301,7 @@ function SidebarColumn(props: {
       <View pointerEvents="none" testID="sidebar-resize-grabber" style={{ width: 3, height: 36, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.45 }} />
     </View>
   );
-  if (!props.open && (!mounted || (reduced && !props.floating))) return null;
+  if (!props.open && (!mounted || reduced)) return null;
   const width = Platform.OS !== "web" && dragging ? liveWidth : props.width;
   const slotWidth = Platform.OS === "web"
     ? reduced ? props.width + SIDEBAR.gap : progress.interpolate({ inputRange: [0, 1], outputRange: [0, props.width + SIDEBAR.gap] })
@@ -1331,9 +1326,8 @@ function SidebarColumn(props: {
         ...(Platform.OS === "web" ? sidebarSurface(props.theme.colors.surface0, taskTokens(props.theme).isDark) : { backgroundColor: props.theme.colors.surface0 }),
         zIndex: 1,
         ...(Platform.OS === "web" ? {
-          ...(props.floating ? { borderRadius: SHEET_CORNER, overflow: "hidden" } : null),
-          opacity: props.floating ? progress : 1,
-          transform: [{ translateX: reduced ? 0 : progress.interpolate({ inputRange: [0, 1], outputRange: [props.floating ? DESKTOP_OVERLAY.shift : props.width + SIDEBAR.gap, 0] }) }],
+          opacity: 1,
+          transform: [{ translateX: reduced ? 0 : progress.interpolate({ inputRange: [0, 1], outputRange: [props.width + SIDEBAR.gap, 0] }) }],
         } : null),
       }}
     >
@@ -1344,15 +1338,6 @@ function SidebarColumn(props: {
       <SidebarFileBleed insets={pad}>{props.children}</SidebarFileBleed>
     </Animated.View>
   );
-  if (props.floating) return <>
-    <Animated.View style={[StyleSheet.absoluteFill, { opacity: progress, zIndex: 19 }]}>
-      <Pressable testID="sidebar-outside" accessible={false} onPress={props.open ? props.onOutside : undefined} style={[StyleSheet.absoluteFill, { backgroundColor: FLOATING_SCRIM }]} />
-    </Animated.View>
-    <Animated.View ref={slotRef} testID="sidebar-slot" pointerEvents={props.open ? "box-none" : "none"}
-      style={{ position: "absolute", top: DESKTOP_SHEET_GAP, bottom: DESKTOP_SHEET_GAP, right: DESKTOP_SHEET_GAP, width: props.width + SIDEBAR.gap, zIndex: 20 }}>
-      {panel}
-    </Animated.View>
-  </>;
   return (
     // Native transitions move only the surface; changing the slot each frame lays out the whole board.
     <Animated.View
@@ -1362,7 +1347,7 @@ function SidebarColumn(props: {
       aria-hidden={!props.open}
       accessibilityElementsHidden={!props.open}
       importantForAccessibility={props.open ? "auto" : "no-hide-descendants"}
-      style={{ width: slotWidth, flexShrink: 0, minHeight: 0 }}
+      style={{ width: slotWidth, flexShrink: 0, minHeight: 0, ...(props.floating ? { position: "absolute", top: 0, bottom: 0, right: 0, zIndex: 20 } as const : null) }}
     >
       {Platform.OS === "web" ? panel : (
         // Native motion must not make the JS-driven resize width part of its animated graph.
@@ -1378,20 +1363,16 @@ function SidebarColumn(props: {
 
 /** A narrow board's sidebar: over the lanes' right side, on the board's surface with the menus' shadow. */
 function FloatingSidebar(props: {
-  onOutside(): void;
   width: number;
   theme: PluginTheme;
-  open: boolean;
-  bottomInset: number;
-  resize: { label: string; max: number; onDrag(width: number | null): void; onResize(width: number): void };
+  flushRight?: boolean;
+  resize?: { label: string; max: number; onDrag(width: number | null): void; onResize(width: number): void };
   children: React.ReactNode;
 }) {
-  const [present, setPresent] = useState(props.open);
-  const content = useRef(props.children);
-  if (props.open) content.current = props.children;
-  if (props.open && !present) setPresent(true);
+  const chrome = menuChrome(props.theme);
   const reduced = useReducedMotion();
-  const opacity = useRef(new Animated.Value(0)).current;
+  const x = useRef(new Animated.Value(reduced ? 0 : 24)).current;
+  const opacity = useRef(new Animated.Value(reduced ? 1 : 0)).current;
   const latest = useRef(props);
   latest.current = props;
   const handleRef = useRef<View>(null);
@@ -1404,7 +1385,7 @@ function FloatingSidebar(props: {
     let touchX = 0;
     let startWidth = 0;
     const widthAt = (event: GestureResponderEvent) => {
-      const max = latest.current.resize.max;
+      const max = latest.current.resize?.max ?? TABLET_SIDEBAR.max;
       return Math.round(Math.max(TABLET_SIDEBAR.min, Math.min(max, startWidth + touchX - event.nativeEvent.pageX)));
     };
     return PanResponder.create({
@@ -1413,8 +1394,8 @@ function FloatingSidebar(props: {
         return false;
       },
       // This strip only resizes: take the touch before the host's native pan sees a move.
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_event, gesture) => Math.abs(gesture.dx) > 4 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
+      onStartShouldSetPanResponder: () => !!latest.current.resize,
+      onMoveShouldSetPanResponder: (_event, gesture) => !!latest.current.resize && Math.abs(gesture.dx) > 4 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => {
         startWidth = latest.current.width;
@@ -1425,63 +1406,61 @@ function FloatingSidebar(props: {
       onPanResponderMove: (event) => {
         const width = widthAt(event);
         liveWidth.setValue(width);
-        latest.current.resize.onDrag(width);
+        latest.current.resize?.onDrag(width);
       },
       onPanResponderRelease: (event) => {
         releaseGestures.current?.();
         releaseGestures.current = null;
         const resize = latest.current.resize;
-        resize.onResize(widthAt(event));
-        resize.onDrag(null);
+        resize?.onResize(widthAt(event));
+        resize?.onDrag(null);
         setDragging(false);
       },
       onPanResponderTerminate: () => {
         releaseGestures.current?.();
         releaseGestures.current = null;
-        latest.current.resize.onDrag(null);
+        latest.current.resize?.onDrag(null);
         setDragging(false);
       },
     });
   }, []);
   useEffect(() => {
-    if (!present) return;
-    const animation = Animated.timing(opacity, {
-      toValue: props.open ? 1 : 0,
-      duration: reduced ? SHEET_MOTION.reducedMs : props.open ? SHEET_MOTION.openMs : SHEET_MOTION.closeMs,
-      easing: MOTION.ease,
-      useNativeDriver: nativeDriver,
-    });
-    animation.start(({ finished }) => {
-      if (finished && !props.open) setPresent(false);
-    });
+    if (reduced) return;
+    const animation = Animated.parallel([
+      Animated.timing(x, { toValue: 0, duration: 220, easing: MOTION.ease, useNativeDriver: nativeDriver }),
+      Animated.timing(opacity, { toValue: 1, duration: 220, easing: MOTION.ease, useNativeDriver: nativeDriver }),
+    ]);
+    animation.start();
     return () => animation.stop();
-  }, [opacity, props.open, present, reduced]);
-  if (!present) return null;
+  }, [x, opacity, reduced]);
   return (
-    <>
-    <Animated.View style={[StyleSheet.absoluteFill, { opacity, zIndex: 19 }]}>
-      <Pressable testID="sidebar-outside" accessible={false} onPress={props.open ? props.onOutside : undefined} style={[StyleSheet.absoluteFill, { backgroundColor: FLOATING_SCRIM }]} />
-    </Animated.View>
-    <Animated.View testID="floating-sidebar-motion" pointerEvents={props.open ? "box-none" : "none"} style={{
+    <Animated.View testID="floating-sidebar-motion" pointerEvents="box-none" style={{
       position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 20,
       opacity,
-      transform: [{ translateX: reduced ? 0 : opacity.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }],
+      transform: [{ translateX: x }],
     }}>
       <Animated.View
         testID="sidebar-floating"
         style={{
           position: "absolute",
-          top: TABLET_SHEET.topGap,
-          right: TABLET_SHEET.sideGap,
-          bottom: props.bottomInset,
+          top: props.flushRight ? 0 : 4,
+          right: props.flushRight ? 0 : SIDEBAR.gap,
+          bottom: props.flushRight ? 0 : 12,
           width: dragging ? liveWidth : props.width,
-          paddingLeft: 12, paddingTop: 4, paddingBottom: 12, paddingRight: 10,
-          borderRadius: SHEET_CORNER,
-          backgroundColor: props.theme.colors.surface0,
-          boxShadow: panelShadow(taskTokens(props.theme).isDark),
+          padding: 8,
+          paddingLeft: props.resize ? 12 : 8,
+          ...(props.flushRight ? { paddingTop: 4, paddingBottom: 12, paddingRight: 10 } : null),
+          borderRadius: props.flushRight ? 0 : 16,
+          borderWidth: props.flushRight ? 0 : HAIRLINE,
+          borderColor: chrome.border,
+          backgroundColor: props.flushRight ? props.theme.colors.surface0 : boardPalette(props.theme).panel,
+          ...(!props.flushRight ? { boxShadow: sidebarShadow(taskTokens(props.theme).isDark) } : null),
           zIndex: 20,
         } as object}
       >
+        {props.flushRight ? <TabletSidebarEdge border={dragging ? props.theme.colors.accent : props.theme.colors.border} surface={props.theme.colors.surface0}
+          isDark={taskTokens(props.theme).isDark} shadow testID="tasks-sidebar" /> : null}
+        {props.resize ? (
           <View
             ref={handleRef}
             collapsable={false}
@@ -1495,17 +1474,17 @@ function FloatingSidebar(props: {
               const action = event.nativeEvent.actionName;
               if (action !== "increment" && action !== "decrement") return;
               const width = props.width + (action === "increment" ? 20 : -20);
-              props.resize.onResize(Math.max(TABLET_SIDEBAR.min, Math.min(props.resize.max, width)));
+              props.resize?.onResize(Math.max(TABLET_SIDEBAR.min, Math.min(props.resize.max, width)));
             }}
             testID="floating-sidebar-resize"
             style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 12, alignItems: "center", justifyContent: "center", zIndex: 5 }}
           >
             <View pointerEvents="none" testID="floating-sidebar-grabber" style={{ width: 3, height: 36, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.45 }} />
           </View>
-        {content.current}
+        ) : null}
+        {props.children}
       </Animated.View>
     </Animated.View>
-    </>
   );
 }
 

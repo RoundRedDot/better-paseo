@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act } from "react-test-renderer";
-import { StyleSheet } from "react-native";
+import { Animated, StyleSheet } from "react-native";
 import "./helpers/quiet-renderer";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
@@ -352,6 +352,11 @@ describe("file links in the timeline", () => {
     act(() => panel.props.onLayout({ nativeEvent: { layout: { width: 380, height: 800 } } }));
     const drawer = () => panel.findAll((node) => typeof node.type === "string" && node.props.testID === "details-floating")[0]!;
     expect(StyleSheet.flatten(drawer().props.style).maxHeight).toBe(394);
+    const timing = vi.spyOn(Animated, "timing");
+    act(() => drawer().props.onLayout({ nativeEvent: { layout: { height: 300 } } }));
+    const frame = panel.findAll((node) => typeof node.type === "string" && node.props.testID === "details-floating-frame")[0]!;
+    expect(timing).toHaveBeenCalledWith(StyleSheet.flatten(frame.props.style).transform[0].translateY, expect.objectContaining({ toValue: 0, duration: 280 }));
+    timing.mockRestore();
     act(() => panel.props.onLayout({ nativeEvent: { layout: { width: 480, height: 600 } } }));
     expect(StyleSheet.flatten(drawer().props.style).maxHeight).toBe(294);
     expect(panel.findAllByProps({ testID: "details-handle" }).length).toBeGreaterThan(0);

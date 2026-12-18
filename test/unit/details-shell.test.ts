@@ -720,12 +720,20 @@ describe("form", () => {
 
   it.each([360, 640, 798])("aligns the popup to a %i px chat even above a narrower scroller", async (width) => {
     const keys = webDesktop();
+    heldMotion.enabled = true;
+    heldMotion.holdOpen = true;
     web.preview = true;
     web.previewWidth = width;
     web.pane = { left: 1140, right: 1440, contentRight: 1440 };
+    // A fresh block per width avoids a quiet handover from a previously open preview.
+    const id = `sidebar-slide-${width}`;
+    fake.box.blocks = [block(id, 1)];
     const renderer = render(slot());
-    await act(async () => fake.api.open(AGENT, "a"));
+    await act(async () => fake.api.open(AGENT, id));
     layOut(renderer, "details-floating", 220);
+    const frame = flat(byTestId(renderer, "details-floating-frame")!.props.style);
+    expect(value((frame.transform as { translateY: unknown }[])[0]!.translateY)).toBe(220);
+    expect(heldMotion.pending.some((item) => item.duration === 280)).toBe(true);
     expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 1440 - width, width });
     const panelWidth = Math.min(width - 32, 760);
     expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ width: panelWidth, left: (width - panelWidth) / 2 });

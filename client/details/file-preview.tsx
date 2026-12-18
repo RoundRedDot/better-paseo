@@ -175,7 +175,7 @@ function SidebarFileDrawer({ file, close, bleed, panelRef }: {
     >
       {stage.width > 0 && stage.height > 0 && (
         <Panel
-          mouseDrag blockId={file.path} tokens={file.context.tokens} stage={stage} insets={{ top: 0, bottom: 0 }}
+          inSidebar mouseDrag blockId={file.path} tokens={file.context.tokens} stage={stage} insets={{ top: 0, bottom: 0 }}
           detent={detent} onDetent={setDetent} reduced={reduced} entrance="slide"
           leaving={leaving} onExited={close} onClose={dismiss} onOutside={dismiss} onTop={noop}
           body={body} bodyAtTop={() => body.atTop()} dragRef={dragRef} hold={() => holdHostGestures(panelRef.current)}

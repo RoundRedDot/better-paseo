@@ -539,6 +539,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     body: bodyScroll,
     tokens,
     stage: panelStage,
+    inSidebar: layout.sidebarChat,
     insets,
     detent,
     reduced,

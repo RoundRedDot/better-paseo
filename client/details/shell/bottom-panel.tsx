@@ -60,6 +60,7 @@ const STEP_MEASURE_MS = 400;
 
 export interface BottomPanelProps {
   form: BottomForm;
+  inSidebar?: boolean;
   /** The sidebar drawer also accepts mouse drags across embedded files. */
   mouseDrag?: boolean;
   /** The open block. */
@@ -110,6 +111,10 @@ export function availableHeight(form: BottomForm, stageHeight: number, insets: I
 
 export function floatingBottom(insets: Insets): number {
   return insets.bottom + (Platform.OS === "web" ? WEB_FLOATING.bottomGap : TABLET_SHEET.bottomGap);
+}
+
+function usesDesktopOverlay(props: BottomPanelProps) {
+  return Platform.OS === "web" && props.form === "floating" && !props.inSidebar;
 }
 
 export function BottomPanel(props: BottomPanelProps) {
@@ -225,7 +230,7 @@ export function BottomPanel(props: BottomPanelProps) {
     entered.current = true;
     const panel = now.current.height;
     if (now0.entrance === "slide" && !now0.reduced) {
-      if (Platform.OS === "web" && now0.form === "floating") {
+      if (usesDesktopOverlay(now0)) {
         animate(backdrop, 1, DESKTOP_OVERLAY.ms, undefined, "linear");
         setTranslate(DESKTOP_OVERLAY.shift);
         opacity.setValue(DESKTOP_OVERLAY.opacity);
@@ -372,7 +377,7 @@ export function BottomPanel(props: BottomPanelProps) {
       animate(backdrop, 0, DETAILS_MOTION.reducedMs, undefined, "linear");
       return;
     }
-    if (Platform.OS === "web" && latest.current.form === "floating") {
+    if (usesDesktopOverlay(latest.current)) {
       now.current.translate = DESKTOP_OVERLAY.shift;
       animate(translate, DESKTOP_OVERLAY.shift, DESKTOP_OVERLAY.ms, undefined, "overlay");
       animate(backdrop, 0, DESKTOP_OVERLAY.ms, undefined, "linear");
