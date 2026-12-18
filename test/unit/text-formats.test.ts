@@ -1,18 +1,17 @@
 import { expect, it } from "vitest";
 import { diagramMarkdown, parseJsonRows, parseTable, previewKind, visibleJsonRows } from "../../client/details/text-formats";
-import { previewsAsText, textPanelFiles, workspacePanelOnly } from "../../shared/text-file-rpc";
+import { previewsAsText, workspacePanelOnly } from "../../shared/text-file-rpc";
 
-it("adds only workspace selectors, keeping chat reads and binary files out", () => {
+it("keeps chat reads and workspace-only links independent of panel registration", () => {
   for (const name of [".env.production", ".zshrc", ".mailmap", "Dockerfile.dev", "Jenkinsfile", "Pipfile", ".cursorrules", "NOTICE"]) {
-    expect(textPanelFiles.filenames).toContain(name);
     expect(previewsAsText(name)).toBe(false);
     expect(workspacePanelOnly(name)).toBe(false);
   }
-  expect(textPanelFiles.extensions).toEqual(expect.arrayContaining(["mmd", "mermaid", "podspec", "http", "jsonld", "xslt", "arb"]));
-  for (const ext of ["zip", "db", "pem", "production", "local"]) expect(textPanelFiles.extensions).not.toContain(ext);
-  for (const list of Object.values(textPanelFiles)) expect(new Set(list).size).toBe(list.length);
+  expect(previewsAsText("app.ts")).toBe(true);
+  expect(previewsAsText("notes.txt")).toBe(true);
+  expect(workspacePanelOnly("app.groovy")).toBe(true);
   expect(previewKind("a.JSON")).toBe("json");
-  expect(previewKind("C:\\folder\\a.TSX")).toBe("code");
+  expect(previewKind("C:\\folder\\a.TSX")).toBe("text");
   for (const name of ["a.jsonc", "a.json5", "a.jsonl", ".env.test", "notes.txt"]) expect(previewKind(name)).toBe("text");
 });
 

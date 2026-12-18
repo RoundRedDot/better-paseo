@@ -2,8 +2,6 @@ import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { FlatList, Markdown, TextInput } from "@getpaseo/plugin/client/ui";
 import { selectionColorProps } from "../components/text-selection";
-import { renderDialectLine, renderShikiLine } from "../components/syntax-highlight";
-import { useHighlightedLines } from "../highlight";
 import type { DocumentProps } from "./text-file-panel";
 import { diagramMarkdown, parseJsonRows, parseTable, visibleJsonRows } from "./text-formats";
 
@@ -51,36 +49,6 @@ export function JsonTree({ text, tokens, zh }: Props) {
             else next.add(item);
             return next;
           })}>{label}</Pressable>;
-      }} />
-  </>;
-}
-
-export function CodeView({ text, path, tokens, zh }: Props) {
-  const [query, setQuery] = useState("");
-  const lines = useMemo(() => text.split(/\r?\n/), [text]);
-  const visible = useMemo(() => {
-    const needle = query.toLowerCase();
-    return lines.flatMap((line, i) => !needle || line.toLowerCase().includes(needle) ? [i] : []);
-  }, [lines, query]);
-  const filename = path.split(/[\\/]/).pop()!;
-  const highlighted = useHighlightedLines({ code: text, filename, dark: tokens.isDark });
-  const dialect = /\.py[iwx]?$/i.test(filename) ? "python" : /\.(sh|bash|zsh|command)$/i.test(filename) ? "bash"
-    : /\.(css|scss|sass|less)$/i.test(filename) ? "css" : "typescript";
-  const { size, lineHeight } = tokens.typography.mono;
-  const style = { fontSize: size, lineHeight, fontFamily: tokens.fontMono };
-  return <>
-    <Search tokens={tokens} zh={zh} query={query} change={setQuery} />
-    <FlatList<number> style={{ flex: 1 }} data={visible} keyExtractor={String}
-      ListEmptyComponent={<Empty tokens={tokens} zh={zh} />}
-      renderItem={({ item }) => {
-        const line = lines[item]!;
-        const spans = highlighted.lines?.[item];
-        return <View style={{ flexDirection: "row", paddingHorizontal: 8 }}>
-          <Text style={{ ...style, width: (String(lines.length).length + 2) * size * 0.7, color: tokens.foregroundMuted }}>{item + 1}</Text>
-          <Text selectable {...selectionColorProps()} style={{ ...style, flex: 1, color: tokens.foreground }}>
-            {spans ? renderShikiLine(spans, tokens) : line.length > 1000 ? line : renderDialectLine(line, dialect, tokens)}
-          </Text>
-        </View>;
       }} />
   </>;
 }

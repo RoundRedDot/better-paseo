@@ -2,12 +2,12 @@ import React, { useCallback, useMemo, useState, useSyncExternalStore } from "rea
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import * as pluginClient from "@getpaseo/plugin/client";
-import { TEXT_PREVIEW_MIB, textPanelFiles } from "../../shared/text-file-rpc";
+import { TEXT_PREVIEW_MIB } from "../../shared/text-file-rpc";
 import { useThemeTokens, type ExtendedThemeTokens } from "../components/theme-tokens";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { useEnhancerPreferences } from "../preferences";
 import { previewKind } from "./text-formats";
-import { CodeView, DiagramView, JsonTree, TableView } from "./text-views";
+import { DiagramView, JsonTree, TableView } from "./text-views";
 import { PreviewLines } from "../ui/preview-lines";
 
 type FileHandle = { path: string; size: number; watch(listener: () => void): () => void };
@@ -28,7 +28,7 @@ export type DocumentProps = {
 export function registerDocumentPanel(client: unknown, config: {
   id: string;
   title: string;
-  files: { extensions: string[]; filenames?: string[] };
+  files: { extensions: string[] };
   maxMiB?: number;
   Content: React.ComponentType<DocumentProps>;
 }) {
@@ -86,7 +86,6 @@ function TextContent(props: DocumentProps) {
     {source ? <PlainText {...props} />
       : kind === "json" ? <JsonTree {...props} />
       : kind === "mermaid" ? <DiagramView {...props} />
-      : kind === "code" ? <CodeView {...props} />
       : <TableView {...props} delimiter={kind === "csv" ? "," : "\t"} />}
   </View>;
 }
@@ -103,6 +102,8 @@ function PlainText({ text, tokens }: DocumentProps) {
 export function registerTextFilePanel(client: unknown) {
   return registerDocumentPanel(client, {
     maxMiB: TEXT_PREVIEW_MIB,
-    id: "text-preview", title: "Better Paseo Text", files: textPanelFiles, Content: TextContent,
+    id: "text-preview", title: "Better Paseo Text",
+    files: { extensions: ["json", "csv", "tsv", "mermaid", "mmd"] },
+    Content: TextContent,
   });
 }

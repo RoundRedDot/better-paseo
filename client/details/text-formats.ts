@@ -1,17 +1,8 @@
-const codeExtensions = new Set(`
-  css scss sass less styl js jsx mjs cjs ts tsx mts cts vue svelte astro py pyw pyi pyx pxd rb ru go rs
-  java kt kts swift m mm c h cc cpp hpp cs php lua dart scala sh bash zsh fish ps1 sql graphql proto gradle
-  cmake groovy cxx hh hxx csx fs fsx r jl pl pm ex exs erl hrl clj hs zig nim v sol graphqls gql prisma bat
-  cmd mk tf hcl nix bzl bazel ejs hbs handlebars pug jade twig liquid mustache aidl smali cljc cljs coffee
-  elm ml mli pas asm s solidity vhd vhdl diff patch dockerfile podspec gemspec command
-`.trim().split(/\s+/));
-
 export function previewKind(path: string) {
   const name = path.split(/[\\/]/).pop()!.toLowerCase();
   const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : "";
   if (ext === "mermaid" || ext === "mmd") return "mermaid";
   if (ext === "json" || ext === "csv" || ext === "tsv") return ext;
-  if (codeExtensions.has(ext) || /^(dockerfile(\..+)?|makefile|jenkinsfile|fastfile|gemfile|rakefile|podfile)$/.test(name)) return "code";
   return "text";
 }
 
