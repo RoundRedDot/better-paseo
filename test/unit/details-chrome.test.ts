@@ -145,7 +145,7 @@ describe("details header", () => {
   it("names the block from the shell: icon tile, mono title, status in its tone, place, then ‹ › ×", () => {
     const root = mount(details(rowPreview(callout(bash))));
     const header = byId(root, "details-header");
-    expect(header.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 52 })]));
+    expect(header.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 40 })]));
     expect(StyleSheet.flatten(header.props.style)).toMatchObject({ paddingLeft: 8, gap: 10 });
     expect(StyleSheet.flatten(byId(root, "details-header-icon").props.style)).toMatchObject({ width: 20, height: 20, marginRight: -4 });
     expect(StyleSheet.flatten(byId(root, "details-header-icon").props.style).backgroundColor).toBeUndefined();
@@ -230,11 +230,11 @@ describe("details header", () => {
     expect(labels(root)).toEqual(["Copy output"]);
   });
 
-  it("uses pointer sizes: header 44, buttons 28, toolbar 36", () => {
+  it("uses pointer sizes: header 36, buttons 28, toolbar 34", () => {
     const root = mount(details(rowPreview(callout(bash)), shell({ pointer: true })));
-    expect(byId(root, "details-header").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]));
+    expect(byId(root, "details-header").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 36 })]));
     expect(find(root, "Close details").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ width: 28, height: 28 })]));
-    expect(byId(root, "details-toolbar").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 36 })]));
+    expect(byId(root, "details-toolbar").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 34 })]));
   });
 
   it.each(["ios", "android"])("aligns the %s tablet side header with the host while keeping touch controls", (os) => {
@@ -243,7 +243,7 @@ describe("details header", () => {
     expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({
       minHeight: 44, paddingVertical: 0, borderBottomWidth: 1, borderBottomColor: tokens.border,
     });
-    expect(StyleSheet.flatten(byId(root, "details-toolbar").props.style).minHeight).toBe(44);
+    expect(StyleSheet.flatten(byId(root, "details-toolbar").props.style).minHeight).toBe(36);
     expect(find(root, "Close details").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ width: 36, height: 36 })]));
   });
 
@@ -414,7 +414,8 @@ describe("details toolbar", () => {
     expect(copyLabels(root)).toEqual(["Copy command", "Copy output", "Copy command and output"]);
     expect(labels(byId(root, "details-toolbar-end")).at(-1)).toBe("Full screen");
     expect(wrapButton(root)!.props).toMatchObject({ checked: true, disabled: false });
-    expect(byId(root, "details-toolbar").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]));
+    expect(byId(root, "details-toolbar").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 36 })]));
+
     await act(async () => find(root, "Copy output").props.onPress());
     expect(clipboard.copyText).toHaveBeenLastCalledWith(expect.stringContaining("vite v5.4.8 building for production..."));
     // The check shows in the success colour.
@@ -576,10 +577,11 @@ describe("copy overflow", () => {
     // 36 buttons around 18 icons: 7 + 9 puts the first and last icons 16 in, on the body's line.
     expect(StyleSheet.flatten(byId(root, "details-toolbar").props.style)).toMatchObject({ paddingHorizontal: 7 });
     expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({ paddingLeft: 14, paddingRight: 7 });
-    // Two lines like the host sheet's header: the title (weight 500) over the status and place.
+    // Two compact lines in the drawer: the title (weight 500) over the status and place.
     const title = byId(root, "details-header-title");
     expect(StyleSheet.flatten(title.parent!.props.style)).toMatchObject({ flexDirection: "column" });
-    expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({ minHeight: 64 });
+    expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({ minHeight: 48 });
+
     const body = hosts(root, "hover-preview-body")[0]!;
     expect(StyleSheet.flatten(os === "web" ? body.props.style : body.props.contentContainerStyle))
       .toMatchObject({ paddingHorizontal: 16 });

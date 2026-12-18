@@ -964,8 +964,9 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     // from the steps below as the toolbar above is from it.
     filterScroll: { flexGrow: 0, flexShrink: 0 },
     filterEdge: { position: "relative", zIndex: 1 },
-    // 6 points between the pills and the bar's edges.
-    filterBar: { flexDirection: "row", alignItems: "center", gap: space.xs, padding: space.xs + 2 },
+    // 4 points vertically and 6 horizontally between the pills and the bar's edges.
+    filterBar: { flexDirection: "row", alignItems: "center", gap: space.xs, paddingVertical: space.xs, paddingHorizontal: space.xs + 2 },
+
     filterSideInset: { paddingHorizontal: WORK_SIDE_INSET },
     // The border comes out of the padding.
     chip: { justifyContent: "center", paddingVertical: space.xs - StyleSheet.hairlineWidth,

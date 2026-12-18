@@ -763,7 +763,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
     <View {...pluginRoot} ref={bodyRef} style={{ flex: 1, minHeight: 0 }}>
       <PreferenceSyncSlot />
       {stepper ? (
-        <View style={{ minHeight: 40, paddingHorizontal: sheetIconRowInset(SHEET_STEP), flexDirection: "row", alignItems: "center" }} testID="sheet-stepper">
+        <View style={{ minHeight: SHEET_STEP.height, paddingHorizontal: sheetIconRowInset(SHEET_STEP), flexDirection: "row", alignItems: "center" }} testID="sheet-stepper">
           <SheetStep icon="ChevronLeft" label={board.strings.sidebar.previous} disabled={index <= 0} onPress={() => step(-1)} theme={theme} />
           <Text style={{ flex: 1, textAlign: "center", fontSize: F.sm, color: colors.foregroundMuted, fontVariant: ["tabular-nums"] }}>
             {`${board.strings.lanes[card.lane]} · ${index + 1} / ${props.count}`}
@@ -771,8 +771,8 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           <SheetStep icon="ChevronRight" label={board.strings.sidebar.next} disabled={index >= props.count - 1} onPress={() => step(1)} theme={theme} />
         </View>
       ) : null}
-      {/* Keyed by the card: a jump to the parent or a step starts on its messages. The card stands 4 further in than other sheet surfaces, and 8 under the sheet's header; the stepper's 40-point row already leaves room, so 4 under it (2026-12-03). */}
-      <View {...selectionWithoutComposer} testID="sheet-card-frame" style={{ flex: 1, minHeight: 0, paddingHorizontal: SHEET_DETAIL_CARD_INSET, paddingTop: stepper ? 4 : 8, paddingBottom: 12 }}>
+      {/* Keyed by the card: a jump to the parent or a step starts on its messages. The card stands 4 further in than other sheet surfaces, and 8 under the sheet's header; the compact stepper row sits flush above it with 2 under it. */}
+      <View {...selectionWithoutComposer} testID="sheet-card-frame" style={{ flex: 1, minHeight: 0, paddingHorizontal: SHEET_DETAIL_CARD_INSET, paddingTop: stepper ? 2 : 8, paddingBottom: 12 }}>
         <SidebarFilePanel taskId={searchMessageKey(card)}>
         <TranslationSettingsParentCloseContext.Provider value={props.onCloseSheet}>
         <TaskDetailCards
@@ -854,8 +854,9 @@ function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" 
       />;
 }
 
-/** The stepper's ‹ ›: 44 × 40 targets around a 20 icon, the icons on the sheet's content line. */
-const SHEET_STEP = { button: 44, height: 40, icon: 20 } as const;
+/** The stepper's ‹ ›: 36 × 32 targets around an 18 icon, the icons on the sheet's content line. */
+const SHEET_STEP = { button: 36, height: 32, icon: 18 } as const;
+
 
 function SheetStep(props: { icon: string; label: string; disabled: boolean; onPress(): void; theme: PluginTheme }) {
   return (

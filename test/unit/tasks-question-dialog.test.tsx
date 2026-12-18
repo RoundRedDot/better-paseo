@@ -265,12 +265,13 @@ describe("task question dialog", () => {
     await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} cards={[current, second]} cardById={(id) => [current, second].find((item) => item.id === id)} submit={async () => {}} theme={theme} language="zh" compact />); });
     expect(host("task-question-card-pager")).toBeDefined();
     expect(tree!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-question-pager")).toHaveLength(0);
-    // 8 pt from the task pager to the task card: the pager adds no bottom padding and the content's top shrinks to 8.
-    expect(host("task-question-card-pager").props.style).toMatchObject({ paddingTop: 8 });
-    expect(host("task-question-card-pager").props.style.padding).toBeUndefined();
+    // Compact 32 pt task pager aligned to the sheet's content line (inset 7 for 36/18), 2 pt above the task card.
+    expect(host("task-question-card-pager").props.style).toMatchObject({ minHeight: 32, paddingHorizontal: 7 });
+    expect(host("task-question-card-pager").props.style.paddingTop).toBeUndefined();
     expect(host("task-question-card-pager").props.style.paddingBottom).toBeUndefined();
     const scroll = tree!.root.findAll((node) => node.props.keyboardShouldPersistTaps === "handled")[0]!;
-    expect(scroll.props.contentContainerStyle).toMatchObject({ paddingTop: 8 });
+    expect(scroll.props.contentContainerStyle).toMatchObject({ paddingTop: 2 });
+
     const count = host("task-question-answer-count");
     // The count shares its row with the tabs: the nearest host view above it holds the tablist too.
     let row = count.parent;

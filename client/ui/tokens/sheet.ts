@@ -39,8 +39,9 @@ export const SHEET_SURFACE_BLEED = {
 
 /** The host sheet's look, which the plugin's own drawers take too. */
 export const SHEET_CORNER = 16;
-/** The handle: a 30 × 4 bar centred in a 24 strip, the host's `zinc600`. */
-export const SHEET_HANDLE = { strip: 24, width: 30, height: 4, radius: 2, color: "#52525b" } as const;
+/** The handle: a 30 × 4 bar centred in a 16 strip, the host's `zinc600`. */
+export const SHEET_HANDLE = { strip: 16, width: 30, height: 4, radius: 2, color: "#52525b" } as const;
+
 /** The floating bottom frame for native tablet panels. */
 export const TABLET_SHEET = { sideGap: space.sm, bottomGap: space.xs, topGap: space.sm, fit: 0.58 } as const;
 /** The soft elevation around a sheet's outer frame. */

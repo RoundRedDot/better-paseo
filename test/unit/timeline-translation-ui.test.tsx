@@ -1854,7 +1854,7 @@ describe.each(["ios", "android"] as const)("%s double-tapped block menu", (platf
     const modelRow = renderer!.root.findByProps({ testID: "translation-model" }).parent!;
     expect(modelRow.findAll((node) => String(node.type) === "Icon" && node.props.name === "Plug")).toHaveLength(1);
     const header = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "translation-header");
-    expect(StyleSheet.flatten(header.props.style)).toMatchObject({ minHeight: 36, alignItems: "center", marginHorizontal: -6 });
+    expect(StyleSheet.flatten(header.props.style)).toMatchObject({ minHeight: 32, alignItems: "center", marginHorizontal: -6 });
     const footer = renderer!.root.findByProps({ testID: "translation-footer" });
     expect(footer.findAll((node) => node.props.testID === "translation-language").length).toBeGreaterThan(0);
     expect(footer.findAll((node) => node.props.testID === "translation-model").length).toBeGreaterThan(0);

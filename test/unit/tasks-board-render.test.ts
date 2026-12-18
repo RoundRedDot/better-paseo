@@ -3941,7 +3941,7 @@ describe("Tasks board, desktop", () => {
     }
   });
 
-  it.each(["web", "ios", "android"])("on %s drags the sheet by a 24 px strip across its width, and shows the grabber held from the touch down until it lets go", (os) => {
+  it.each(["web", "ios", "android"])("on %s drags the sheet by a 16 px strip across its width, and shows the grabber held from the touch down until it lets go", (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     const timings = holdTimings();
     try {
@@ -3953,8 +3953,9 @@ describe("Tasks board, desktop", () => {
       timings.finish(timings.slide().at(-1)!);
       const handle = () => renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "board-sheet-handle");
       const strip = handle().parent!.parent!;
-      // The strip is the sheet's first row, as wide as the sheet; the handle fills it. Its height is the host sheet's.
-      expect(StyleSheet.flatten(strip.props.style)).toMatchObject({ height: 24 });
+      // The strip is the sheet's first row, as wide as the sheet; the handle fills it.
+      expect(StyleSheet.flatten(strip.props.style)).toMatchObject({ height: 16 });
+
       expect(StyleSheet.flatten(strip.props.style).width).toBeUndefined();
       expect(StyleSheet.flatten(handle().props.style)).toMatchObject({ flex: 1 });
       // The grip's runs: 90 ms in, 160 ms out (the sheet's own run 200-280 ms).
@@ -8769,9 +8770,11 @@ describe("Tasks board, phone", () => {
     expect(StyleSheet.flatten(scroll.props.style).marginRight).toBe(os === "web" ? 0 : -12);
     expect(scroll.props.contentContainerStyle).toEqual(os === "web" ? undefined : { paddingRight: 12 });
     // The cards reach 12 from the sheet's sides; the bar's buttons stand on the 16 content line.
-    // The stepper's row already leaves room above the card: 4 under it.
+    // The compact 32pt stepper sits flush under the host header with 2pt above the card.
     expect(hostsById("sheet-stepper")).toHaveLength(1);
-    expect(StyleSheet.flatten(hostsById("sheet-card-frame")[0]!.props.style)).toMatchObject({ paddingHorizontal: 12, paddingTop: 4 });
+    expect(StyleSheet.flatten(hostsById("sheet-stepper")[0]!.props.style)).toMatchObject({ minHeight: 32, paddingHorizontal: 7 });
+    expect(StyleSheet.flatten(hostsById("sheet-card-frame")[0]!.props.style)).toMatchObject({ paddingHorizontal: 12, paddingTop: 2 });
+
     expect(StyleSheet.flatten(bar.props.style).paddingHorizontal).toBe(16);
     // The card pads its text 12, 4 past that line: the header, the section rows and the tabs.
     expect(StyleSheet.flatten(hostsById("detail-header")[0]!.props.style)).toMatchObject({ paddingLeft: 12 });

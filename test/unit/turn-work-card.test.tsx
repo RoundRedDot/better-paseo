@@ -1027,14 +1027,14 @@ describe("work details filter", () => {
   const edge = (panel: TestRenderer.ReactTestRenderer) => StyleSheet.flatten(panel.root.findAll((node) =>
     (node.type as unknown) === "View" && node.props.testID === "work-filter-edge")[0]!.props.style);
 
-  it("keeps the groups on one line that scrolls sideways, 6 points inside a 0.5 pt rule", () => {
+  it("keeps the groups on one line that scrolls sideways, 4 points vertically and 6 horizontally inside a 0.5 pt rule", () => {
     const panel = openPanel();
     const bar = panel.root.findAll((node) => (node.type as unknown) === "ScrollView" && node.props.testID === "work-filter")[0]!;
     expect(bar).toBeDefined();
     expect(bar.props.horizontal).toBe(true);
     expect(StyleSheet.flatten(bar.props.style)).toMatchObject({ flexGrow: 0, flexShrink: 0 });
     const row = StyleSheet.flatten(bar.props.contentContainerStyle);
-    expect(row).toMatchObject({ flexDirection: "row", padding: 6, gap: 4 });
+    expect(row).toMatchObject({ flexDirection: "row", paddingVertical: 4, paddingHorizontal: 6, gap: 4 });
     expect(row.flexWrap).toBeUndefined();
     // Ruled off from the steps below; no edge while nothing lies under the bar.
     expect(edge(panel)).toMatchObject({ borderBottomWidth: 0.5, borderBottomColor: tokens.v2.borderSubtle, zIndex: 1 });

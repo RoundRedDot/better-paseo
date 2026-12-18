@@ -26,7 +26,7 @@ import { HEADER_BUTTONS } from "./details-header";
 import { CopyOverflowMenu, useCopyOverflow, type FoldCounts } from "./copy-overflow";
 import type { DetailsZoomControls, ZoomControls } from "../shell/zoom-controls";
 
-export const DETAILS_TOOLBAR = { touch: 44, pointer: 36 } as const;
+export const DETAILS_TOOLBAR = { touch: 36, pointer: 34 } as const;
 const PADDING = space.md;
 const GAP = space.xs;
 const PERCENT_WIDTH = 48;
@@ -174,10 +174,11 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
       <View
         testID="details-toolbar"
         onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
-        style={[styles.toolbar, { minHeight: DETAILS_TOOLBAR[shell.pointer ? "pointer" : "touch"],
+        style={[styles.toolbar, { minHeight: desktopSide ? 36 : DETAILS_TOOLBAR[shell.pointer ? "pointer" : "touch"],
           paddingHorizontal: inset, borderBottomColor: desktopSide ? tokens.border : tokens.v2.borderSubtle },
           shadow && { boxShadow: scrollEdgeShadow(tokens.isDark) }]}
       >
+
         <View testID="details-toolbar-start" onLayout={(event: LayoutChangeEvent) => setLeftLayout({ width: event.nativeEvent.layout.width, views })}
           style={[styles.start, { gap }]}>
           {/* At the panel's left edge: its name opens rightwards. */}

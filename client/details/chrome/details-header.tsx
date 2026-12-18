@@ -21,8 +21,8 @@ import { DETAILS_BREAKPOINTS } from "../layout-model";
 import { zoomTokens } from "../../ui/text-zoom";
 import { SHEET_EDGE, sheetIconRowInset } from "../../ui/tokens/sheet";
 
-/** Header height and its buttons: touch, then pointer. The phone drawer's header, two lines like the host sheet's, is 64. */
-export const DETAILS_HEADER = { touch: 52, pointer: 44, drawer: 64 } as const;
+/** Header height and its buttons: touch, pointer, the two-line phone drawer, and a single-line drawer. */
+export const DETAILS_HEADER = { touch: 40, pointer: 36, drawer: 48, singleDrawer: 38 } as const;
 export const HEADER_BUTTONS: Readonly<Record<"touch" | "pointer", ToolbarMetrics>> = {
   touch: { button: 36, icon: 18 },
   pointer: { button: 28, icon: 16 },
@@ -48,14 +48,15 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
   const { language } = useEnhancerPreferences();
   const metrics = HEADER_BUTTONS[pointer ? "pointer" : "touch"];
   const text = entry.title || titleText || "";
+  const hasTitle = Boolean(text || title);
   const navigable = shell.index > 0 && shell.count > 0;
   const subtitle = subtitleParts(entry, navigable ? `${shell.index} / ${shell.count}` : null);
   const hasSubtitle = streaming || subtitle.length > 0 || Boolean(meta);
-  const compact = entry.compactTitle && !hasSubtitle;
   const desktopSide = Platform.OS === "web" && pointer && shell.form === "side";
   const window = useWindowDimensions();
-  // The phone drawer: its icon and ‹ › × on the sheet's content line, the subtitle under the title.
+  // The phone drawer: its icon and ‹ › × on the sheet's content line, the subtitle under the title when both exist.
   const drawer = shell.form === "drawer";
+  const stacked = drawer && hasTitle && hasSubtitle;
   const inset = horizontalInset === undefined && drawer
     ? { left: SHEET_EDGE - (ICON_TILE - TILE_ICON) / 2, right: sheetIconRowInset(metrics) }
     : { left: horizontalInset ?? space.sm, right: horizontalInset ?? space.sm };
@@ -80,7 +81,7 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
       testID="details-header"
       {...(shell.headerHandlers ?? {})}
       style={[styles.header, { paddingLeft: inset.left, paddingRight: inset.right,
-        minHeight: desktopSide ? 36 : tabletSide || compact ? DETAILS_HEADER.pointer : drawer ? DETAILS_HEADER.drawer : DETAILS_HEADER[pointer ? "pointer" : "touch"] },
+        minHeight: desktopSide ? 36 : tabletSide ? 44 : drawer ? (stacked ? DETAILS_HEADER.drawer : DETAILS_HEADER.singleDrawer) : DETAILS_HEADER[pointer ? "pointer" : "touch"] },
         (desktopSide || tabletSide) && { paddingVertical: 0, borderBottomWidth: 1, borderBottomColor: tokens.border }]}
     >
       {shell.back ? <SpokenLabelsContext.Provider value><ToolbarMetricsContext.Provider value={metrics}>
@@ -92,10 +93,12 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
         {entry.icon ? <TileIcon name={entry.icon} color={entry.iconColor ?? tokens.foregroundMuted} />
           : typeof icon === "string" ? <TileIcon name={icon} color={tokens.foregroundMuted} /> : icon}
       </View>
-      <View style={[styles.text, drawer && styles.textStacked]}>
-        <View testID="details-header-title" accessibilityLabel={text || undefined} style={[styles.titleContainer, drawer && styles.titleStacked]}>
-          {text ? <Text selectable={false} numberOfLines={1} style={titleStyle}>{text}</Text> : title ?? null}
-        </View>
+      <View style={[styles.text, stacked && styles.textStacked]}>
+        {hasTitle || !hasSubtitle ? (
+          <View testID="details-header-title" accessibilityLabel={text || undefined} style={[styles.titleContainer, stacked && styles.titleStacked]}>
+            {text ? <Text selectable={false} numberOfLines={1} style={titleStyle}>{text}</Text> : title ?? null}
+          </View>
+        ) : null}
         {hasSubtitle ? (
           <View testID="details-header-subtitle" style={styles.subtitle}>
             {streaming ? (
@@ -168,14 +171,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    paddingVertical: space.xs,
+    paddingVertical: 2,
     flexShrink: 0,
   },
   // The button's own padding keeps its icon on the line the tile would start.
   back: { marginLeft: -6, marginRight: -4, flexShrink: 0 },
   tile: { width: ICON_TILE, height: ICON_TILE, marginRight: -4, alignItems: "center", justifyContent: "center", flexShrink: 0 },
   text: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 },
-  textStacked: { flexDirection: "column", alignItems: "stretch", justifyContent: "center", gap: 2 },
+  textStacked: { flexDirection: "column", alignItems: "stretch", justifyContent: "center", gap: 1 },
+
   titleContainer: { flex: 1, minWidth: 0 },
   // In the stacked header the title takes its own height: a 0 basis would collapse it in an auto-height column.
   titleStacked: { flexGrow: 0, flexShrink: 0, flexBasis: "auto" },

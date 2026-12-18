@@ -196,9 +196,9 @@ function ModelMark({ id }: { id: string }) {
 
 const styles = StyleSheet.create({
   panel: { paddingHorizontal: 12, paddingVertical: 10, gap: PANEL_GAP },
-  sheetPanel: { paddingHorizontal: SHEET_EDGE },
+  sheetPanel: { paddingHorizontal: SHEET_EDGE, paddingTop: 2 },
   // The header's and the footer's 28 buttons put their icons, not their boxes, on the sheet's content line.
-  sheetHeader: { marginHorizontal: sheetIconRowInset(TRANSLATION_TOOLBAR_METRICS) - SHEET_EDGE },
+  sheetHeader: { minHeight: 32, marginHorizontal: sheetIconRowInset(TRANSLATION_TOOLBAR_METRICS) - SHEET_EDGE },
   sheetFooter: { marginRight: sheetIconRowInset(TRANSLATION_TOOLBAR_METRICS) - SHEET_EDGE },
   sheetDivider: { marginHorizontal: -SHEET_EDGE },
   sheetBody: { marginTop: -PANEL_GAP, overflow: "hidden" },

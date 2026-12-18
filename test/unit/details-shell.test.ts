@@ -641,17 +641,19 @@ describe("form", () => {
   });
 
   it.each([
-    { compactTitle: true, subtitle: [], height: 44 },
-    { compactTitle: true, subtitle: ["Ready"], height: 64 },
-    { compactTitle: false, subtitle: [], height: 64 },
-  ])("sizes the phone drawer header for %o", async ({ compactTitle, subtitle, height }) => {
+    { title: "/tmp/file.ts", compactTitle: true, subtitle: [], height: 38, hasTitleNode: true },
+    { title: "/tmp/file.ts", compactTitle: true, subtitle: ["Ready"], height: 48, hasTitleNode: true },
+    { title: "Work · 7 steps", compactTitle: false, subtitle: [], height: 38, hasTitleNode: true },
+    { title: "", compactTitle: false, subtitle: ["Done", "Codex"], height: 38, hasTitleNode: false },
+  ])("sizes the phone drawer header for %o", async ({ title, compactTitle, subtitle, height, hasTitleNode }) => {
     fake.box.blocks = [block("file", 1, {
-      compactTitle, subtitle, navigable: false, icon: "FileText",
+      title, compactTitle, subtitle, navigable: false, icon: "FileText",
       render: () => createElement(HoverPreviewHeader, { tokens, icon: "FileText" }),
     })];
     const renderer = render(slot());
     await act(async () => fake.api.open(AGENT, "file"));
     expect(flat(byTestId(renderer, "details-header")!.props.style).minHeight).toBe(height);
+    expect(byTestId(renderer, "details-header-title") !== null).toBe(hasTitleNode);
   });
 
   it("keeps a single-line file title compact on tablets", async () => {
@@ -662,7 +664,7 @@ describe("form", () => {
     })];
     const renderer = render(slot());
     await act(async () => fake.api.open(AGENT, "file"));
-    expect(flat(byTestId(renderer, "details-header")!.props.style).minHeight).toBe(44);
+    expect(flat(byTestId(renderer, "details-header")!.props.style).minHeight).toBe(40);
   });
 
   it("reserves the desktop timeline for work details, aligns the chrome and restores it on close", async () => {
@@ -1608,12 +1610,12 @@ describe("Android bottom inset", () => {
       byTestId(renderer, "details-inset-probe")!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } } });
     });
     const drawer = byTestId(renderer, "details-drawer")!;
-    // The handle's strip is 24 tall too; the pad is the only other one.
-    // The host sheet's handle: a 30 × 4 bar in a 24 strip, without a border around the drawer.
-    expect(flat(byTestId(renderer, "details-handle-zone")!.props.style)).toMatchObject({ height: 24 });
+    // The handle's strip is 16 tall; the Android fallback bottom pad is 24.
+    expect(flat(byTestId(renderer, "details-handle-zone")!.props.style)).toMatchObject({ height: 16 });
     expect(flat(byTestId(renderer, "details-handle")!.findAll((node) => (node.type as unknown) === "View")[0]!.props.style)).toMatchObject({ width: 30, height: 4, borderRadius: 2 });
     expect(flat(drawer.props.style).borderWidth).toBe(0);
     const pad = drawer.findAll((node) => (node.type as unknown) === "View" && flat(node.props.style).height === 24 && node.props.testID !== "details-handle-zone");
+
     expect(pad.length).toBe(1);
   });
 });

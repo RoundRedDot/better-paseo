@@ -21,9 +21,10 @@ describe("sheet geometry", () => {
   });
 
   it("takes the host sheet's handle and scrim", () => {
-    expect(SHEET_HANDLE).toMatchObject({ strip: 24, width: 30, height: 4, radius: 2 });
+    expect(SHEET_HANDLE).toMatchObject({ strip: 16, width: 30, height: 4, radius: 2 });
     expect(SHEET_SCRIM).toBe("rgba(0, 0, 0, 0.45)");
   });
+
 
   it("draws footer buttons as borderless 44 pills: the accent for the primary, surface2 otherwise", () => {
     const colors = { accent: "#20744a", surface2: "#f4f4f5" };
