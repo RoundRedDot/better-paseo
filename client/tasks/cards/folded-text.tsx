@@ -25,11 +25,11 @@ import type { TaskTokens } from "./tokens";
 const clipOverflow = () => (Platform.OS === "web" ? "hidden" as const : "scroll" as const);
 
 /**
- * Text that folds under a fade after `limit` lines, with the same
- * "Show all · N lines" row under it as every message body. A caller that knows
- * the text's line count passes `long` and `total`; the card's title leaves
- * both out, so the fold measures the laid-out text: a title that fits stays
- * whole, and a narrower sidebar folds sooner.
+ * Text that folds under a fade after `limit` lines, with a "Show all" row
+ * under it. A caller that knows the exact line count passes `long` and `total`
+ * to display "Show all · N lines"; callers that fold by rendered height (such
+ * as Markdown messages or wrapped titles) omit `total` so the label stays
+ * "Show all" instead of an estimated line count.
  */
 export function FoldedText(props: {
   id: string;
@@ -41,7 +41,7 @@ export function FoldedText(props: {
   expanded: boolean;
   /** Whether the text overflows the fold; measured when absent. */
   long?: boolean;
-  /** The text's line count; measured when absent. */
+  /** Exact line count for the fold button; when absent, the button omits a line count. */
   total?: number;
   fadeColor: string;
   touch?: boolean;
@@ -106,7 +106,9 @@ export function FoldedText(props: {
   const style = !long || (props.expanded && (restsOpen || reduced || height === null)) ? null
     : reduced || height === null ? { maxHeight: limit, overflow }
     : { maxHeight: progress.interpolate({ inputRange: [0, 1], outputRange: [Math.min(limit, height), height] }), overflow };
-  const total = props.total ?? (height === null ? 0 : Math.max(1, Math.round(height / props.line)));
+  const exactTotal = props.total !== undefined && props.total > 0 ? props.total : undefined;
+  const showRow = long && (exactTotal !== undefined || (height !== null && height > 0));
+  const toggleLabel = props.expanded ? words.showLess : words.showAll(exactTotal);
   return (
     <View>
       <Animated.View style={style} testID={`${props.id}-text`}>
@@ -122,11 +124,11 @@ export function FoldedText(props: {
           />
         ) : null}
       </Animated.View>
-      {long && total > 0 ? (
+      {showRow ? (
         <View style={{ minHeight: props.touch ? 36 : 28, flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <HoverControl base={props.fadeColor} foreground={props.tokens.foreground} accessibilityRole="button" accessibilityState={{ expanded: props.expanded }} {...tipProps(props.expanded ? words.showLess : words.showAll(total))} onPress={props.onToggle} hitSlop={4} testID={`${props.id}-more`} style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingStart: 6, paddingEnd: 8, paddingVertical: 3, borderRadius: 6 }}>
+          <HoverControl base={props.fadeColor} foreground={props.tokens.foreground} accessibilityRole="button" accessibilityState={{ expanded: props.expanded }} {...tipProps(toggleLabel)} onPress={props.onToggle} hitSlop={4} testID={`${props.id}-more`} style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingStart: 6, paddingEnd: 8, paddingVertical: 3, borderRadius: 6 }}>
             <Icon name={props.expanded ? "ChevronsUp" : "ChevronsDown"} size={14} color={props.tokens.foregroundMuted} />
-            <Text style={{ fontSize: F.sm, color: props.tokens.foregroundMuted }}>{props.expanded ? words.showLess : words.showAll(total)}</Text>
+            <Text style={{ fontSize: F.sm, color: props.tokens.foregroundMuted }}>{toggleLabel}</Text>
           </HoverControl>
         </View>
       ) : null}

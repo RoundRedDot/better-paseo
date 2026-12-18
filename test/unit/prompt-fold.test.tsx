@@ -107,7 +107,7 @@ describe("UserMessage folding", () => {
     expect(totalLines).toBeGreaterThan(FOLD_LINES);
     expect(frames.get(host("prompt-body-text"))!.height).toBe(FOLD_LINES * LINE_HEIGHT);
     expect(hosts("prompt-body-fade")).toHaveLength(1);
-    expect(textOf(host("prompt-body-more"))).toBe(`Show all · ${totalLines} lines`);
+    expect(textOf(host("prompt-body-more"))).toBe("Show all");
 
     await act(async () => host("prompt-body-more").props.onPress());
     frames = await settle();
@@ -164,9 +164,8 @@ describe("UserMessage folding", () => {
   it("uses the localized fold labels for Chinese preferences", async () => {
     updateEnhancerPreferences({ language: "zh" });
     await mount(<UserMessage text={LONG_PROMPT} timestamp={new Date()} tokens={tokens} />);
-    const frames = await settle();
-    const totalLines = Math.round(frames.get(host("prompt-body-measure"))!.height / LINE_HEIGHT);
-    expect(textOf(host("prompt-body-more"))).toBe(`展开全部 · 共 ${totalLines} 行`);
+    await settle();
+    expect(textOf(host("prompt-body-more"))).toBe("展开全部");
 
     await act(async () => host("prompt-body-more").props.onPress());
     await settle();

@@ -4759,7 +4759,7 @@ describe("TaskDetailCards", () => {
     expect(body.props.style).toMatchObject({ maxHeight: 10 * variantMetrics("document", size).bodyLineHeight, overflow: "scroll" });
     const limit = hostByTestId(tree.root, "detail-prompt-text").props.style.maxHeight;
     await act(async () => hostByTestId(tree.root, "detail-prompt-measure").props.onLayout({ nativeEvent: { layout: { height: limit * 1.1 } } }));
-    expect(texts(hostByTestId(tree.root, "detail-prompt"))).toEqual(["First prompt", "Check whether this issue is handled:", "The board\nThe sidebar\nThe sheet\nThe phone\nOne\nTwo\nThree\nFour\nFive", "Show all · 11 lines"]);
+    expect(texts(hostByTestId(tree.root, "detail-prompt"))).toEqual(["First prompt", "Check whether this issue is handled:", "The board\nThe sidebar\nThe sheet\nThe phone\nOne\nTwo\nThree\nFour\nFive", "Show all"]);
     await act(async () => hostByTestId(tree.root, "detail-prompt-more").props.onPress());
     expect(hostByTestId(tree.root, "detail-prompt-more").props.accessibilityState.expanded).toBe(true);
     await act(async () => byLabel(tree.root, "Copy prompt").props.onPress({ stopPropagation: vi.fn() }));
@@ -4786,13 +4786,13 @@ describe("TaskDetailCards", () => {
     await act(async () => hostByTestId(tree.root, "detail-title-measure").props.onLayout({ nativeEvent: { layout: { height: 8 * 20 } } }));
     expect(hostByTestId(tree.root, "detail-title-fade")).toBeDefined();
     expect(texts(hostByTestId(tree.root, "detail-title"))).toEqual([card.title]);
-    expect(texts(hostByTestId(tree.root, "detail-title-more"))).toEqual(["Show all · 8 lines"]);
+    expect(texts(hostByTestId(tree.root, "detail-title-more"))).toEqual(["Show all"]);
     await act(async () => hostByTestId(tree.root, "detail-title-more").props.onPress());
     expect(hostByTestId(tree.root, "detail-title-more").props.accessibilityState).toMatchObject({ expanded: true });
     expect(texts(hostByTestId(tree.root, "detail-title-more"))).toEqual(["Show less"]);
     expect(tree.root.findAll((node) => node.props.testID === "detail-title-fade")).toHaveLength(0);
     await act(async () => hostByTestId(tree.root, "detail-title-more").props.onPress());
-    expect(texts(hostByTestId(tree.root, "detail-title-more"))).toEqual(["Show all · 8 lines"]);
+    expect(texts(hostByTestId(tree.root, "detail-title-more"))).toEqual(["Show all"]);
     expect(hostByTestId(tree.root, "detail-title-fade")).toBeDefined();
 
     // A title whose lines fit stays whole: no clamp, no row.

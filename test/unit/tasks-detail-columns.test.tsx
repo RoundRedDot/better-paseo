@@ -864,7 +864,7 @@ describe("detail message typography", () => {
           expect(root.findAllByProps({ testID: `${id}-fade` })).toHaveLength(0);
           continue;
         }
-        expect(texts(host(root, `${id}-more`))).toEqual(["Show all · 14 lines"]);
+        expect(texts(host(root, `${id}-more`))).toEqual(["Show all"]);
         expect(body.props.style.maxHeight).toBe(10 * line);
         await toggle();
         expect(body.props.style).toBeNull();

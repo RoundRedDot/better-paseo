@@ -121,7 +121,8 @@ describe("detail title fold", () => {
       }
     });
 
-    expect(textOf(host(tree.root, "detail-title-more"))).toBe("Show all \u00b7 8 lines");
+    expect(textOf(host(tree.root, "detail-title-more"))).toBe("Show all");
+    expect(host(tree.root, "detail-title-text").props.style.maxHeight).toBe(5 * TITLE_LINE);
     await act(async () => {
       const event: { nativeEvent: { layout: { height: number } } | null } = { nativeEvent: { layout: { height: TITLE_LINE } } };
       onLayout(event);
@@ -140,7 +141,7 @@ describe("detail title fold", () => {
     expect(measured.height).toBeGreaterThan(5 * TITLE_LINE);
     expect(frames.get(body())!.height).toBe(5 * TITLE_LINE);
     expect(host(tree.root, "detail-title-fade")).toBeDefined();
-    expect(textOf(host(tree.root, "detail-title-more"))).toBe(`Show all \u00b7 ${Math.round(measured.height / TITLE_LINE)} lines`);
+    expect(textOf(host(tree.root, "detail-title-more"))).toBe("Show all");
 
     await act(async () => host(tree.root, "detail-title-more").props.onPress());
     const expanded = await settle(tree);
