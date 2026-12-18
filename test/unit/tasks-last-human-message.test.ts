@@ -43,6 +43,46 @@ describe("last human message", () => {
       .toMatchObject({ position: { epoch: "e", seq: 7 } });
   });
 
+  it("extracts structured images on the last human message, including image-only turns", () => {
+    const valid = {
+      id: "upload_01234567-0123-4123-8123-0123456789ab",
+      fileName: "image.png",
+      mimeType: "image/png",
+      size: 256,
+      path: "/home/alice/.paseo/uploads/upload_01234567-0123-4123-8123-0123456789ab/image.png",
+    };
+    const match = lastHumanMessage([
+      user("First"),
+      { timestamp: "2026-12-18T15:58:00Z", seqStart: 12, item: { type: "user_message", text: "报错了", images: [valid] } },
+    ] as never, "e");
+    expect(match).toEqual({
+      message: {
+        state: "ready",
+        text: "报错了",
+        images: [{ name: "image.png", path: valid.path, mime: "image/png", size: 256 }],
+        timestamp: "2026-12-18T15:58:00Z",
+        position: { epoch: "e", seq: 12 },
+      },
+      earliest: false,
+    });
+    const imageOnly = lastHumanMessage([
+      user("First"),
+      { timestamp: "2026-12-18T15:59:00Z", item: { type: "user_message", text: "", images: [valid] } },
+    ] as never);
+    expect(imageOnly?.message).toEqual({
+      state: "ready",
+      text: "",
+      images: [{ name: "image.png", path: valid.path, mime: "image/png", size: 256 }],
+      timestamp: "2026-12-18T15:59:00Z",
+    });
+    const envelopeWithImage = lastHumanMessage([
+      user("First"),
+      { item: { type: "user_message", text: "<system-reminder>\nIgnore\n</system-reminder>", images: [valid] } },
+    ] as never);
+    expect(envelopeWithImage?.message).toMatchObject({ text: "First" });
+  });
+
+
   it("pages back from the tail until it finds one", async () => {
     const at = "2026-10-25T09:00:00Z";
     const { api, refetch } = fakeApi([page([tool, tool, reply("Working")], 80), page([user("Fix it"), reply("Done"), user("Retry", at), tool], 40)]);

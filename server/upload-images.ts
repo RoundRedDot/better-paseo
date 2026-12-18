@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { uploadImages } from "../shared/upload-images";
+import { attachedUploadImages, uploadImages } from "../shared/upload-images";
 import type { PaseoAgentTimelineHandle } from "./paseo-types";
 import { matchesImage } from "./image-attachments";
 
@@ -15,10 +15,17 @@ async function findUpload(timeline: PaseoAgentTimelineHandle, path: string, mime
     });
     if (page.error || page.gap || page.staleCursor || (cursor && page.reset)) return;
     for (const { item } of page.entries) {
-      if (item.type !== "user_message" || !item.text.includes(path)) continue;
+      if (item.type !== "user_message") continue;
+      const rawImages = "images" in item ? item.images : undefined;
+      const attached = attachedUploadImages(rawImages).find(
+        image => image.path === path && image.mime === mime,
+      );
+      if (attached) return attached;
+      if (!item.text.includes(path)) continue;
       const image = uploadImages(item.text).find(image => image.path === path && image.mime === mime);
       if (image) return image;
     }
+
     if (first) {
       if (!page.hasNewer) return;
       first = false;

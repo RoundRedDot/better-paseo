@@ -4914,6 +4914,32 @@ describe("TaskDetailCards", () => {
     expect(tree.root.findAllByType(MarkdownView).map(node => node.props.text)).toEqual(["Again", text]);
   });
 
+  it("renders structured prompt images above text in detail sections and deduplicates inline uploads", async () => {
+    const img1 = { name: "image.png", path: "/home/alice/.paseo/uploads/upload_01234567-0123-4123-8123-0123456789ab/image.png", mime: "image/png", size: 42 };
+    const img2 = { name: "two.png", path: "/home/alice/.paseo/uploads/upload_11234567-0123-4123-8123-0123456789ab/two.png", mime: "image/png", size: 64 };
+    const img3 = { name: "three.png", path: "/home/alice/.paseo/uploads/upload_21234567-0123-4123-8123-0123456789ab/three.png", mime: "image/png", size: 80 };
+    const inlineDup = `Uploaded file: image.png\nPath: ${img1.path}\nMIME: image/png\nSize: 42 bytes`;
+    const firstRead = { prompt: { state: "ready", text: "", images: [img1], timestamp: "2026-12-18T15:50:00Z" } as const, load: vi.fn() };
+    const humanRead = { prompt: { state: "ready", text: "报错了", images: [img2, img3], timestamp: "2026-12-18T15:58:00Z" } as const, load: vi.fn() };
+    const replyRead = { prompt: { state: "ready", text: "已定位" } as const, load: vi.fn() };
+    const tree = await render(details(sample("sample-failed"), { firstPrompt: firstRead, humanMessage: humanRead, lastMessage: replyRead }, "zh"));
+    const wrappers = (section: typeof tree.root) => section.findAll(node => typeof node.type === "string" && node.props.testID === "timeline-image-wrapper");
+    const promptSection = hostByTestId(tree.root, "detail-prompt");
+    expect(wrappers(promptSection)).toHaveLength(1);
+    expect(promptSection.findAll(node => node.props.testID === "detail-prompt-copy")).toHaveLength(0);
+    const humanSection = hostByTestId(tree.root, "detail-human");
+    expect(wrappers(humanSection)).toHaveLength(2);
+    const humanTexts = texts(humanSection).join("|");
+    expect(humanTexts.indexOf("two.png")).toBeGreaterThan(-1);
+    expect(humanTexts.indexOf("two.png")).toBeLessThan(humanTexts.indexOf("报错了"));
+    // Deduplicate when the same image appears both in structured images and inline text.
+    await act(async () => tree.update(details(sample("sample-failed"), {
+      firstPrompt: { prompt: { state: "ready", text: `${inlineDup}\n看看`, images: [img1, img2] }, load: vi.fn() },
+      lastMessage: replyRead,
+    }, "zh")));
+    expect(wrappers(hostByTestId(tree.root, "detail-prompt"))).toHaveLength(2);
+  });
+
   it("renders sidebar markdown images with TimelineImage (no ImagePreview path header)", async () => {
     const promptRead = { prompt: { state: "ready", text: "![Image](file:///tmp/sidebar-prompt.webp)" } as const, load: vi.fn() };
     const replyRead = { prompt: { state: "ready", text: "![Image](file:///tmp/sidebar-reply.webp)" } as const, load: vi.fn() };

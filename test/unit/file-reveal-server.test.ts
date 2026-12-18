@@ -690,7 +690,37 @@ describe("automatic file.image and file.stat stay within the current workspace",
     }
   });
 
+  it("reads a verified structured user_message image attachment and rejects mismatched metadata", async () => {
+    const image = await revealHandler("file.image");
+    const home = join(root, "structured-uploads-home");
+    const dir = join(home, "uploads", "upload_15f5aede-a430-4940-9188-16489c8ff146");
+    const path = join(dir, "image.png");
+    await mkdir(dir, { recursive: true });
+    await writeFile(path, PNG_1PX);
+    let images: unknown = [{
+      id: "upload_15f5aede-a430-4940-9188-16489c8ff146",
+      fileName: "image.png",
+      mimeType: "image/png",
+      size: PNG_1PX.length,
+      path,
+    }];
+    const refetch = async () => ({ entries: [{ item: { type: "user_message", text: "报错了", images } }], hasNewer: false, hasOlder: false });
+    const context = { paseo: { agents: { ref: () => ({
+      refresh: async () => ({ agent: { cwd: workspaceA } }), timeline: { refetch },
+    }) } } };
+    const read = (cwd = workspaceA) => image({ cwd, agentId: "a", path }, context);
+    vi.stubEnv("PASEO_HOME", home);
+    try {
+      await expect(read()).resolves.toMatchObject({ dataUri: "data:image/png;base64," + PNG_1PX.toString("base64") });
+      images = [{ id: "upload_15f5aede-a430-4940-9188-16489c8ff146", fileName: "image.png", mimeType: "image/png", size: PNG_1PX.length + 1, path }];
+      await expect(read()).resolves.toMatchObject({ dataUri: null });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("imports only the chosen image and pins it to its agent and reply after replacement or removal", async () => {
+
     const image = await revealHandler("file.image");
     const context = { paseo: { agents: { ref: () => ({ refresh: async () => ({ agent: { cwd: workspaceA, provider: "test" } }) }) } } };
     const path = join(outsideDir, "chosen.png");

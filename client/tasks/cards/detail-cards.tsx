@@ -1422,8 +1422,10 @@ function Section(props: SectionProps) {
     }
   }
   if (!props.translationAgentId || read?.prompt.state !== "ready") return <SectionContent {...props} />;
+  const sourceText = props.section === "message" ? read.prompt.text : bridgeOwnText(read.prompt.text);
+  if (!sourceText.trim()) return <SectionContent {...props} />;
   return <InlineTranslation agentId={props.translationAgentId} kind={props.section === "message" ? "assistant_message" : "user_message"}
-    text={props.section === "message" ? read.prompt.text : bridgeOwnText(read.prompt.text)} streaming={props.section === "message" && props.replyStreaming}>
+    text={sourceText} streaming={props.section === "message" && props.replyStreaming}>
     {(translation) => <SectionContent {...props} translation={translation} />}
   </InlineTranslation>;
 }
@@ -1484,7 +1486,7 @@ function SectionContent(props: SectionProps & { translation?: InlineTranslationS
             {messageTime ? <Text testID={`${testID}-heading-time`} {...tipProps(formatFullStamp(new Date(at)))} numberOfLines={1} style={{ flexShrink: 1, marginLeft: 6, fontSize: F.sm, color: tokens.foregroundMuted, fontVariant: ["tabular-nums"] }}>{`· ${messageTime}`}</Text> : null}
             <View style={{ flex: 1 }} />
             {translateButton}
-            {read?.prompt.state === "ready" ? (
+            {read?.prompt.state === "ready" && read.prompt.text ? (
               <DetailCopyButton label={copyLabel} tokens={tokens} copied={copied} testID={`${testID}-copy`} target={28} hitSlop={6} onPress={(event) => { event.stopPropagation(); void copy(read.prompt.state === "ready" ? read.prompt.text : "", { label: copyToast }); }} />
             ) : null}
             <View testID={`${testID}-chevron`} style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}>
@@ -2086,7 +2088,11 @@ function MoreRow(props: { tokens: TaskTokens; label: string; note: string | null
 /** The last message a person sent is the first prompt: the timeline's first, or the same text sent at the same time. */
 function repeatsFirstPrompt(human: LastHumanMessage | undefined, first: FirstPrompt | undefined): boolean {
   if (human?.state === "first") return true;
-  return human?.state === "ready" && first?.state === "ready" && human.text === first.text && human.timestamp === first.timestamp;
+  if (human?.state !== "ready" || first?.state !== "ready") return false;
+  if (human.text !== first.text || human.timestamp !== first.timestamp) return false;
+  const a = human.images ?? [];
+  const b = first.images ?? [];
+  return a.length === b.length && a.every((image, index) => image.path === b[index]?.path);
 }
 
 /** The lines a prompt or reply shows before "show all". */
@@ -2186,9 +2192,10 @@ function TimelineTextBody(props: Inner & {
   const renderBody = (body: string) => (
     <MarkdownView text={body} codexDirectives={codex} assistantReply={id === "detail-message"} tone={id === "detail-message" ? "default" : "user"} streaming={streaming || translationStreaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} imagePaths={body === text ? messageImagePaths : replyImagePaths(body, codex)} onRevealPath={paths.reveal} />
   );
-  const uploads = userText && text.includes("Uploaded file:");
+  const attachedImages = id !== "detail-message" ? prompt.images : undefined;
+  const uploads = Boolean((userText && text.includes("Uploaded file:")) || attachedImages?.length);
   const markdown = <PathContext.Provider value={uploads ? { ...paths, agentId: props.card.id } : imagePaths}>
-    {uploads ? renderPromptImages(text, prose, renderBody) : renderBody(text)}
+    {uploads ? renderPromptImages(text, prose, renderBody, attachedImages) : renderBody(text)}
   </PathContext.Provider>;
   return (
     <View style={{ paddingHorizontal: 6, paddingTop: 4 }}>
@@ -2197,7 +2204,7 @@ function TimelineTextBody(props: Inner & {
           <Animated.View pointerEvents="none" testID={`${id}-flash`} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, borderRadius: 8, backgroundColor: props.theme.colors.accent, opacity: flashOpacity }} />
         ) : null}
         {bridge?.kind === "handoff" ? bridgeNote : null}
-        {!bridge || text ? <FoldedText
+        {!bridge || text || attachedImages?.length ? <FoldedText
           id={id}
           language={props.language}
           tokens={tokens}

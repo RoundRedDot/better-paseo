@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { PaseoAgentTimelineHandle, PaseoApi } from "@getpaseo/client";
+import { attachedUploadImages } from "../../../shared/upload-images";
 import { parseSystemEnvelope } from "../../system-envelope";
 import type { FirstPrompt } from "./first-prompt";
 import { createLastMessageStore, lastMessageVersion, type TimelineRead } from "./last-message";
@@ -18,7 +19,7 @@ export type LastHumanMessage = FirstPrompt | { state: "first" };
 
 type Api = { agents: { ref(id: string): { timeline: Pick<PaseoAgentTimelineHandle, "refetch"> } } };
 type Cursor = NonNullable<Parameters<PaseoAgentTimelineHandle["refetch"]>[0]>["cursor"];
-type Row = { timestamp?: string; seqStart?: number; item: { type: string; text?: string } };
+type Row = { timestamp?: string; seqStart?: number; item: { type: string; text?: string; images?: unknown } };
 
 /** The rows read per page. */
 const PAGE_LIMIT = 40;
@@ -43,12 +44,23 @@ export function lastHumanMessage(entries: readonly Row[], epoch?: string): Human
     const { item, timestamp, seqStart } = entries[index]!;
     if (item.type !== "user_message") continue;
     const text = humanText(item.text);
-    if (!text) continue;
+    const images = attachedUploadImages(item.images);
+    if (!text && (!images.length || (item.text?.trim() && parseSystemEnvelope(item.text.trim())))) continue;
     const earliest = !entries.slice(0, index).some((entry) => entry.item.type === "user_message");
-    return { message: { state: "ready", text, timestamp, ...(epoch !== undefined && seqStart !== undefined ? { position: { epoch, seq: seqStart } } : {}) }, earliest };
+    return {
+      message: {
+        state: "ready",
+        text: text ?? "",
+        ...(images.length ? { images } : {}),
+        timestamp,
+        ...(epoch !== undefined && seqStart !== undefined ? { position: { epoch, seq: seqStart } } : {}),
+      },
+      earliest,
+    };
   }
   return null;
 }
+
 
 const readLastHuman: TimelineRead<LastHumanMessage> = async (timeline) => {
   let cursor: Cursor;

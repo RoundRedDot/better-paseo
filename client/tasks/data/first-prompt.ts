@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { PaseoAgentTimelineHandle, PaseoApi } from "@getpaseo/client";
+import { attachedUploadImages, type UploadedImageRef } from "../../../shared/upload-images";
 import type { Rewind } from "../../state/agent-timeline-page-reader";
 
 /**
@@ -14,7 +15,7 @@ import type { Rewind } from "../../state/agent-timeline-page-reader";
 export type FirstPrompt =
   | { state: "idle" }
   | { state: "loading" }
-  | { state: "ready"; text: string; timestamp?: string; position?: { epoch: string; seq: number } }
+  | { state: "ready"; text: string; images?: readonly UploadedImageRef[]; timestamp?: string; position?: { epoch: string; seq: number } }
   /** The timeline's head holds no prompt (or the daemon dropped it). */
   | { state: "none" }
   | { state: "error"; unavailable?: true };
@@ -228,14 +229,17 @@ function firstPromptError(message: string): Extract<FirstPrompt, { state: "error
 }
 
 /** The first user message and its own timestamp among a timeline's head rows. */
-export function firstPromptMessage(entries: readonly { timestamp?: string; item: { type: string; text?: string } }[]): Extract<FirstPrompt, { state: "ready" }> | null {
+export function firstPromptMessage(entries: readonly { timestamp?: string; item: { type: string; text?: string; images?: unknown } }[]): Extract<FirstPrompt, { state: "ready" }> | null {
   for (const entry of entries) {
     if (entry.item.type !== "user_message") continue;
-    const text = entry.item.text?.trim();
-    return text ? { state: "ready", text, timestamp: entry.timestamp } : null;
+    const text = entry.item.text?.trim() ?? "";
+    const images = attachedUploadImages(entry.item.images);
+    if (!text && !images.length) return null;
+    return { state: "ready", text, ...(images.length ? { images } : {}), timestamp: entry.timestamp };
   }
   return null;
 }
+
 
 const stores = new WeakMap<object, Store>();
 
