@@ -22,30 +22,46 @@ export interface DetailsLayout {
   ready: boolean;
   sidebarChat: boolean;
   left: number;
+  boardTop?: number;
   measure(): void;
 }
 
 /** The host's native timeline viewport, outside the row's padding and max width. */
-function nativeTimelineViewport(probe: View | null | undefined): DOMRect | null {
+function nativeTimelineViewport(probe: View | null | undefined) {
+  let timeline: DOMRect | undefined;
   for (let parent = probe?.parentElement; parent; parent = parent.parentElement) {
-    if (parent.id === "agent-chat-scroll-native-virtualized") return parent.getBoundingClientRect();
+    if (!timeline && parent.id === "agent-chat-scroll-native-virtualized") {
+      timeline = parent.getBoundingClientRect();
+    }
+    // The embedded chat is inset inside the sheet. Its list only sets the expansion limit.
+    if (parent.id === "tasks-board-sheet-clip") {
+      const clip = parent.getBoundingClientRect();
+      return {
+        left: clip.left - TABLET_SHEET.sideGap,
+        right: clip.right + TABLET_SHEET.sideGap,
+        top: (timeline?.top ?? clip.top) - clip.top,
+        boardTop: clip.top,
+        boardHeight: clip.bottom + TABLET_SHEET.bottomGap - clip.top,
+      };
+    }
   }
-  return null;
+  return timeline && { left: timeline.left, right: timeline.right, top: timeline.top, boardTop: undefined, boardHeight: undefined };
 }
 
 export function useDetailsLayout(pointer: boolean, host: HostList | null, reserveTimeline = false, probe?: React.RefObject<View | null>): DetailsLayout {
   const { width, height } = useWindowDimensions();
   const [settled, setSettled] = useState({ width, height });
   const [measurement, setMeasurement] = useState<{
-    bounds: { left: number; right: number; contentRight?: number; canReserveTimeline?: boolean; content?: boolean; sidebarChat: boolean; viewportTop?: number; scrimTop?: number } | null; ready: boolean;
+    bounds: { left: number; right: number; contentRight?: number; canReserveTimeline?: boolean; content?: boolean; sidebarChat: boolean; boardTop?: number; boardHeight?: number; viewportTop?: number; scrimTop?: number } | null; ready: boolean;
   }>({ bounds: null, ready: false });
   const measure = useCallback(() => {
     // Portrait phone drawers always span the full window (left: 0, width: window.width),
     // so measuring the timeline pane would only trigger an async mid-slide re-render.
     if (Platform.OS !== "web" && width < DETAILS_BREAKPOINTS.drawerLeave) return;
     const node = probe?.current;
-    const viewport = !host && Platform.OS !== "web" ? nativeTimelineViewport(node) : null;
-    const read = host ? host.viewport() : viewport ? Promise.resolve(viewport) : Platform.OS !== "web" && node
+    const native = Platform.OS !== "web" ? nativeTimelineViewport(node) : null;
+    const viewport = !host || native?.boardTop !== undefined ? native : null;
+    const read = viewport ? Promise.resolve(viewport) : host ? host.viewport() : Platform.OS !== "web" && node
       ? new Promise<{ left: number; right: number }>((resolve) => {
         node.measureInWindow((x, _y, paneWidth) => resolve({ left: x, right: x + paneWidth }));
       }) : null;
@@ -71,8 +87,13 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
       const content = !host && !viewport;
       const scrimTop = Platform.OS === "web" && "top" in box ? chat?.top ?? box.top : undefined;
       const viewportTop = (Platform.OS !== "web" || preview) && "top" in box ? box.top : undefined;
-      setMeasurement((current) => current.ready && current.bounds?.left === left && current.bounds.right === right && current.bounds.sidebarChat === sidebarChat && current.bounds.contentRight === contentRight && current.bounds.canReserveTimeline === canReserveTimeline && current.bounds.content === content && current.bounds.viewportTop === viewportTop && current.bounds.scrimTop === scrimTop
-        ? current : { bounds: { left, right, sidebarChat, contentRight, canReserveTimeline, content, viewportTop, scrimTop }, ready: true });
+      const { boardTop, boardHeight } = viewport ?? {};
+      setMeasurement((current) => current.ready && current.bounds?.left === left && current.bounds.right === right
+        && current.bounds.boardTop === boardTop && current.bounds.boardHeight === boardHeight
+        && current.bounds.sidebarChat === sidebarChat && current.bounds.contentRight === contentRight
+        && current.bounds.canReserveTimeline === canReserveTimeline && current.bounds.content === content
+        && current.bounds.viewportTop === viewportTop && current.bounds.scrimTop === scrimTop
+        ? current : { bounds: { left, right, boardTop, boardHeight, sidebarChat, contentRight, canReserveTimeline, content, viewportTop, scrimTop }, ready: true });
     });
   }, [host, probe, width, pointer]);
   useEffect(measure, [measure, height]);
@@ -101,5 +122,6 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
   }, [settled.width, settled.height, sidebar, pointer, sideSpace]);
   const ready = !(Platform.OS === "web" && pointer && width >= DETAILS_BREAKPOINTS.sideEnter && host) || measurement.ready;
   const gutter = bounds?.content ? 0 : Platform.OS === "web" ? undefined : TABLET_SHEET.sideGap;
-  return { stage: { width: paneWidth, height, sideSpace, gutter, viewportTop: bounds?.viewportTop, scrimTop: bounds?.scrimTop }, left, form, ready, sidebarChat: bounds?.sidebarChat === true, measure };
+  const board = form === "floating" && bounds?.boardTop !== undefined ? bounds : null;
+  return { boardTop: board?.boardTop, stage: { width: paneWidth, height: board?.boardHeight ?? height, sideSpace, gutter, viewportTop: bounds?.viewportTop, scrimTop: bounds?.scrimTop }, left, form, ready, sidebarChat: bounds?.sidebarChat === true, measure };
 }

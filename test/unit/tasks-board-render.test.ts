@@ -3809,6 +3809,7 @@ describe("Tasks board, desktop", () => {
       const usable = area - (inset - clearance) - 4;
       const full = usable - 8;
       const height = () => style("board-sheet-body").height - (timings.sheetValue() as unknown as { __value: number }).__value;
+      expect(hostsById("board-sheet-clip")[0]!.props.nativeID).toBe("tasks-board-sheet-clip");
       expect(style("board-sheet-clip")).toMatchObject({ left: 8, right: 8, bottom: inset - clearance + 4 });
       if (os === "android") {
         expect(hostsById("board-sheet-scrim")[0]?.props.pointerEvents).toBe("none");

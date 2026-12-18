@@ -473,6 +473,7 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
       />
       <View
         testID="board-sheet-clip"
+        nativeID="tasks-board-sheet-clip"
         pointerEvents="box-none"
         style={{
           position: "absolute",

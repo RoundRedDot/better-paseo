@@ -353,7 +353,11 @@ function fakeElement(testID?: string): unknown {
           parentElement: {
             id: "agent-chat-scroll-native-virtualized",
             getBoundingClientRect: () => ({ left, right: left + width, top }),
-            parentElement: null,
+            parentElement: nativeSheet.current && {
+              id: "tasks-board-sheet-clip",
+              getBoundingClientRect: () => nativeSheet.current,
+              parentElement: null,
+            },
           },
         };
       }
@@ -382,6 +386,7 @@ function fakeElement(testID?: string): unknown {
 }
 
 const nativePane: { current: { left: number; width: number } | null } = { current: null };
+const nativeSheet: { current: { left: number; right: number; top: number; bottom: number } | null } = { current: null };
 const nativeViewport: { current: { left: number; width: number; top?: number } | null } = { current: null };
 const mounted: ReactTestRenderer[] = [];
 function render(element: React.ReactElement): ReactTestRenderer {
@@ -991,6 +996,36 @@ describe("form", () => {
     } finally {
       nativeViewport.current = null;
       nativePane.current = null;
+    }
+  });
+
+  it.each(["ios", "android"])("bounds the embedded chat overlay to the board sheet on %s", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 704;
+    screen.height = 758;
+    nativeViewport.current = { left: 218, width: 470, top: 225 };
+    nativeSheet.current = { left: 210, right: 696, top: 124, bottom: 728 };
+    const context = (VirtualizedList as unknown as { contextType: React.Context<unknown> }).contextType;
+    const list = {
+      getOutermostParentListRef: () => ({
+        getScrollRef: () => ({ measureInWindow: (done: (x: number, y: number, width: number, height: number) => void) => done(218, 225, 470, 400) }),
+      }),
+    };
+    try {
+      const renderer = render(createElement(context.Provider, { value: os === "android" ? list : null }, slot()));
+      await act(async () => fake.api.open(AGENT, "a"));
+      const stage = () => flat(byTestId(renderer, "details-stage")!.props.style);
+      const frame = () => flat(byTestId(renderer, "details-floating-frame")!.props.style);
+      expect(stage()).toMatchObject({ left: 202, width: 502, top: 124, height: 608 });
+      expect(frame()).toMatchObject({ left: 8, width: 486, bottom: 4 });
+      nativeSheet.current = { left: 8, right: 696, top: 100, bottom: 744 };
+      nativeViewport.current = { left: 16, width: 672, top: 201 };
+      await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
+      expect(stage()).toMatchObject({ left: 0, width: 704, top: 100, height: 648 });
+      expect(frame()).toMatchObject({ left: 8, width: 688, bottom: 4 });
+    } finally {
+      nativeSheet.current = null;
+      nativeViewport.current = null;
     }
   });
 

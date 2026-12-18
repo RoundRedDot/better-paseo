@@ -540,7 +540,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     tokens,
     stage: panelStage,
     inSidebar: layout.sidebarChat,
-    insets,
+    insets: layout.boardTop === undefined ? insets : { top: 0, bottom: 0 },
     detent,
     reduced,
     entrance,
@@ -560,7 +560,9 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   // pane so the panel never draws over a split pane beside it.
   const stage = (
     <Animated.View testID="details-stage" pointerEvents="box-none" style={[StyleSheet.absoluteFill,
-      { left: phoneDrawer ? 0 : layout.left, width: panelStage.width, opacity: formFade }, form === "side" ? styles.clip : null] as never}>
+      { left: phoneDrawer ? 0 : layout.left, width: panelStage.width, opacity: formFade },
+      layout.boardTop !== undefined && { top: layout.boardTop, height: panelStage.height, bottom: undefined },
+      form === "side" ? styles.clip : null] as never}>
       {frame}
     </Animated.View>
   );
