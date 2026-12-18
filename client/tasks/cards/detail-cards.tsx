@@ -337,7 +337,7 @@ export function TaskDetailCards(props: TaskDetailCardsProps) {
       })
       .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
   }, []);
-  // Remote HTML reads target the task host. Never reveal its paths on this machine.
+  // Remote reads target the task host. Never reveal its paths on this machine.
   const remoteHostId = hostKeyOf(props.card) ?? undefined;
   const paths = useMemo(() => ({ roots: pathRootsFor({ cwd }), cwd, home, mode, reveal: remoteHostId ? undefined : onRevealPath, foreign: remoteHostId !== undefined, remoteHostId }), [cwd, home, mode, onRevealPath, remoteHostId]);
   return <NoComposerContext.Provider value><PathContext.Provider value={paths}><TaskDetailContent {...props} /></PathContext.Provider></NoComposerContext.Provider>;
@@ -2134,7 +2134,7 @@ function TimelineTextBody(props: Inner & {
   const paths = React.useContext(PathContext);
   const reply = id === "detail-message" && first?.prompt.state === "ready" ? first.prompt.text : null;
   const imagePaths = useMemo(() => {
-    if (!reply || !codex || paths.foreign || props.card.subagent) return paths;
+    if (!reply || !codex || props.card.subagent) return paths;
     const imageBatch = replyImagePaths(reply, codex);
     return imageBatch.length ? { ...paths, agentId: props.card.id, imageBatch } : paths;
   }, [paths, reply, codex, props.card.id, props.card.subagent]);

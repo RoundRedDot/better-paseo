@@ -221,7 +221,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
                 {card.location.branch ? <DialogPill tokens={tokens} language={props.language} copy={{ text: card.location.branch, toast: "Copy branch name" }} tip={branchHint(card.location, strings)} testID="task-question-branch" accessibilityLabel={card.location.branch} style={{ backgroundColor: branch.background }}><Icon name="GitBranch" size={14} color={branch.icon} /><Text style={[meta, { color: branch.text }]}>{card.location.branch}</Text></DialogPill> : null}
               </View>
             </View> : null}
-            {note ? <QuestionContextNote read={note} theme={props.theme} language={props.language} compact={props.compact} translationAgentId={translationAgentId} provider={card?.provider} foreign={hostKeyOf(state) !== null} agentId={state.agentId} cwd={state.cwd ?? card?.location.cwd} /> : null}
+            {note ? <QuestionContextNote read={note} theme={props.theme} language={props.language} compact={props.compact} translationAgentId={translationAgentId} provider={card?.provider} foreign={hostKeyOf(state) !== null} remoteHostId={hostKeyOf(state) ?? undefined} agentId={state.agentId} cwd={state.cwd ?? card?.location.cwd} /> : null}
             {/* Tabs switch questions; on a phone the footer has no room for the count, so it ends the tab row instead. */}
             {multiple ? <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}><ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexShrink: 1 }}>
               {/* The details' segmented track (`detail-cards.tsx` `DetailTabBar`): an outlined pill, the picked tab filled. */}

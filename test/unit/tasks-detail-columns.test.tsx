@@ -122,8 +122,7 @@ describe("details columns", () => {
     await act(async () => renderer!.update(view("two", second + "\n\n" + first)));
     expect(paths()).toMatchObject({ agentId: "two", imageBatch: ["/tmp/second.png", "/tmp/first shot.png"] });
     await act(async () => renderer!.update(view("two", first, true)));
-    expect(paths().foreign).toBe(true);
-    expect(paths().agentId).toBeUndefined();
+    expect(paths()).toMatchObject({ foreign: true, remoteHostId: "test", agentId: "two", imageBatch: ["/tmp/first shot.png"] });
   });
 
   it.each([{ tabs: true, columns: false }, { tabs: false, columns: true }, { tabs: false, columns: false }])("shows and updates the plan in details ($tabs, $columns)", async (layout) => {

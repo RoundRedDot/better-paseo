@@ -4,6 +4,8 @@ import { ImagePreview, MAX_IMAGE_THUMBNAIL_HEIGHT, thumbnailFrame } from "../../
 import { ImageViewer } from "../../image-viewer";
 import { Glyph } from "../../glyph";
 import { useImageFile, type ImageFile } from "../../../image-file";
+import { useHostRpc } from "../../../debug/use-rpc";
+import { imageRpc } from "../../../../shared/image-rpc";
 import { radiusV2, space } from "../../theme-tokens";
 import { useHomeDirectory } from "../../../state/home-directory";
 import { PathContext } from "../../../ui/path-text";
@@ -34,12 +36,14 @@ function foreignImage(zh: boolean): ImageFile {
 /** A paragraph's local image, drawn as a block between the surrounding prose. */
 export function LocalImage({ path, context }: { path: string; context: ImageContext }) {
   const paths = useContext(PathContext);
-  // Another machine's image: this plugin's server would read the same path on its own. The card shows the path.
+  const hostImageRpc = useHostRpc(imageRpc);
+  // Another machine's image: read through a host-targeted RPC when available; older hosts show the path card.
   const foreign = paths.foreign === true;
+  const unreadableForeign = foreign && !(paths.remoteHostId && hostImageRpc);
   const reveal = foreign ? undefined : context.onRevealPath;
-  const read = useImageFile(foreign ? undefined : path, paths.cwd ?? null);
+  const read = useImageFile(unreadableForeign ? undefined : path, paths.cwd ?? null);
   const { language } = useEnhancerPreferences();
-  const file = useMemo(() => (foreign ? foreignImage(resolveLanguage(language) === "zh") : read), [foreign, language, read]);
+  const file = useMemo(() => (unreadableForeign ? foreignImage(resolveLanguage(language) === "zh") : read), [unreadableForeign, language, read]);
   const fallbackHome = useHomeDirectory(paths.home === undefined && !paths.foreign);
   const home = paths.home ?? fallbackHome;
   const imagePaths = useMemo(() => ({ ...paths, home }), [paths, home]);

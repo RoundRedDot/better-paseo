@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PathContext } from "./ui/path-context";
-import { useRpc } from "./debug/use-rpc";
+import { useHostRpc, useRpc } from "./debug/use-rpc";
 import type { output as ZodOutput } from "zod";
 import { imageRpc } from "../shared/image-rpc";
 import { isNetworkOrDevicePath } from "../shared/network-path";
@@ -29,8 +29,10 @@ const imageReads = new Map<string, ImageRead>();
 const imageListeners = new Map<string, Set<() => void>>();
 const newlyStartedImageReads = new WeakSet<Promise<unknown>>();
 
-const imageKey = (cwd: string, path: string, agentId?: string, imageBatch?: readonly string[], imageReplyAt?: number) =>
-  JSON.stringify([agentId, cwd, path, imageBatch, imageReplyAt]);
+const imageKey = (cwd: string, path: string, agentId?: string, imageBatch?: readonly string[], imageReplyAt?: number, remoteHostId?: string) =>
+  remoteHostId === undefined
+    ? JSON.stringify([agentId, cwd, path, imageBatch, imageReplyAt])
+    : JSON.stringify([remoteHostId, agentId, cwd, path, imageBatch, imageReplyAt]);
 
 /**
  * Drawn images kept after their cards unmount, most recently read last.
@@ -177,12 +179,20 @@ function endsInImageExtension(path: string): boolean {
  */
 export function useImageFile(given: string | undefined, cwd: string | null): ImageFile | null {
   const rpcLoad = useRpc(imageRpc);
-  // Another machine's path (another host's task): this plugin's server would read the same path on its own.
-  const { agentId, imageBatch, imageReplyAt, foreign } = useContext(PathContext);
-  const path = foreign ? undefined : given;
+  const hostRpcLoad = useHostRpc(imageRpc);
+  // Another machine's path: read through a host-targeted RPC when available, never on this machine's server.
+  const { agentId, imageBatch, imageReplyAt, foreign, remoteHostId } = useContext(PathContext);
+  const targetHostId = foreign ? remoteHostId : undefined;
+  const canRead = !foreign || Boolean(targetHostId && hostRpcLoad);
+  const path = canRead ? given : undefined;
+  const invoke = useCallback(
+    (input: Parameters<typeof rpcLoad>[0]) =>
+      targetHostId && hostRpcLoad ? hostRpcLoad(targetHostId, input) : rpcLoad(input),
+    [targetHostId, hostRpcLoad, rpcLoad],
+  );
   const load = useCallback(
     (input: Parameters<typeof rpcLoad>[0]) => {
-      const key = imageKey(input.cwd, input.path, input.agentId, input.imageBatch, input.imageReplyAt);
+      const key = imageKey(input.cwd, input.path, input.agentId, input.imageBatch, input.imageReplyAt, targetHostId);
       const shared = imageReads.get(key);
       let commit!: () => void;
       const committed = new Promise<void>((resolve) => { commit = resolve; });
@@ -200,7 +210,7 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
         keptImages.set(key, kept);
         perfCount("image.keptHit");
       }
-      const request = rpcLoad(kept ? { ...input, known: kept.version } : input);
+      const request = invoke(kept ? { ...input, known: kept.version } : input);
       const entry: ImageRead = { request, settled: Promise.resolve(), file: null, committed, holders: 1, done: false };
       entry.settled = request.then(
         (result): ImageFile => {
@@ -217,7 +227,7 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
           if (importPath) {
             file.importPath = importPath;
             file.importImage = async () => {
-              const saved = await rpcLoad({ ...input, importPath });
+              const saved = await invoke({ ...input, importPath });
               if (!saved.dataUri || !saved.version) throw new Error(saved.error ?? "Image import failed");
               const imported = { dataUri: saved.dataUri, width: saved.width, height: saved.height, bytes: saved.bytes, error: null };
               keepImage(key, imported, saved.version);
@@ -248,10 +258,10 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
       newlyStartedImageReads.add(request);
       return { key, entry, afterCommit: null, commit };
     },
-    [rpcLoad],
+    [invoke, targetHostId],
   );
   const wanted = path !== undefined && isImagePath(path);
-  const key = wanted ? imageKey(cwd ?? "", path, agentId, imageBatch, imageReplyAt) : null;
+  const key = wanted ? imageKey(cwd ?? "", path, agentId, imageBatch, imageReplyAt, targetHostId) : null;
   // Which read this card has been handed. The file itself stays in the
   // shared read, and a card shows it only from its own delivery commit on.
   // A fresh token per delivery, so a repeat delivery still commits and releases the next joiner.
@@ -313,7 +323,7 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
       entry.holders -= 1;
       dropImageRead(readKey, entry);
     };
-  }, [load, path, cwd, agentId, imageBatch, imageReplyAt, wanted]);
+  }, [load, path, cwd, agentId, imageBatch, imageReplyAt, targetHostId, wanted]);
 
   return file;
 }

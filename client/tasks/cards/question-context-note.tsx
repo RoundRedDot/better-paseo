@@ -44,6 +44,7 @@ type NoteProps = {
   provider?: string;
   /** The question is another host's task's: its paths and custom providers are that machine's, not this one's. */
   foreign?: boolean;
+  remoteHostId?: string;
   agentId: string;
   cwd?: string;
 };
@@ -84,15 +85,16 @@ function NoteBody(props: NoteProps & { ready: Extract<QuestionContext, { state: 
   const outerPaths = useContext(PathContext);
   const at = ready?.timestamp ? Date.parse(ready.timestamp) : NaN;
   const paths = useMemo(() => {
-    if (!props.foreign) {
-      const imageBatch = replyImagePaths(ready?.text ?? "", codex);
-      if (!imageBatch.length) return outerPaths;
-      return { ...outerPaths, cwd: props.cwd ?? outerPaths.cwd, agentId: props.agentId, imageBatch, imageReplyAt: Number.isFinite(at) ? at : undefined };
-    }
+    const imageBatch = replyImagePaths(ready?.text ?? "", codex);
+    const replyMeta = imageBatch.length
+      ? { cwd: props.cwd ?? outerPaths.cwd, agentId: props.agentId, imageBatch, imageReplyAt: Number.isFinite(at) ? at : undefined }
+      : null;
+    if (!props.foreign) return replyMeta ? { ...outerPaths, ...replyMeta } : outerPaths;
     // The details give their own directory; the standalone dialog gives the one taken when it opened.
     const located = props.cwd && outerPaths.cwd === undefined ? { ...outerPaths, cwd: props.cwd } : outerPaths;
-    return { ...located, reveal: undefined, foreign: true };
-  }, [props.foreign, props.cwd, props.agentId, outerPaths, ready?.text, codex, at]);
+    const remoteHostId = props.remoteHostId ?? outerPaths.remoteHostId;
+    return { ...located, ...replyMeta, reveal: undefined, foreign: true, remoteHostId };
+  }, [props.foreign, props.remoteHostId, props.cwd, props.agentId, outerPaths, ready?.text, codex, at]);
   const prose = useThemeTokens(props.theme, preferences);
   useSelectionActions(prose, !!props.translationAgentId && preferences.selectionActions);
   const adjustment = useTasksFontAdjustment();

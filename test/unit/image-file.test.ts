@@ -17,14 +17,20 @@ type ImageRpcOutput = {
   importPath?: string;
 };
 
-const { mockLoad } = vi.hoisted(() => ({
+const { mockLoad, mockHostLoad, hostRpcState } = vi.hoisted(() => ({
   mockLoad: vi.fn<(input: ImageRpcInput) => Promise<ImageRpcOutput>>(),
+  mockHostLoad: vi.fn<(serverId: string, input: ImageRpcInput) => Promise<ImageRpcOutput>>(),
+  hostRpcState: { supported: true },
 }));
 
 vi.mock("@getpaseo/plugin/client", async () => {
   const React = await import("react");
   return {
     useRpc: () => React.useCallback((input: ImageRpcInput) => mockLoad(input), []),
+    useHostRpc: () => {
+      const call = React.useCallback((serverId: string, input: ImageRpcInput) => mockHostLoad(serverId, input), []);
+      return hostRpcState.supported ? call : undefined;
+    },
   };
 });
 
@@ -151,6 +157,8 @@ afterEach(() => {
   for (const renderer of renderers) act(() => renderer.unmount());
   renderers = new Set();
   mockLoad.mockReset();
+  mockHostLoad.mockReset();
+  hostRpcState.supported = true;
   resetKeptImages();
   disablePerf();
   resetPerf();
@@ -727,4 +735,53 @@ describe("useImageFile", () => {
       expect(mockLoad).toHaveBeenLastCalledWith({ cwd: "/w", path: "huge.png" });
     });
   });
+
+  describe("remote hosts", () => {
+    it("reads foreign images through useHostRpc and keeps local and remote caches separate", async () => {
+      mockLoad.mockResolvedValueOnce({ ...firstResult, version: "v-local" });
+      mockHostLoad.mockResolvedValueOnce({ ...secondResult, version: "v-remote" });
+
+      const local = mount([{ id: "local", path: "shot.png", cwd: "/workspace" }]);
+      await flushResolvedReads();
+      expect(fileFor(local, "local")).toEqual(firstFile);
+
+      let remote!: ReactTestRenderer;
+      act(() => {
+        remote = TestRenderer.create(React.createElement(PathContext.Provider, {
+          value: { roots: [], cwd: "/workspace", mode: "relative", foreign: true, remoteHostId: "studio", agentId: "agent-1", imageBatch: ["shot.png"] },
+        }, consumers([{ id: "remote", cwd: "/workspace", path: "shot.png" }])));
+      });
+      renderers.add(remote);
+      await flushResolvedReads();
+
+      expect(mockLoad).toHaveBeenCalledTimes(1);
+      expect(mockHostLoad).toHaveBeenCalledTimes(1);
+      expect(mockHostLoad).toHaveBeenCalledWith("studio", {
+        cwd: "/workspace",
+        path: "shot.png",
+        agentId: "agent-1",
+        imageBatch: ["shot.png"],
+        imageReplyAt: undefined,
+      });
+      expect(fileFor(remote, "remote")).toEqual(secondFile);
+      expect(fileFor(local, "local")).toEqual(firstFile);
+    });
+
+    it("does not read foreign images on the local server when useHostRpc is unavailable", async () => {
+      hostRpcState.supported = false;
+      let remote!: ReactTestRenderer;
+      act(() => {
+        remote = TestRenderer.create(React.createElement(PathContext.Provider, {
+          value: { roots: [], cwd: "/workspace", mode: "relative", foreign: true, remoteHostId: "studio" },
+        }, consumers([{ id: "remote", cwd: "/workspace", path: "shot.png" }])));
+      });
+      renderers.add(remote);
+      await flushResolvedReads();
+
+      expect(mockLoad).not.toHaveBeenCalled();
+      expect(mockHostLoad).not.toHaveBeenCalled();
+      expect(fileFor(remote, "remote")).toBeNull();
+    });
+  });
 });
+

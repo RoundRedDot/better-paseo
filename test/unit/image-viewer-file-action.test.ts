@@ -23,10 +23,12 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     useToast: () => ({ show: clipboard.show, error: clipboard.error }),
   };
 });
+const hostRpcState = vi.hoisted(() => ({ supported: true }));
 vi.mock("@getpaseo/plugin/client", () => ({
   useAgent: () => undefined,
   useWorkspace: () => undefined,
   useRpc: () => () => Promise.resolve(null),
+  useHostRpc: () => hostRpcState.supported ? () => Promise.resolve(null) : undefined,
   usePaseo: () => ({}),
   useSettings: () => ({ status: "loading" }),
 }));
@@ -102,6 +104,7 @@ beforeEach(() => {
   imageSizes.clear();
   resetEnhancerPreferences();
   device.touchFirst = false;
+  hostRpcState.supported = true;
 });
 
 function render(element: React.ReactElement, options?: Parameters<typeof TestRenderer.create>[1]) {
@@ -422,4 +425,29 @@ describe("a timeline reply gallery", () => {
     });
     act(() => tinyRenderer.unmount());
   });
+
+  it("loads remote host images when useHostRpc is available without offering local reveal, and falls back otherwise", () => {
+    const onRevealPath = vi.fn();
+    const foreignPath = "/Users/dev/shot.webp";
+    const remoteRenderer = render(React.createElement(PathContext.Provider, {
+      value: { roots: [], cwd: "/Users/dev/repo", mode: "relative", foreign: true, remoteHostId: "build-host" },
+    }, React.createElement(LocalImage, { path: foreignPath, context: { tokens, onRevealPath } })));
+    expect(imageRead).toHaveBeenCalledWith(foreignPath, "/Users/dev/repo");
+    const preview = remoteRenderer.root.findByType(ImagePreview);
+    expect(preview.props.file?.dataUri).toMatch(/^data:image\/png;base64,/);
+    expect(preview.props.onReveal).toBeUndefined();
+    act(() => remoteRenderer.unmount());
+
+    imageRead.mockClear();
+    hostRpcState.supported = false;
+    const legacyRenderer = render(React.createElement(PathContext.Provider, {
+      value: { roots: [], cwd: "/Users/dev/repo", mode: "relative", foreign: true, remoteHostId: "build-host" },
+    }, React.createElement(LocalImage, { path: foreignPath, context: { tokens, onRevealPath } })));
+    expect(imageRead).not.toHaveBeenCalled();
+    const fallbackPreview = legacyRenderer.root.findByType(ImagePreview);
+    expect(fallbackPreview.props.file?.dataUri).toBeNull();
+    expect(fallbackPreview.props.file?.error).toContain("another host");
+    act(() => legacyRenderer.unmount());
+  });
 });
+
