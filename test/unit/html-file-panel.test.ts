@@ -37,11 +37,11 @@ it("offers a web-only file panel and passes large HTML unchanged to the sandbox"
   const text = "<p>demo</p>" + " ".repeat(2_300_000);
   read.mockReturnValue({ status: "ready", text });
   let notify!: () => void;
-  const file = { size: 10 * 1024 * 1024 + 1, watch(fn: () => void) { notify = fn; return vi.fn(); } };
+  const file = { size: 20 * 1024 * 1024 + 1, watch(fn: () => void) { notify = fn; return vi.fn(); } };
   const element = () => React.createElement(panel.Component, { file, theme: { colors: {} } });
   act(() => { renderer = TestRenderer.create(element()); });
   expect(read).not.toHaveBeenCalled();
-  expect(JSON.stringify(renderer.toJSON())).toContain("10 MiB");
+  expect(JSON.stringify(renderer.toJSON())).toContain("20 MiB");
   file.size--;
   act(() => notify());
   const frame = () => renderer.root.findByProps({ testID: "html-file-frame" });

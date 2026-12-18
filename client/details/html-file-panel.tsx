@@ -5,7 +5,7 @@ import * as pluginClient from "@getpaseo/plugin/client";
 import { hostLanguage, useHostLanguageVersion } from "../i18n/host-language";
 import { hostHtmlFrame, type HostHtmlFrameComponent } from "./host-frames";
 
-const MAX_HTML_BYTES = 10 * 1024 * 1024;
+const MAX_HTML_BYTES = 20 * 1024 * 1024;
 
 type FileHandle = { size: number; watch(listener: () => void): () => void };
 type PanelProps = {
@@ -36,7 +36,7 @@ export function registerHtmlFilePanel(client: unknown) {
       const tooLarge = useSyncExternalStore(subscribe, () => file.size > MAX_HTML_BYTES);
       if (tooLarge) {
         return <Text style={{ padding: 16, color: theme.colors.foregroundMuted }}>
-          {zh ? "HTML 预览仅支持 10 MiB 以内的文件" : "HTML preview supports files up to 10 MiB."}
+          {zh ? "HTML 预览仅支持 20 MiB 以内的文件" : "HTML preview supports files up to 20 MiB."}
         </Text>;
       }
       return <HtmlContent {...props} Frame={Frame} useFileText={useFileText} zh={zh} />;
