@@ -9,8 +9,10 @@ export function timelineCardSurface(tokens: ExtendedThemeTokens): ViewStyle {
   return { borderRadius: radiusV2.block, backgroundColor: tokens.v2.surfaceCode };
 }
 
-export function TimelineCardToolbar({ title, tokens, height, testID, children }: {
+export function TimelineCardToolbar({ title, leading, badge, tokens, height, testID, children }: {
   title: string;
+  leading?: ReactNode;
+  badge?: ReactNode;
   tokens: ExtendedThemeTokens;
   height: number;
   testID?: string;
@@ -18,8 +20,12 @@ export function TimelineCardToolbar({ title, tokens, height, testID, children }:
 }) {
   return <View testID={testID} style={{ height, flexDirection: "row", alignItems: "center",
     gap: space.sm, paddingLeft: space.md, paddingRight: space.xs }}>
-    <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: TYPE.caption.size, lineHeight: TYPE.caption.lineHeight,
-      fontFamily: tokens.fontUi, color: tokens.foregroundMuted, ...unselectable }}>{title}</Text>
+    <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
+      {leading}
+      <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0, fontSize: TYPE.caption.size, lineHeight: TYPE.caption.lineHeight,
+        fontFamily: tokens.fontUi, color: tokens.foregroundMuted, ...unselectable }}>{title}</Text>
+      {badge}
+    </View>
     <TooltipSideContext.Provider value="auto">
       <TooltipAlignContext.Provider value="end">
         <TimelineToolbarContext.Provider value>
