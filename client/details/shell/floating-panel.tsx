@@ -15,11 +15,15 @@ export function FloatingPanel(props: FormPanelProps) {
   const { onOutside, ...panel } = props;
   const { stage, insets } = props;
   const width = floatingWidth(stage.width, stage.gutter);
-  const bottom = floatingBottom(insets);
+  const baseBottom = floatingBottom(insets);
+  const bottom = stage.viewportBottom === undefined ? baseBottom : Math.max(baseBottom, Math.ceil(stage.height - stage.viewportBottom) + baseBottom);
   // The preview scrolls below the model line, native timelines below the workspace tabs.
   const topGap = Platform.OS === "web" ? 12 : TABLET_SHEET.topGap;
   const maxHeight = stage.viewportTop === undefined ? undefined
     : Math.max(0, Math.floor(stage.height - bottom - Math.max(insets.top, stage.viewportTop) - topGap));
+  const available = stage.viewportBottom === undefined
+    ? availableHeight("floating", stage.height, insets)
+    : Math.max(0, stage.height - insets.top - bottom);
   return (
     <BottomPanel
       {...panel}
@@ -28,7 +32,7 @@ export function FloatingPanel(props: FormPanelProps) {
       frame={{ left: Math.round((stage.width - width) / 2), width, bottom }}
       corners="all"
       bottomPad={0}
-      available={availableHeight("floating", stage.height, insets)}
+      available={available}
       maxHeight={maxHeight}
       behind={(opacity) => <OutsideCatcher opacity={opacity} top={stage.scrimTop} onPress={onOutside} />}
     />

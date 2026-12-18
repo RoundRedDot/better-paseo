@@ -118,6 +118,24 @@ describe("toolbar layer window edges", () => {
     expect(onPlacement).toHaveBeenLastCalledWith("below");
     release();
   });
+  it("caps toolbar details layer maxHeight to the viewport height", () => {
+    let resize!: () => void;
+    const view = { innerWidth: 800, innerHeight: 240, addEventListener: vi.fn(), removeEventListener: vi.fn(), ResizeObserver: class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    } };
+    const panel = { ownerDocument: { defaultView: view }, style: {} as Record<string, string>, getAttribute: () => null,
+      setAttribute: vi.fn(), removeAttribute: vi.fn(), showPopover: vi.fn(), hidePopover: vi.fn(), matches: () => true,
+      getBoundingClientRect: () => ({ left: 0, width: 300, height: 100 }) };
+    const anchor = { getBoundingClientRect: () => ({ left: 0, top: 20, bottom: 50 }) };
+    const release = openToolbarDetailsLayer(panel, anchor, "below");
+    expect(panel.style.maxHeight).toBe("224px");
+    view.innerHeight = 180;
+    resize();
+    expect(panel.style.maxHeight).toBe("164px");
+    release();
+  });
 });
 
 function listener(target: { addEventListener: { mock: { calls: unknown[][] } } }, name: string) {
@@ -412,7 +430,7 @@ describe("maximizing a hover preview", () => {
     const { panel, anchor, close, release } = layer(1080, 480);
     release();
     const content = anchor.closest("[data-bcroot]");
-    const detailChat = { getBoundingClientRect: () => ({ top: 152, bottom: 780 }) };
+    const detailChat = { matches: (selector: string) => selector === '[data-testid="detail-chat"]', getBoundingClientRect: () => ({ top: 152, bottom: 780 }) };
     anchor.closest.mockImplementation((selector) => {
       if (selector === "[data-bcroot]") return content;
       if (selector === '[data-testid="detail-chat"], [data-window-content]') return detailChat;
@@ -424,6 +442,38 @@ describe("maximizing a hover preview", () => {
     expect(panel.style.left).toBe("1080px");
     expect(panel.style.width).toBe("480px");
     dispose();
+  });
+
+  it("bounds non-maximized hover preview inside an embedded detail-chat container", () => {
+    anchorTop = 650;
+    const { panel, anchor, close, release } = layer(1080, 480);
+    release();
+    const content = anchor.closest("[data-bcroot]");
+    const detailChat = { matches: (selector: string) => selector === '[data-testid="detail-chat"]', getBoundingClientRect: () => ({ top: 152, bottom: 700 }) };
+    anchor.closest.mockImplementation((selector) => {
+      if (selector === "[data-bcroot]") return content;
+      if (selector === '[data-testid="detail-chat"], [data-window-content]') return detailChat;
+      return null;
+    });
+    const dispose = openPreviewLayer(panel, anchor, close);
+    // Below only has 700 - 676 - 6 = 18px; above has 650 - 152 - 6 = 492px -> opens above and stays inside [152, 700].
+    expect(Number.parseFloat(panel.style.top!)).toBeGreaterThanOrEqual(152);
+    expect(panel.style.maxHeight).toBe("360px");
+    dispose();
+
+    // Very short embedded container: maxHeight must stay within available room inside detail-chat.
+    anchorTop = 260;
+    const shortChat = { matches: (selector: string) => selector === '[data-testid="detail-chat"]', getBoundingClientRect: () => ({ top: 200, bottom: 380 }) };
+    anchor.closest.mockImplementation((selector) => {
+      if (selector === "[data-bcroot]") return content;
+      if (selector === '[data-testid="detail-chat"], [data-window-content]') return shortChat;
+      return null;
+    });
+    const disposeShort = openPreviewLayer(panel, anchor, close);
+    // Below has 380 - 286 - 6 = 88px; above has 260 - 200 - 6 = 54px -> opens below capped at 88px.
+    expect(panel.style.top).toBe("292px");
+    expect(panel.style.maxHeight).toBe("88px");
+    disposeShort();
   });
 
   /** Hovers, then maximizes the same panel, as the preview's re-render does. */

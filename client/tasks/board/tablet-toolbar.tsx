@@ -186,7 +186,7 @@ export function TabletToolbar(props: {
         <ToolbarButton icon="X" label={strings.closeMenu} theme={theme} onPress={() => setSearchOpen(false)} testID="tablet-search-close" />
       </View> : null}
       {props.filters ? (
-        <View testID="tablet-filter-popover" onAccessibilityEscape={props.filters.onClose} style={{ position: "absolute", top: height + 6, right: filterRight, width: menuWidth(320, scale, props.width - 24), height: Math.min(600, Math.max(0, props.filters.height * 0.8)), borderRadius: 12, ...floatEdge(menuChrome(theme).edge, menuChrome(theme).shadow), backgroundColor: colors.surface1, elevation: 8, paddingBottom: 16, overflow: "hidden", zIndex: 30 }}>
+        <View testID="tablet-filter-popover" onAccessibilityEscape={props.filters.onClose} style={{ position: "absolute", top: height + 6, right: filterRight, width: menuWidth(320, scale, props.width - 24), height: Math.min(600, Math.max(0, Math.min(props.filters.height * 0.8, props.filters.height - 14))), borderRadius: 12, ...floatEdge(menuChrome(theme).edge, menuChrome(theme).shadow), backgroundColor: colors.surface1, elevation: 8, paddingBottom: 16, overflow: "hidden", zIndex: 30 }}>
           <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, height: taskControlHeight(48, scale), borderBottomWidth: HAIRLINE, borderBottomColor: colors.border }}>
             <Text accessibilityRole="header" style={{ flex: 1, fontSize: F.base, fontWeight: "600", color: colors.foreground }}>{strings.filters}</Text>
             <ToolbarButton size={compact ? 28 : 44} icon="X" label={strings.closeMenu} theme={theme} testID="tablet-filter-close" onPress={props.filters.onClose} />

@@ -720,8 +720,12 @@ describe("form", () => {
     await act(async () => fake.api.open(AGENT, "a"));
     layOut(renderer, "details-floating", 220);
     act(() => byTestId(renderer, "details-handle")!.props.onPress());
-    const height = value(flat(byTestId(renderer, "details-floating")!.props.style).height);
-    expect(screen.height - 12 - Number(height)).toBe(preview ? 112 : 24);
+    const frame = flat(byTestId(renderer, "details-floating-frame")!.props.style);
+    const bottom = Number(frame.bottom);
+    const height = Number(value(flat(byTestId(renderer, "details-floating")!.props.style).height));
+    // In card preview the scroller ends at bottom=850 (50px above window bottom), so the panel stays above it with 12px gap.
+    expect(bottom).toBe(preview ? 62 : 12);
+    expect(screen.height - bottom - height).toBe(preview ? 112 : 24);
   });
 
   it.each([360, 640, 798])("aligns the popup to a %i px chat even above a narrower scroller", async (width) => {

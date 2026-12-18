@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useRef } from "react";
 import { Platform, StyleSheet, View, useWindowDimensions } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { CascadeMenu, type MenuSection } from "./cascade-menu";
-import { layoutMenu, MENU_EDGE } from "./menu-model";
+import { layoutMenu, MENU, MENU_EDGE } from "./menu-model";
 import { MenuPopover } from "./menu-popover";
 import { useTasksFontScale } from "../../tasks/typography";
 import { openPointLayer } from "../../web";
@@ -46,19 +46,27 @@ export function PointMenu(props: {
   if (Platform.OS !== "web") {
     return <MenuPopover point={point} sections={sections} theme={props.theme} closeLabel={props.closeLabel} testID={props.testID} onClose={props.onClose} />;
   }
-  const height = layoutMenu(sections, scale).height + 2 * StyleSheet.hairlineWidth;
+  const naturalHeight = layoutMenu(sections, scale).height + 2 * StyleSheet.hairlineWidth;
+  const maxHeight = Math.min(MENU.maxHeight, Math.max(0, window.height - MENU_EDGE * 2));
+  const height = Math.min(naturalHeight, maxHeight);
   const width = Math.min(props.width * Math.max(1, scale), window.width - MENU_EDGE * 2);
   const right = point.x + width + MENU_EDGE > window.width && point.x - width >= MENU_EDGE;
-  const up = point.y + height + MENU_EDGE > window.height && point.y - height >= MENU_EDGE;
+  const roomBelow = window.height - MENU_EDGE - point.y;
+  const roomAbove = point.y - MENU_EDGE;
+  const up = roomBelow < height && roomAbove > roomBelow;
+  const top = up
+    ? Math.max(MENU_EDGE - point.y, -Math.min(height, Math.max(0, roomAbove)))
+    : Math.max(MENU_EDGE - point.y, Math.min(0, window.height - MENU_EDGE - point.y - height));
   return (
     <View ref={anchorRef} collapsable={false} testID={`${props.testID}-anchor`}>
       <CascadeMenu
         sections={sections}
         theme={props.theme}
         width={width}
+        maxHeight={maxHeight}
         fitContent
         submenuWidth={props.submenuWidth}
-        top={up ? -height : 0}
+        top={top}
         align={right ? "right" : "left"}
         onClose={props.onClose}
         ownsKeys

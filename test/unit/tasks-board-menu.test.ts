@@ -18,6 +18,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
 
 import { Dimensions, StyleSheet } from "react-native";
 import { CascadeMenu, MenuBoundsContext } from "../../client/ui/menu/cascade-menu";
+import { PointMenu } from "../../client/ui/menu/point-menu";
 import { MENU, MENU_EDGE, MENU_FOCUS, filterMenuSections, layoutMenu, menuChrome, menuRowHeight, menuSearchHeight, menuWidth, menuKeyReducer, panelMaxHeight, selectableItems, submenuPlacement, type MenuItem, type MenuSection } from "../../client/ui/menu/menu-model";
 import { SORT_GROUPS, SORT_ICONS, projectMenuSections, sortMenuSections } from "../../client/tasks/board/board-menus";
 import { SORT_KEYS, type BoardSort } from "../../client/tasks/board/sort";
@@ -955,6 +956,41 @@ describe("CascadeMenu", () => {
         press("Escape");
         expect(close).toHaveBeenCalledTimes(1);
       } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
+  describe("PointMenu vertical clamping on short web windows", () => {
+    it("caps maxHeight and keeps top inside the viewport when clicking near edges or in short windows", () => {
+      vi.stubGlobal("__rnMockOS", "web");
+      vi.spyOn(Dimensions, "get").mockReturnValue({ width: 1200, height: 220, scale: 1, fontScale: 1 });
+      const items = Array.from({ length: 12 }, (_, index) => ({ key: `item-${index}`, label: `Item ${index}` }));
+      const close = vi.fn();
+      let renderer: TestRenderer.ReactTestRenderer | undefined;
+      try {
+        act(() => {
+          renderer = TestRenderer.create(
+            React.createElement(PointMenu, {
+              point: { x: 200, y: 180 },
+              sections: [{ key: "s", items }],
+              theme: theme(LIGHT),
+              width: 220,
+              closeLabel: "Close",
+              testID: "short-point-menu",
+              onClose: close,
+            }),
+          );
+        });
+        const menu = renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "short-point-menu");
+        const style = StyleSheet.flatten(menu.props.style);
+        // point.y = 180, window.height = 220 -> roomBelow = 32, roomAbove = 172 -> opens upward, top >= MENU_EDGE - point.y (-172)
+        expect(Number(style.top)).toBeGreaterThanOrEqual(MENU_EDGE - 180);
+        expect(180 + Number(style.top)).toBeGreaterThanOrEqual(MENU_EDGE);
+        const panel = renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "menu-panel");
+        expect(StyleSheet.flatten(panel.props.style).maxHeight).toBeLessThanOrEqual(220 - MENU_EDGE * 2);
+      } finally {
+        act(() => renderer?.unmount());
         vi.unstubAllGlobals();
       }
     });
