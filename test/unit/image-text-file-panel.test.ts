@@ -49,14 +49,36 @@ it.each(["web", "ios", "android"])("offers image and text viewers without expand
   const cleanupText = registerTextFilePanel({ addFilePanel });
   const panels = addFilePanel.mock.calls.map(([panel]) => panel);
   const text = panels.find(p => p.id === "text-preview")!;
-  expect(text.files.extensions).toEqual(expect.arrayContaining(["json", "ts", "groovy", "srt"]));
+  const commonText = `txt text log out rst adoc org tex
+    csv tsv
+    json jsonl ndjson json5 jsonc geojson
+    yaml yml toml ini cfg conf properties xml plist lock
+    css scss sass less styl
+    js jsx mjs cjs ts tsx mts cts
+    vue svelte astro
+    py pyi pyx ipynb
+    java kt kts groovy scala gradle
+    swift m mm xcconfig pbxproj xcstrings strings entitlements
+    c h cc cpp hpp cxx hh hxx
+    cs csx fs fsx
+    rb go rs php lua dart r jl pl pm ex exs erl hrl clj hs zig nim v sol
+    sh bash zsh fish ps1 bat cmd
+    sql graphql graphqls gql proto prisma
+    cmake mk tf hcl nix
+    diff patch
+    srt vtt`.split(/\s+/);
+  expect(text.files.extensions).toEqual(expect.arrayContaining(commonText));
   expect(text.files.filenames).toEqual(expect.arrayContaining(["Dockerfile", ".gitignore", "README"]));
+  for (const name of [".env", ".npmrc", ".eslintrc", ".prettierrc"]) {
+    expect(text.files.filenames).toContain(name);
+    expect(previewsAsText("/repo/" + name)).toBe(false);
+  }
   expect(previewsAsText("a.groovy")).toBe(false);
   const images = panels.filter(p => p !== text).flatMap(p => p.files.extensions);
   expect(images.sort()).toEqual(["avif", "bmp", "gif", "ico", "jpeg", "jpg", "png", "svg", "webp"]);
   for (const ext of [...images, "pdf", "html", "htm", "md", "mdx", "icns", "usdz"]) expect(text.files.extensions).not.toContain(ext);
-  const element = (panel: Panel, path: string) => React.createElement(panel.Component, {
-    file: { path, size: 128, watch: () => vi.fn() }, theme, workspaceId: "workspace",
+  const element = (panel: Panel, path: string, size = 128) => React.createElement(panel.Component, {
+    file: { path, size, watch: () => vi.fn() }, theme, workspaceId: "workspace",
   });
   act(() => { renderer = TestRenderer.create(element(panels[0]!, "photo.png")); });
   expect(renderer.root.findByType(Image).props.source.uri).toBe("blob:example");
@@ -72,6 +94,12 @@ it.each(["web", "ios", "android"])("offers image and text viewers without expand
     read.mockReturnValue({ status: "ready", text: "<svg></svg>" });
     act(() => renderer.update(element(panels[1]!, "icon.svg")));
     expect(renderer.root.findByProps({ fill: true }).props.html).toContain("%3Csvg%3E");
+  }
+  for (const panel of panels.filter(p => p.id !== "image-preview")) {
+    read.mockClear();
+    act(() => renderer.update(element(panel, panel === text ? "a.txt" : "icon.svg", 1024 * 1024 + 1)));
+    expect(read).not.toHaveBeenCalled();
+    expect(JSON.stringify(renderer.toJSON())).toContain("1 MiB");
   }
   cleanup?.();
   cleanupText?.();

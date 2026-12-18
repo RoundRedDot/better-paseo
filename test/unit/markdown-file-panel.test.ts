@@ -50,11 +50,11 @@ it.each(["web", "ios", "android"])("renders workspace documents on %s", async (o
   const text = "# Guide\n\n[Next](./next.md)\n\n![Logo](./logo.png)\n\n|a|b|\n|---|---|\n|1|2|\n\n```js\nlet x = 1;\n```";
   read.mockReturnValue({ status: "ready", text });
   let notify!: () => void;
-  const file = { path: "/repo/docs/start.md", size: 1024 * 1024 + 1, watch(fn: () => void) { notify = fn; return vi.fn(); } };
+  const file = { path: "/repo/docs/start.md", size: 5 * 1024 * 1024 + 1, watch(fn: () => void) { notify = fn; return vi.fn(); } };
   const element = () => React.createElement(panel.Component, { file, theme, workspaceId: "workspace" });
   act(() => { renderer = TestRenderer.create(element()); });
   expect(read).not.toHaveBeenCalled();
-  expect(JSON.stringify(renderer.toJSON())).toContain("1 MiB");
+  expect(JSON.stringify(renderer.toJSON())).toContain("5 MiB");
   file.size--;
   await act(async () => notify());
   expect(renderer.root.findByType(MarkdownView).props.variant).toBe("document");

@@ -61,6 +61,7 @@ export const textPanelFiles = {
   extensions: [...TEXT_EXTENSIONS, ...WORKSPACE_TEXT_EXTENSIONS].filter((ext) =>
     !MARKDOWN_EXTENSIONS.has(ext) && !["html", "htm", "svg"].includes(ext)),
   filenames: [...TEXT_NAMES, ...WORKSPACE_PANEL_NAMES, "README", "LICENSE", "CHANGELOG",
+    ".env", ".npmrc", ".eslintrc", ".prettierrc",
     "Makefile", "Dockerfile", "Gemfile", "Procfile", "Podfile", "Rakefile", "Justfile", "Brewfile", "Containerfile"],
 };
 

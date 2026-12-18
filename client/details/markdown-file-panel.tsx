@@ -13,6 +13,7 @@ export function registerMarkdownFilePanel(client: unknown) {
     id: "markdown-preview",
     title: "Better Paseo Markdown",
     files: { extensions: [...MARKDOWN_EXTENSIONS] },
+    maxMiB: 5,
     Content: MarkdownContent,
   });
 }

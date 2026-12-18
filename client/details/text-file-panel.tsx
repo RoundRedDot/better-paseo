@@ -27,13 +27,14 @@ export function registerDocumentPanel(client: unknown, config: {
   id: string;
   title: string;
   files: { extensions: string[]; filenames?: string[] };
+  maxMiB?: number;
   Content: React.ComponentType<DocumentProps>;
 }) {
   if (!client || typeof client !== "object" || !("addFilePanel" in client) ||
       typeof client.addFilePanel !== "function") return;
   if (!("useFileText" in pluginClient) || typeof pluginClient.useFileText !== "function") return;
   const useFileText = pluginClient.useFileText as UseFileText;
-  const { Content, ...panel } = config;
+  const { Content, maxMiB = 1, ...panel } = config;
 
   function Reader({ file, workspaceId, tokens, zh }: Omit<PanelProps, "theme"> & Pick<DocumentProps, "tokens" | "zh">) {
     const state = useFileText(file);
@@ -53,10 +54,10 @@ export function registerDocumentPanel(client: unknown, config: {
       const tokens = useThemeTokens(theme, preferences);
       const zh = resolveLanguage(preferences.language) === "zh";
       const subscribe = useCallback((notify: () => void) => file.watch(notify), [file]);
-      const tooLarge = useSyncExternalStore(subscribe, () => file.size > 1024 * 1024);
+      const tooLarge = useSyncExternalStore(subscribe, () => file.size > maxMiB * 1024 * 1024);
       if (tooLarge) {
         return <Text style={{ padding: 16, color: tokens.foregroundMuted }}>
-          {zh ? "文件超过 1 MiB，请使用内置面板打开" : "File exceeds 1 MiB. Open it in the built-in panel."}
+          {zh ? `文件超过 ${maxMiB} MiB，请使用内置面板打开` : `File exceeds ${maxMiB} MiB. Open it in the built-in panel.`}
         </Text>;
       }
       return <Reader key={file.path} file={file} workspaceId={workspaceId} tokens={tokens} zh={zh} />;
