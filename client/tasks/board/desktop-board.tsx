@@ -1,5 +1,5 @@
 import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { Animated, findNodeHandle, PanResponder, Platform, Pressable, ScrollView, View, type GestureResponderEvent, type FlatList as NativeFlatList, type TextInput as NativeTextInput } from "react-native";
+import { Animated, Dimensions, findNodeHandle, PanResponder, Platform, Pressable, ScrollView, View, type GestureResponderEvent, type FlatList as NativeFlatList, type TextInput as NativeTextInput } from "react-native";
 import { FlatList, Icon, Modal } from "@getpaseo/plugin/client/ui";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -270,7 +270,9 @@ export function DesktopBoard(props: {
   // Too narrow to float beside the lanes: the details rise from the bottom instead, and the lanes make room under them.
   const inSheet = floating && mode === "sheet";
   const [boardInsets, boardInsetProbe] = useSafeInsets("view");
-  const safeBottom = Platform.OS === "ios" ? boardInsets?.bottom ?? 0 : androidContentBottomPad(0);
+  const boardArea = useRef<View>(null);
+  const [bottomClearance, setBottomClearance] = useState(0);
+  const safeBottom = Platform.OS === "ios" ? boardInsets?.bottom ?? 0 : Math.max(0, androidContentBottomPad(0) - bottomClearance);
   const sheetBottom = touch ? TABLET_SHEET.bottomGap + safeBottom : 0;
   const sheetArea = Math.max(0, boardHeight - sheetBottom);
   const lastSheetFit = useRef<number>(SHEET.half);
@@ -872,11 +874,18 @@ export function DesktopBoard(props: {
         </Modal.Content>
       </Modal>
       <View
+        ref={boardArea}
         testID="tasks-board-area"
         style={{ flex: 1, minHeight: 0, flexDirection: "row", overflow: "hidden" }}
         onLayout={(event) => {
           setBoardWidth(Math.floor(event.nativeEvent.layout.width));
           setBoardHeight(Math.floor(event.nativeEvent.layout.height));
+          if (Platform.OS === "android") {
+            // Fabric pageY and the window height share the root coordinate space.
+            boardArea.current?.measure((_x, _y, _width, height, _pageX, pageY) => {
+              setBottomClearance(Math.max(0, Math.round(Dimensions.get("window").height - pageY - height)));
+            });
+          }
         }}
       >
         {Platform.OS === "ios" && mode === "sheet" ? boardInsetProbe : null}

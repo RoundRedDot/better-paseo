@@ -15,7 +15,7 @@ const HANDLE = SHEET_HANDLE.strip;
 /**
  * The details of a board too narrow to float them beside its lanes
  * (`https://github.com/RoundRedDot/better-paseo/blob/f2ab453297c4ccb88a08e2129af0cb3528c4e628/docs/prototypes/task-board-pad.md`): a sheet over the lanes' lower part,
- * not modal and without a scrim, so the lanes above it still scroll and take
+ * non-modal even when dimmed, so the lanes above it still scroll and take
  * a click. Half height leaves the lanes' top in view; full leaves a strip.
  * Only the handle drags it (the content scrolls); a tap on the handle
  * switches the two heights, a drag down from half closes it.
@@ -439,6 +439,21 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
   if (!tokens) return panel;
   return (
     <>
+      {Platform.OS === "android" ? (
+        <Animated.View
+          testID="board-sheet-scrim"
+          pointerEvents="none"
+          style={{
+            position: "absolute", top: 0, bottom: 0, left: 0, right: 0, zIndex: 18,
+            backgroundColor: "black",
+            opacity: Animated.add(shift, slide).interpolate({
+              inputRange: [0, Math.max(1, full * 0.5), Math.max(2, full)],
+              outputRange: [0.2, 0.2, 0],
+              extrapolate: "clamp",
+            }),
+          }}
+        />
+      ) : null}
       {/* Match the exposed height with the same native values that slide the body under the clip. */}
       <Animated.View
         testID="board-sheet-shadow"

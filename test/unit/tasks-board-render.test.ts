@@ -3777,15 +3777,26 @@ describe("Tasks board, desktop", () => {
     }
   });
 
-  it.each([["ios", 34], ["android", 48], ["android", 24], ["android", 16], ["android", 0]] as const)("on a short %s tablet board uses the safe inset and opens task details above the overview", async (os, inset) => {
+  it.each([
+    ["ios", 34, 0], ["android", 48, 0], ["android", 24, 0], ["android", 16, 0], ["android", 0, 0],
+    ["android", 24, 24], ["android", 24, 10],
+  ] as const)("on a short %s tablet board accounts for inset %i and host clearance %i", async (os, inset, clearance) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     const { TurboModuleRegistry } = await import("react-native");
     const safeArea = vi.spyOn(TurboModuleRegistry, "get").mockImplementation(((name: string) =>
       name === "RNCSafeAreaContext" ? { getConstants: () => ({ initialWindowMetrics: { insets: { bottom: inset } } }) } : null) as typeof TurboModuleRegistry.get);
     const timings = holdTimings();
     try {
-      act(() => { renderer = TestRenderer.create(screen(false)); });
+      const { Dimensions } = await import("react-native");
       const area = 496;
+      let hostGap: number = clearance;
+      const board = {
+        measure: (read: (x: number, y: number, w: number, h: number, pageX: number, pageY: number) => void) =>
+          read(0, 0, 678, area, 0, Dimensions.get("window").height - hostGap - area),
+      };
+      act(() => { renderer = TestRenderer.create(screen(false), {
+        createNodeMock: (element) => (element.props as { testID?: string }).testID === "tasks-board-area" ? board : null,
+      }); });
       layOut(678, area);
       if (os === "ios") {
         const probe = hostsById("board-inset-probe")[0]!;
@@ -3795,10 +3806,14 @@ describe("Tasks board, desktop", () => {
       mountFrames();
       timings.finish(timings.slide().at(-1)!);
       const style = (id: string) => StyleSheet.flatten(hostsById(id)[0]!.props.style);
-      const usable = area - inset - 4;
+      const usable = area - (inset - clearance) - 4;
       const full = usable - 8;
       const height = () => style("board-sheet-body").height - (timings.sheetValue() as unknown as { __value: number }).__value;
-      expect(style("board-sheet-clip")).toMatchObject({ left: 8, right: 8, bottom: inset + 4 });
+      expect(style("board-sheet-clip")).toMatchObject({ left: 8, right: 8, bottom: inset - clearance + 4 });
+      if (os === "android") {
+        expect(hostsById("board-sheet-scrim")[0]?.props.pointerEvents).toBe("none");
+        expect(style("board-sheet-scrim").zIndex).toBeLessThan(style("board-sheet-shadow").zIndex);
+      }
       expect(height()).toBe(Math.round(usable * 0.58));
       expect(style("sidebar-stats")).toMatchObject({ borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth });
       expect(style("sidebar-groups")).toMatchObject({ borderRadius: 0, borderWidth: 0 });
@@ -3812,6 +3827,11 @@ describe("Tasks board, desktop", () => {
       mountFrames();
       timings.finish(timings.sheet().at(-1)!);
       expect(height()).toBe(full);
+      if (clearance) {
+        hostGap = 0;
+        layOut(680, area);
+        expect(style("board-sheet-clip").bottom).toBe(inset + 4);
+      }
     } finally {
       safeArea.mockRestore();
       timings.restore();
