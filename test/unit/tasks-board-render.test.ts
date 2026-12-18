@@ -10025,8 +10025,9 @@ describe("Tasks sidebar entry", () => {
       expect(reset.props.dataSet.bctip).toBe("Clear filters");
       act(() => count.props.onHoverIn());
       const frame = StyleSheet.flatten(reset.props.style);
+      expect(frame).toMatchObject({ width: frame.height, borderRadius: frame.height / 2 });
       expect(StyleSheet.flatten(count.props.style)).toMatchObject({
-        height: frame.height, borderRadius: frame.borderRadius, paddingHorizontal: (frame.width - 16) / 2,
+        height: frame.height, borderRadius: 7, paddingHorizontal: (frame.width - 16) / 2,
       });
       act(() => reset.props.onPress());
       expect(renderer!.root.findAllByType(Modal)).toHaveLength(0);
