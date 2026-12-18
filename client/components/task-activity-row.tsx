@@ -1,12 +1,26 @@
-import React, { useContext, useState } from "react";
+import React, { useContext, useMemo, useState } from "react";
 import { StyleSheet } from "react-native";
 import type { ExtendedThemeTokens } from "./theme-tokens";
-import { TaskList, TaskListPreview, taskListCopyText } from "./task-list";
+import {
+  TaskList,
+  TaskListPreview,
+  taskListCopyText,
+  taskListTranslated,
+  taskListTranslationFields,
+} from "./task-list";
 import { DisclosureHeader, RowIcon } from "../ui/disclosure-header";
 import { FadeIn } from "../ui/fade-in";
 import type { TodoActivity } from "../state/todo-timeline";
 import { BlockPlacementContext } from "../details/contracts";
 import type { TaskListData } from "../../shared/contracts";
+import { TranslationGroup, translationGroupState, type TranslationFields } from "../translation/group";
+import {
+  inlineTranslationLoading,
+  InlineTranslateButtonWithTokens,
+  type InlineTranslationState,
+} from "../translation/inline";
+import { useTranslationSettingsState } from "../translation/settings-store";
+import { SelectionTranslationScope } from "../translation/ui";
 
 interface TaskActivityRowProps {
   /** What the update changed (`deriveTodoActivities`); empty when nothing named did. */
@@ -51,10 +65,50 @@ const styles = StyleSheet.create({
  * that list the way a tool row previews its output. Only the newest update
  * draws its checklist open (`state/todo-timeline.ts`).
  */
-export function TaskActivityRow({ activities, data, tokens, compact = false, translationAgentId }: TaskActivityRowProps) {
+export function TaskActivityRow(props: TaskActivityRowProps) {
+  const placement = useContext(BlockPlacementContext);
+  const agentId = props.translationAgentId ?? placement?.agentId;
+  if (!agentId) return <TaskActivityRowContent {...props} translationAgentId={agentId} />;
+  const fields = taskListTranslationFields(props.data);
+  const content = (
+    <TranslationGroup agentId={agentId} fields={fields}>
+      {(states) => (
+        <TaskActivityRowContent
+          {...props}
+          translationAgentId={agentId}
+          translations={states}
+          translationGroup={translationGroupState(states)}
+        />
+      )}
+    </TranslationGroup>
+  );
+  return (
+    <SelectionTranslationScope agentId={agentId} kind="tool_output" streaming={false}>
+      {content}
+    </SelectionTranslationScope>
+  );
+}
+
+function TaskActivityRowContent({
+  activities,
+  data,
+  tokens,
+  compact = false,
+  translationAgentId,
+  translations,
+  translationGroup,
+}: TaskActivityRowProps & {
+  translations?: TranslationFields;
+  translationGroup?: InlineTranslationState;
+}) {
   const [expanded, setExpanded] = useState(false);
   const placement = useContext(BlockPlacementContext);
-  const agentId = translationAgentId ?? placement?.agentId;
+  const translationSettings = useTranslationSettingsState();
+  const rowTranslation = translationSettings.status === "ready" && !translationSettings.values.enabled ? undefined : translationGroup;
+  const translateAction = rowTranslation && !expanded && !rowTranslation.active
+    ? { ...rowTranslation, toggle: () => { setExpanded(true); rowTranslation.toggle(); } }
+    : rowTranslation;
+  const copyData = useMemo(() => taskListTranslated(data, translations), [data, translations]);
   const first = activities[0];
   const done = data.tasks.filter((task) => task.status === "completed").length;
   const meta: string[] = [];
@@ -71,7 +125,7 @@ export function TaskActivityRow({ activities, data, tokens, compact = false, tra
         detailsTitle={label || "Tasks"}
         detailsSubtitle={meta}
         detailsIcon={first ? ACTIVITY_ICON[first.type] : "ListChecks"}
-        copyItems={() => [{ id: "text", label: "Copy", icon: "Copy", text: taskListCopyText(data) }]}
+        copyItems={() => [{ id: "text", label: "Copy", icon: "Copy", text: taskListCopyText(copyData) }]}
         expanded={expanded}
         onToggle={() => setExpanded((prev) => !prev)}
         tokens={tokens}
@@ -80,12 +134,34 @@ export function TaskActivityRow({ activities, data, tokens, compact = false, tra
         verb={verb}
         target={target}
         meta={meta}
+        actions={translateAction ? (
+          <InlineTranslateButtonWithTokens
+            state={translateAction}
+            tokens={tokens}
+            timeline
+            size={24}
+            testID="task-list-translate"
+          />
+        ) : undefined}
+        actionsOnTouch={Boolean(rowTranslation)}
+        overlayActions
+        actionsActive={inlineTranslationLoading(rowTranslation)}
         accessibilityLabel={label || `Tasks ${done}/${data.tasks.length}`}
-        previewContent={() => <TaskListPreview data={data} tokens={tokens} compact={compact} translationAgentId={agentId} />}
+        previewContent={() => <TaskListPreview data={data} tokens={tokens} compact={compact} translationAgentId={translationAgentId} />}
       />
       {expanded ? (
         <FadeIn style={styles.body}>
-          <BlockPlacementContext.Provider value={null}><TaskList data={data} tokens={tokens} compact={compact} translationAgentId={agentId} /></BlockPlacementContext.Provider>
+          <BlockPlacementContext.Provider value={null}>
+            <TaskList
+              data={data}
+              tokens={tokens}
+              compact={compact}
+              hideHeader
+              translationAgentId={translationAgentId}
+              translations={translations}
+              translationGroup={translationGroup}
+            />
+          </BlockPlacementContext.Provider>
         </FadeIn>
       ) : null}
     </>

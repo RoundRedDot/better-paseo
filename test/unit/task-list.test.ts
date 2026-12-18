@@ -423,6 +423,22 @@ describe("an earlier checklist update", () => {
     expect(wrapToggle(root)!.props.accessibilityLabel).toBe("Wrap lines");
     expect(titles(sideways(root)[0]!).map((node) => node.props.numberOfLines)).toEqual([0, 0, 0]);
   });
+
+  it("omits the inner Tasks header when expanded in the timeline", () => {
+    const root = mount(React.createElement(TaskActivityRow, {
+      activities: [{ type: "created", count: data.tasks.length }],
+      data,
+      tokens,
+    })).root;
+    act(() => root.findByType(DisclosureHeader).props.onToggle());
+    const texts = root.findAll((node) => String(node.type) === "Text").map((node) =>
+      node.children.filter((part) => typeof part === "string").join(""),
+    );
+    expect(texts).not.toContain("Tasks");
+    expect(texts.filter((text) => text === "1/3")).toHaveLength(1);
+    expect(titles(root).length).toBe(data.tasks.length);
+    expect(popOut(root)).toHaveLength(0);
+  });
 });
 
 describe("the timeline checklist's surface", () => {

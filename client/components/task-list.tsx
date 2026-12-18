@@ -63,6 +63,8 @@ interface TaskListProps {
    * line wrap off each title stays on one line and the body scrolls sideways.
    */
   full?: boolean;
+  /** Omit the inner header when an outer row (`TaskActivityRow`) already owns it. */
+  hideHeader?: boolean;
   /** Conversation owning this checklist, enabling inline and selection translation. */
   translationAgentId?: string;
   /** Shared translated fields provided by an outer wrapper (such as `TaskListPreview`). */
@@ -100,7 +102,7 @@ const NEXT_STATUS: Record<TaskStatus, TaskStatus> = {
 };
 
 /** Build per-task translation fields so each item stays aligned with its status row. */
-function taskListTranslationFields(data: TaskListData): TranslationField[] {
+export function taskListTranslationFields(data: TaskListData): TranslationField[] {
   const fields: TranslationField[] = [];
   const phase = data.phaseName && data.phaseName !== "Checklist Progress" ? data.phaseName : null;
   if (phase?.trim()) fields.push({ id: "phase", text: phase, kind: "tool_output" });
@@ -111,7 +113,7 @@ function taskListTranslationFields(data: TaskListData): TranslationField[] {
   return fields;
 }
 
-function taskListTranslated(data: TaskListData, states: TranslationFields | undefined): TaskListData {
+export function taskListTranslated(data: TaskListData, states: TranslationFields | undefined): TaskListData {
   if (!states) return data;
   const phase = data.phaseName && data.phaseName !== "Checklist Progress"
     ? translatedField(states, "phase", data.phaseName)
@@ -178,6 +180,7 @@ function TaskListContent({
   onToggleTask,
   panel: shared,
   full = false,
+  hideHeader = false,
   translationAgentId,
   translations,
   translationGroup,
@@ -199,7 +202,7 @@ function TaskListContent({
     [scope, web],
   );
   const { blockDetails, language, timelineLevel } = useEnhancerPreferences();
-  const detailsEnabled = blockDetails && placement !== null && !full;
+  const detailsEnabled = blockDetails && placement !== null && !full && !hideHeader;
   const detailed = timelineLevel === "detailed";
   const [{ level, listExpanded, toggledTitles }, dispatch] = useReducer(disclosureReducer, timelineLevel, initialDisclosure);
   if (level !== timelineLevel) dispatch({ level: timelineLevel });
@@ -209,7 +212,7 @@ function TaskListContent({
   const [expandedBlockedId, setExpandedBlockedId] = useState<string | null>(null);
   const [pressedTaskId, setPressedTaskId] = useState<string | null>(null);
   const unwrapped = full && !usePreviewWraps();
-  const own = useTaskListPanel(!shared && !full && !detailsEnabled);
+  const own = useTaskListPanel(!shared && !full && !hideHeader && !detailsEnabled);
   const panel = shared ?? own;
   const translationSettings = useTranslationSettingsState();
   const rowTranslation = translationSettings.status === "ready" && !translationSettings.values.enabled ? undefined : translationGroup;
@@ -526,7 +529,7 @@ function TaskListContent({
             copyItems={() => [{ id: "text", label: "Copy", icon: "Copy", text: taskListCopyText(copyData) }]} />
           </View>
         </BlockPlacementContext.Provider>
-      ) : full ? null : placement || longPress ? (
+      ) : full || hideHeader ? null : placement || longPress ? (
         <Pressable ref={setHeader} {...rowHover} accessible={!!placement}
           accessibilityRole={placement ? "button" : undefined}
           accessibilityState={placement ? { expanded: listExpanded } : undefined}
@@ -541,7 +544,7 @@ function TaskListContent({
       )}
 
       {!full && translationGroup ? <InlineTranslationNoticeWithTokens state={translationGroup} tokens={tokens} /> : null}
-      {(full || !placement || listExpanded ? tasks : []).map((task, index) => {
+      {(full || hideHeader || !placement || listExpanded ? tasks : []).map((task, index) => {
         const isDone = task.status === "completed";
         const isActive = task.status === "in_progress";
         const isBlocked = task.status === "blocked";
@@ -636,7 +639,7 @@ function TaskListContent({
         copyItems={[{ id: "text", label: "Copy", icon: "Copy", text: taskListCopyText(copyData) }]}
         expanded={listExpanded} tokens={tokens} onOpen={(form) => detailsApi.open(placement!.agentId, detailsKey, { form })}
         onToggle={toggleList} onClose={closeMenu} /> : null}
-      {shared || full ? null : <TaskListPanel panel={own} data={data} tokens={tokens} compact={compact} translationAgentId={translationAgentId} />}
+      {shared || full || hideHeader ? null : <TaskListPanel panel={own} data={data} tokens={tokens} compact={compact} translationAgentId={translationAgentId} />}
     </View>
   );
 }
