@@ -42,7 +42,7 @@ export function previewsAsText(path: string): boolean {
 // Hand these to Paseo's image or source panel by path only. They never
 // authorize a text read, including when a symlink leads out of the workspace.
 const WORKSPACE_PANEL_EXTENSIONS = new Set([
-  "png", "jpg", "jpeg", "gif", "webp",
+  "png", "jpg", "jpeg", "gif", "webp", "icns", "usdz",
   "groovy", "cxx", "hh", "hxx", "csx", "fs", "fsx",
   "r", "jl", "pl", "pm", "ex", "exs", "erl", "hrl", "clj", "hs", "zig", "nim", "v", "sol",
   "astro", "styl", "graphqls", "gql", "prisma", "ipynb", "pyi", "pyx", "bat", "cmd",

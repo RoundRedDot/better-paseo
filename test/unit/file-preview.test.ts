@@ -791,9 +791,9 @@ describe("file links in the timeline", () => {
     });
   };
 
-  it("opens a workspace image in inline code beside the chat", async () => {
-    const path = "/repo/docs/assets/avatar.png";
-    renderChat("docs/assets/avatar.png", true, true, "See `docs/assets/avatar.png`");
+  it.each(["docs/assets/avatar.png", "macos/Resources/AppIcon.icns", "macos/Resources/Model.usdz"])("opens an inline workspace path beside the chat (%s)", async (relative) => {
+    const path = "/repo/" + relative;
+    renderChat(relative, true, true, "See `" + relative + "`");
     await pressLink(path);
     expect(state.read).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", path, workspaceDirectory: "/repo", skipContentInWorkspace: true });
     expect(state.open).toHaveBeenCalledExactlyOnceWith(
@@ -813,8 +813,8 @@ describe("file links in the timeline", () => {
     },
   );
 
-  it("keeps the path action for a workspace-only type outside the workspace", async () => {
-    const path = "/tmp/output.png";
+  it.each(["png", "icns", "usdz"])("keeps the path action outside the workspace (%s)", async (extension) => {
+    const path = "/tmp/output." + extension;
     state.read.mockResolvedValueOnce({ path, text: null, bytes: 0, error: "Not a text file type", errorKind: "unsupported", inWorkspace: false });
     renderChat(path);
     await pressLink(path);
