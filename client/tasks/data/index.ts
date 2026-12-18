@@ -1035,8 +1035,8 @@ export function withUnreadMark(card: TaskCard, unreadAt: number | undefined, rea
  * it moves to the running lane with the running ring, so the board does not
  * read it as finished while its work goes on. Its own turn has ended
  * (`waitingOnSubtasks`), so Stop targets its active Paseo descendants, and its
- * timer counts its subtasks' work instead of a turn. A failed parent stays in review: its
- * failure needs a person first.
+ * timer counts its subtasks' work instead of a turn. A failed parent moves only for a
+ * running child. A permission request or waiting count alone leaves it in review.
  *
  * The daemon's `waitingOn` counts the same way, as Paseo's own `waiting`
  * bucket does: background work the agent started (a background shell, a
@@ -1045,11 +1045,12 @@ export function withUnreadMark(card: TaskCard, unreadAt: number | undefined, rea
  * either, though none of that work is a subtask listed on its card.
  */
 export function withActiveSubtasks(card: TaskCard): TaskCard {
-  if ((card.lane !== "review" && card.lane !== "done") || card.status === "failed") return card;
-  // A failure (marked read, it is done) stays where it is: what it waits on does not make it run.
-  const waiting = (card.waitingOn ?? 0) > 0 && !card.error;
-  if (!waiting && !card.children.some((child) => child.status === "running" || child.status === "needs_input")) return card;
-  return { ...card, lane: "running", status: "running", readable: false, waitingOnSubtasks: true };
+  if (card.lane !== "review" && card.lane !== "done") return card;
+  const failed = card.status === "failed";
+  // A waiting count alone does not override a failure, even after it is marked read.
+  const waiting = !failed && !card.error && (card.waitingOn ?? 0) > 0;
+  if (!waiting && !card.children.some((child) => child.status === "running" || (!failed && child.status === "needs_input"))) return card;
+  return { ...card, lane: "running", status: "running", readable: false, waitingOnSubtasks: true, ...(failed ? { failedWhileWaiting: true } : null) };
 }
 
 /**
@@ -1059,7 +1060,7 @@ export function withActiveSubtasks(card: TaskCard): TaskCard {
  */
 export function withArchived(card: TaskCard, archived: "agent" | "workspace" | null, workspaceArchiveState?: "archived" | "unknown"): TaskCard {
   if (!archived) return card;
-  const { waitingOnSubtasks: _waiting, ...rest } = card;
+  const { waitingOnSubtasks: _waiting, failedWhileWaiting: _failed, ...rest } = card;
   return { ...rest, lane: "archived", status: "archived", readable: false, archived, ...(workspaceArchiveState ? { workspaceArchiveState } : null) };
 }
 
@@ -1109,6 +1110,7 @@ function shallowCardEqual(left: TaskCard | undefined, right: TaskCard): boolean 
     left.errorOccurredAt === right.errorOccurredAt &&
     left.stoppedManually === right.stoppedManually &&
     left.waitingOnSubtasks === right.waitingOnSubtasks &&
+    left.failedWhileWaiting === right.failedWhileWaiting &&
     left.waitingOn === right.waitingOn &&
     left.openTab === right.openTab &&
     left.stoppable === right.stoppable &&
@@ -2267,7 +2269,7 @@ function createStore(api: PaseoApi): TaskStore {
   function belongsToActiveList(key: string, agent: PaseoAgent): boolean | undefined {
     if (key === STATUS_KEY) return !isArchived(agent) && ["running", "initializing", "error"].includes(agent.status);
     if (key === ATTENTION_KEY) return !isArchived(agent) && Boolean(agent.requiresAttention);
-    // A failure asks for review first (`withActiveSubtasks`), read or not.
+    // Only a running child can promote a failed task, not the waiting list.
     if (key === WAITING_KEY) return !isArchived(agent) && !agent.lastError && waitsOnWork(agent);
     return undefined;
   }

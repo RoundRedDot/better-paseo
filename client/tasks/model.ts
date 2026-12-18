@@ -260,12 +260,14 @@ export interface TaskCard {
   /** Direct children only; grandchildren unfold on the child's own card. */
   children: TaskChild[];
   /**
-   * The agent is idle but a subtask still runs or waits for input, or the
+   * The agent has settled but a subtask still runs or waits for input, or the
    * daemon still counts work it waits on (`waitingOn`), so the task is not
    * done: the card sits in the running lane with the running ring while its
    * own turn has ended. `turnRunning` tells the two apart.
    */
   waitingOnSubtasks?: boolean;
+  /** Keep the parent failure visible even when the daemon supplied no error text. */
+  failedWhileWaiting?: boolean;
   /** The daemon's count of pending work and agent notifications. It does not identify stop targets. */
   waitingOn?: number;
   /** Some client reports an open tab for it (`paseo.open-agent-tab.*` is "true"). */

@@ -99,7 +99,8 @@ export function oracleLanes(agents: readonly PaseoAgent[], workspaceList: readon
       const child = cards.get(raw.id);
       const parent = parentId ? cards.get(parentId) : undefined;
       if (!child || !parent || child.lane === "archived") continue;
-      if ((child.lane === "running" || child.lane === "needs_input") && (parent.lane === "review" || parent.lane === "done") && !parent.failed) {
+      if (parent.lane !== "review" && parent.lane !== "done") continue;
+      if (child.lane === "running" || (child.lane === "needs_input" && !parent.failed)) {
         cards.set(parent.id, { ...parent, lane: "running", reason: `child ${raw.id.slice(0, 8)} still ${child.lane}` });
         changed = true;
       }

@@ -434,8 +434,8 @@ export function cardLayout(card: TaskCard, fields: CardSettings, compact: boolea
     timer: compact || fields.timer,
     context: turnRunning(card) && ratio !== null && (compact ? ratio > 0.8 : fields.context),
     subtasks: fields.subtasks && card.children.length > 0,
-    // Review: a failure or a manual stop. Done: the board's "Stopped manually" after a stop the daemon filed as idle.
-    failure: (card.lane === "review" || card.lane === "done") && !!card.error,
+    // A running child changes the lane, but the parent still owns its failure.
+    failure: (card.lane === "review" || card.lane === "done" || card.failedWhileWaiting === true) && !!card.error,
     permission: card.lane === "needs_input" && card.permission !== null,
   };
 }
@@ -817,7 +817,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   }, [hovered, menuOpen]);
 
   // A failed card stands out in danger red; the highlight and the sidebar's card still win.
-  const failed = card.status === "failed";
+  const failed = card.status === "failed" || card.failedWhileWaiting === true;
   // A finger on a phone card paints its press tint, kept while its menu is open.
   const lit = hovered || menuAt !== null;
   // A card never scales, so reduced motion changes nothing here.

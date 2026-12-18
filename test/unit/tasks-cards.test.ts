@@ -5781,6 +5781,16 @@ describe("TaskCardView chrome", () => {
     expect(tree.root.findAll((node) => node.props.testID === "task-card-error-action")).toHaveLength(0);
   });
 
+  it("keeps a failed parent red while its children run, even without error text", async () => {
+    const tokens = buildTaskTokens(LIGHT.colors);
+    const card = { ...sample("sample-running"), waitingOnSubtasks: true, failedWhileWaiting: true, error: null };
+    const tree = await render(cardElement(card));
+    expect(flat(hostByTestId(tree.root, "task-card-sample-running").props.style).borderColor).toBe(tokens.card.failedBorder);
+    await act(async () => tree.update(cardElement({ ...card, error: "Worker failed" })));
+    const reason = tree.root.find((node) => (node.type as unknown) === "Text" && node.props.children === "Worker failed");
+    expect(flat(reason.props.style).color).toBe(tokens.danger);
+  });
+
   it("tints a failed card in danger red, unless it is the sidebar's card", async () => {
     const tokens = buildTaskTokens(LIGHT.colors);
     const failed = { ...sample("sample-done"), lane: "review" as const, status: "failed" as const, error: "You've hit your session limit" };

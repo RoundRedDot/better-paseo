@@ -7801,7 +7801,8 @@ describe("Tasks data store", () => {
       const mounted = await mountTasks(fake, "all");
       const lanes = () => withSubagentCards(mounted.current.lanes);
       try {
-        await act(async () => { await vi.waitFor(() => expect(lanes().review.cards).toHaveLength(3)); });
+        await act(async () => { await vi.waitFor(() => expect(lanes().review.cards.map(card => card.id).sort()).toEqual(["a", "b"])); });
+        expect(mounted.current.byId.get("parent")).toMatchObject({ lane: "running", failedWhileWaiting: true });
         expect(lanes().review.cards.every(card => card.readable)).toBe(true);
         let release!: (value: typeof marks) => void;
         const old = new Promise<typeof marks>(resolve => { release = resolve; });
@@ -7813,7 +7814,7 @@ describe("Tasks data store", () => {
         await act(async () => mounted.current.refreshReads());
         await act(async () => release([]));
         expect(lanes().done.cards).toMatchObject([{ id: "a", status: "failed", readable: false }]);
-        expect(lanes().review.cards.map(card => card.id).sort()).toEqual(["b", "parent"]);
+        expect(lanes().review.cards.map(card => card.id).sort()).toEqual(["b"]);
         marks.push(mark("b"), { agentId: "parent", readAt });
         await act(async () => mounted.current.refreshReads());
         expect(lanes().review.cards).toHaveLength(0);
@@ -8121,7 +8122,9 @@ describe("Tasks data store", () => {
       const settled = doneParent([child("done"), child("unread"), child("failed")]);
       expect(withActiveSubtasks(settled)).toBe(settled);
       const failed = { ...doneParent([child("running")]), lane: "review" as const, status: "failed" as const, error: "API error" };
-      expect(withActiveSubtasks(failed)).toBe(failed);
+      expect(withActiveSubtasks(failed)).toMatchObject({ lane: "running", status: "running", waitingOnSubtasks: true, failedWhileWaiting: true, error: "API error", readable: false });
+      const blocked = { ...failed, children: [child("needs_input")] };
+      expect(withActiveSubtasks(blocked)).toBe(blocked);
       const working = { ...doneParent([child("running")]), lane: "running" as const, status: "running" as const };
       expect(withActiveSubtasks(working)).toBe(working);
       // A failure marked read is done, its reason kept: what it waits on does not make it run.

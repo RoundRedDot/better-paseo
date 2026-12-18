@@ -180,6 +180,22 @@ describe.skipIf(!paseoBin())("lanes through real turns", () => {
     expect(path_(task.id)).toEqual(["running", "review", "archived"]);
   });
 
+  it("keeps a failed parent running until its last child stops", async () => {
+    const parent = await start("hold:500 fail");
+    await lane(parent.id, "review", "failed");
+    const first = await start("wait", { parent });
+    const last = await start("wait", { parent });
+    await lane(first.id, "running");
+    await lane(last.id, "running");
+    await lane(parent.id, "running", "running");
+    await other.daemon.cancelAgent(first.id);
+    await board.until(() => expect(card(first.id)?.lane).not.toBe("running"), 30_000);
+    expect(card(parent.id)).toMatchObject({ lane: "running", waitingOnSubtasks: true, failedWhileWaiting: true });
+    await other.daemon.cancelAgent(last.id);
+    await lane(parent.id, "review", "failed");
+    expect(path_(parent.id)).toEqual(["running", "review", "running", "review"]);
+  });
+
   it("keeps a parent running while its subtask runs, then puts both in review", async () => {
     const parent = await start("hold:200");
     await lane(parent.id, "review");
