@@ -363,6 +363,10 @@ describe("task question dialog", () => {
       const current = { ...hosted(studio({ color: "sky", glyph: "Laptop", display: "name" })), providerLabel: "Claude", modelLabel: "Opus" };
       current.location = { ...current.location, branch: "feat/pill" };
       await mount(current);
+      const pills = host("task-question-context").findAll((node) =>
+        typeof node.type === "string" && /^task-question-(host|model|branch)$/.test(node.props.testID),
+      );
+      expect(pills.map((node) => node.props.testID)).toEqual(["task-question-host", "task-question-model", "task-question-branch"]);
       const tokens = taskTokens(theme as never);
       for (const [id, text] of [["task-question-host", "Studio"], ["task-question-model", "Opus"], ["task-question-branch", "feat/pill"]] as const) {
         expect(flat(host(id)).boxShadow ?? "").not.toContain(tokens.card.buttonShadowHover);
