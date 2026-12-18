@@ -30,6 +30,7 @@ import { embeddedFontsRpc } from "./shared/font-rpc";
 import { markBitmapsRpc } from "./shared/mark-rpc";
 import { setMarkLoader } from "./client/components/marks";
 import { contributeTasks } from "./client/tasks/contribute";
+import { registerHtmlFilePanel } from "./client/details/html-file-panel";
 import { registerPdfFilePanel } from "./client/details/host-frames";
 import {
   LiveToolCallRenderer,
@@ -323,6 +324,7 @@ export default function contribute(hostContext: PluginClientContext) {
   const removeTasks = contributeTasks(client);
   // Paseo 0.21+: DocumentFrame PDF preview panel for workspace .pdf files.
   const removePdfFilePanel = registerPdfFilePanel(client);
+  const removeHtmlFilePanel = registerHtmlFilePanel(client);
 
   // Bench builds send this load's timing marks to the daemon machine.
   const stopLoadTrace = scheduleLoadTraceDump(client);
@@ -334,6 +336,7 @@ export default function contribute(hostContext: PluginClientContext) {
     stopPreferenceRead();
     stopPreferenceWatch();
     removePdfFilePanel?.();
+    removeHtmlFilePanel?.();
     removeTasks();
     removeSettings();
     removeUpdateIndicator?.();
