@@ -1826,6 +1826,12 @@ function DesktopLaneView(props: DesktopLaneProps) {
   useEffect(() => {
     if (!canFold) lastTap.current = null;
   }, [canFold]);
+  // Browsers select text on the second mouse down, before onPress folds the lane.
+  const foldMouseProps = canFold && Platform.OS === "web" ? {
+    onMouseDown(event: React.MouseEvent) {
+      if (event.button === 0 && event.detail === 2) event.preventDefault();
+    },
+  } : null;
   const pressBlank = (event: GestureResponderEvent) => {
     const { pageX, pageY, detail } = event.nativeEvent as GestureResponderEvent["nativeEvent"] & { detail?: number };
     blankTap.tap(() => {
@@ -1987,7 +1993,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
             if (!board.params.query.trim() && isHistoryLane(lane.id) && lane.hasMore && !lane.loading) board.tasks.loadMoreDone();
           }}
           ListEmptyComponent={
-            <Pressable accessible={false} disabled={!canFold} {...blankTap.pressIn} onPress={pressBlank} testID={`lane-empty-${lane.id}`}>
+            <Pressable accessible={false} disabled={!canFold} {...blankTap.pressIn} {...foldMouseProps} onPress={pressBlank} testID={`lane-empty-${lane.id}`}>
               <BoardEmptyState
                 theme={theme}
                 icon={LANE_EMPTY_ICON[lane.id]}
@@ -2006,7 +2012,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
                 <LoadMoreRow shown={count} sortedLoadedOnly={sortsLoadedOnly(board.params.sort)} loading={lane.loading} onPress={board.tasks.loadMoreDone} theme={theme} strings={strings} />
               ) : null}
               <LaneFilterHint board={board} lane={lane.id} count={props.hidden} theme={theme} />
-              {props.onBlank ? <Pressable accessible={false} {...blankTap.pressIn} onPress={canFold ? pressBlank : blankTap.tap(props.onBlank)} testID={`lane-blank-${lane.id}`} style={{ flexGrow: 1, minHeight: 48 }} /> : null}
+              {props.onBlank ? <Pressable accessible={false} {...blankTap.pressIn} {...foldMouseProps} onPress={canFold ? pressBlank : blankTap.tap(props.onBlank)} testID={`lane-blank-${lane.id}`} style={{ flexGrow: 1, minHeight: 48 }} /> : null}
               <LaneRoomSpacer room={props.room} lane={lane.id} />
             </>
           }

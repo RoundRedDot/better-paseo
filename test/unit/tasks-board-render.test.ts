@@ -1993,6 +1993,17 @@ describe("Tasks board, desktop", () => {
       });
     };
     for (const id of ["lane-empty-done", "lane-blank-done"]) {
+      const { onMouseDown } = hostsById(id)[0]!.props;
+      if (os === "web") {
+        const preventDefault = vi.fn();
+        onMouseDown({ button: 0, detail: 1, preventDefault });
+        onMouseDown({ button: 2, detail: 2, preventDefault });
+        expect(preventDefault).not.toHaveBeenCalled();
+        onMouseDown({ button: 0, detail: 2, preventDefault });
+        expect(preventDefault).toHaveBeenCalledOnce();
+      } else {
+        expect(onMouseDown).toBeUndefined();
+      }
       press(id, 1, 40);
       press(id, 1);
       expect(rememberedCollapsed("host-1")).toEqual([]);
@@ -2058,6 +2069,7 @@ describe("Tasks board, desktop", () => {
       act(() => { renderer = TestRenderer.create(screen(false, { q: "ring" })); });
       layOut(1600);
       expect(hostsById("lane-empty-done")[0]!.props.disabled).toBe(true);
+      expect(hostsById("lane-empty-done")[0]!.props.onMouseDown).toBeUndefined();
       act(() => hostsById("empty-lanes-toggle")[0]!.props.onPress());
       expect(rememberedCollapsed("host-1")).toEqual(["needs_input", "review"]);
     } finally {
