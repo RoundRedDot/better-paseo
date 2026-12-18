@@ -154,7 +154,7 @@ function layer(contentLeft: number, contentWidth: number, viewportWidth = 1600, 
   const content = { getBoundingClientRect: () => ({ left: contentLeft, right: contentLeft + contentWidth }) };
   const viewport = { top: 64, bottom: 800 };
   const anchor = {
-    closest: vi.fn((selector: string): typeof content | { getBoundingClientRect: () => typeof viewport } | null => selector === "[data-window-content]"
+    closest: vi.fn((selector: string): typeof content | { getBoundingClientRect: () => typeof viewport } | null => selector.includes("[data-window-content]")
       ? { getBoundingClientRect: () => viewport } : content),
     getBoundingClientRect: () => ({ left: contentLeft - 8, right: contentLeft - 8 + anchorWidth, top: anchorTop, bottom: anchorTop + 26 }),
   };
@@ -408,6 +408,24 @@ describe("maximizing a hover preview", () => {
     expect(panel.hidePopover).toHaveBeenCalledTimes(2);
   });
 
+  it("stays inside an embedded detail-chat container when maximized", () => {
+    const { panel, anchor, close, release } = layer(1080, 480);
+    release();
+    const content = anchor.closest("[data-bcroot]");
+    const detailChat = { getBoundingClientRect: () => ({ top: 152, bottom: 780 }) };
+    anchor.closest.mockImplementation((selector) => {
+      if (selector === "[data-bcroot]") return content;
+      if (selector === '[data-testid="detail-chat"], [data-window-content]') return detailChat;
+      return null;
+    });
+    const dispose = openPreviewLayer(panel, anchor, close, { maximized: true });
+    expect(panel.style.top).toBe("168px");
+    expect(panel.style.height).toBe("596px");
+    expect(panel.style.left).toBe("1080px");
+    expect(panel.style.width).toBe("480px");
+    dispose();
+  });
+
   /** Hovers, then maximizes the same panel, as the preview's re-render does. */
   function maximize() {
     const hover = layer(200, 700);
@@ -608,7 +626,7 @@ describe("moving and resizing a hover preview", () => {
     const content = { getBoundingClientRect: () => ({ left: 200, right: 900 }) };
     const viewport = { getBoundingClientRect: () => ({ top: 64, bottom: 800, left: 0, right: 1600 }) };
     const anchor = {
-      closest: vi.fn((selector: string) => selector === "[data-window-content]" ? viewport : content),
+      closest: vi.fn((selector: string) => selector.includes("[data-window-content]") ? viewport : content),
       getBoundingClientRect: () => ({ left: 192, right: 216, top: 100, bottom: 126 }),
     };
     const panel = Object.assign(panelEvents, {

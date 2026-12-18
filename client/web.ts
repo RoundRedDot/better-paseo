@@ -608,7 +608,7 @@ export function openPreviewLayer(node: unknown, anchor: unknown, close: () => vo
   const panel = node as HTMLElement;
   const row = anchor as HTMLElement;
   const content = row.closest<HTMLElement>(`[${PLUGIN_ROOT_ATTRIBUTE}]`);
-  const viewport = options.maximized ? row.closest<HTMLElement>("[data-window-content]") : null;
+  const viewport = options.maximized ? row.closest<HTMLElement>('[data-testid="detail-chat"], [data-window-content]') : null;
   const view = panel.ownerDocument.defaultView!;
   panel.setAttribute("popover", "manual");
   panel.style.position = "fixed";
