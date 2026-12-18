@@ -46,7 +46,7 @@ it.each(["web", "ios", "android"])("renders workspace documents on %s", async (o
   expect(registerMarkdownFilePanel({})).toBeUndefined();
   expect(registerMarkdownFilePanel({ addFilePanel })).toBe(cleanup);
   const panel = addFilePanel.mock.calls[0]![0];
-  expect(panel).toMatchObject({ id: "markdown-preview", files: { extensions: ["md"] } });
+  expect(panel).toMatchObject({ id: "markdown-preview", files: { extensions: ["md", "markdown", "mdx", "mdown", "mkd"] } });
   const text = "# Guide\n\n[Next](./next.md)\n\n![Logo](./logo.png)\n\n|a|b|\n|---|---|\n|1|2|\n\n```js\nlet x = 1;\n```";
   read.mockReturnValue({ status: "ready", text });
   let notify!: () => void;

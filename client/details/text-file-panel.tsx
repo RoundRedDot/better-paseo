@@ -1,0 +1,81 @@
+import React, { useCallback, useMemo, useSyncExternalStore } from "react";
+import { ScrollView, Text } from "react-native";
+import type { PluginTheme } from "@getpaseo/plugin";
+import * as pluginClient from "@getpaseo/plugin/client";
+import { textPanelFiles } from "../../shared/text-file-rpc";
+import { useThemeTokens, type ExtendedThemeTokens } from "../components/theme-tokens";
+import { resolveLanguage } from "../i18n/settings-strings";
+import { useEnhancerPreferences } from "../preferences";
+import { PreviewLines } from "../ui/preview-lines";
+
+type FileHandle = { path: string; size: number; watch(listener: () => void): () => void };
+type PanelProps = { file: FileHandle; theme: PluginTheme; workspaceId: string };
+type UseFileText = (file: FileHandle) =>
+  | { status: "loading" }
+  | { status: "ready"; text: string }
+  | { status: "error"; error: Error };
+
+export type DocumentProps = {
+  path: string;
+  workspaceId: string;
+  tokens: ExtendedThemeTokens;
+  zh: boolean;
+  text: string;
+};
+
+export function registerDocumentPanel(client: unknown, config: {
+  id: string;
+  title: string;
+  files: { extensions: string[]; filenames?: string[] };
+  Content: React.ComponentType<DocumentProps>;
+}) {
+  if (!client || typeof client !== "object" || !("addFilePanel" in client) ||
+      typeof client.addFilePanel !== "function") return;
+  if (!("useFileText" in pluginClient) || typeof pluginClient.useFileText !== "function") return;
+  const useFileText = pluginClient.useFileText as UseFileText;
+  const { Content, ...panel } = config;
+
+  function Reader({ file, workspaceId, tokens, zh }: Omit<PanelProps, "theme"> & Pick<DocumentProps, "tokens" | "zh">) {
+    const state = useFileText(file);
+    if (state.status !== "ready") {
+      return <Text style={{ padding: 16, color: tokens.foregroundMuted }}>
+        {state.status === "error" ? state.error.message : zh ? "正在加载…" : "Loading…"}
+      </Text>;
+    }
+    return <Content path={file.path} workspaceId={workspaceId} tokens={tokens} zh={zh} text={state.text} />;
+  }
+
+  const unregister: () => void = client.addFilePanel({
+    ...panel,
+    icon: "FileText",
+    Component({ file, theme, workspaceId }: PanelProps) {
+      const preferences = useEnhancerPreferences();
+      const tokens = useThemeTokens(theme, preferences);
+      const zh = resolveLanguage(preferences.language) === "zh";
+      const subscribe = useCallback((notify: () => void) => file.watch(notify), [file]);
+      const tooLarge = useSyncExternalStore(subscribe, () => file.size > 1024 * 1024);
+      if (tooLarge) {
+        return <Text style={{ padding: 16, color: tokens.foregroundMuted }}>
+          {zh ? "文件超过 1 MiB，请使用内置面板打开" : "File exceeds 1 MiB. Open it in the built-in panel."}
+        </Text>;
+      }
+      return <Reader key={file.path} file={file} workspaceId={workspaceId} tokens={tokens} zh={zh} />;
+    },
+  });
+  return unregister;
+}
+
+function TextContent({ text, tokens }: DocumentProps) {
+  const lines = useMemo(() => text.split("\n"), [text]);
+  const { size, lineHeight } = tokens.typography.mono;
+  return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 12 }}>
+    <PreviewLines text={text} lines={lines} tokens={tokens}
+      style={{ color: tokens.foreground, fontFamily: tokens.fontMono, fontSize: size, lineHeight }} />
+  </ScrollView>;
+}
+
+export function registerTextFilePanel(client: unknown) {
+  return registerDocumentPanel(client, {
+    id: "text-preview", title: "Better Paseo Text", files: textPanelFiles, Content: TextContent,
+  });
+}

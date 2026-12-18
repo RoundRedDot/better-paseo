@@ -1,5 +1,5 @@
 import React, { useCallback, useState, useSyncExternalStore } from "react";
-import { Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { selectionColorProps } from "../components/text-selection";
 import * as pluginClient from "@getpaseo/plugin/client";
 import { hostLanguage, useHostLanguageVersion } from "../i18n/host-language";
@@ -18,7 +18,7 @@ type UseFileText = (file: FileHandle) =>
   | { status: "error"; error: Error };
 
 export function registerHtmlFilePanel(client: unknown) {
-  if (Platform.OS !== "web" || !client || typeof client !== "object" ||
+  if (!client || typeof client !== "object" ||
       !("addFilePanel" in client) || typeof client.addFilePanel !== "function") return;
   const Frame = hostHtmlFrame();
   if (!Frame || !("useFileText" in pluginClient) || typeof pluginClient.useFileText !== "function") return;

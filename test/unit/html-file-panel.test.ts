@@ -24,12 +24,11 @@ afterEach(() => {
   read.mockReset();
 });
 
-it("offers a web-only file panel and passes large HTML unchanged to the sandbox", () => {
+it.each(["web", "ios", "android"])("passes large HTML unchanged to the sandbox on %s", (os) => {
   const cleanup = vi.fn();
   const addFilePanel = vi.fn((_panel: { Component: React.ComponentType<any> }) => cleanup);
-  platform.__rnMockOS = "ios";
-  expect(registerHtmlFilePanel({ addFilePanel })).toBeUndefined();
-  platform.__rnMockOS = "web";
+  platform.__rnMockOS = os;
+  expect(registerHtmlFilePanel({})).toBeUndefined();
   expect(registerHtmlFilePanel({ addFilePanel })).toBe(cleanup);
   expect(addFilePanel).toHaveBeenCalledTimes(1);
   const panel = addFilePanel.mock.calls[0]![0];

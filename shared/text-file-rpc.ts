@@ -2,7 +2,7 @@ import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 import { isNetworkOrDevicePath } from "./network-path";
 
-const MARKDOWN_EXTENSIONS = new Set(["md", "markdown", "mdx", "mdown", "mkd"]);
+export const MARKDOWN_EXTENSIONS = new Set(["md", "markdown", "mdx", "mdown", "mkd"]);
 
 /**
  * Types the plugin can read as text for its own details panel. Passing
@@ -41,18 +41,28 @@ export function previewsAsText(path: string): boolean {
 
 // Hand these to Paseo's image or source panel by path only. They never
 // authorize a text read, including when a symlink leads out of the workspace.
-const WORKSPACE_PANEL_EXTENSIONS = new Set([
-  "png", "jpg", "jpeg", "gif", "webp", "icns", "usdz",
+const WORKSPACE_TEXT_EXTENSIONS = [
   "groovy", "cxx", "hh", "hxx", "csx", "fs", "fsx",
   "r", "jl", "pl", "pm", "ex", "exs", "erl", "hrl", "clj", "hs", "zig", "nim", "v", "sol",
   "astro", "styl", "graphqls", "gql", "prisma", "ipynb", "pyi", "pyx", "bat", "cmd",
   "xcconfig", "pbxproj", "xcstrings", "strings", "entitlements", "mk",
   "tf", "hcl", "nix", "lock", "jsonc", "geojson", "tex", "srt", "vtt",
+];
+const WORKSPACE_PANEL_EXTENSIONS = new Set([
+  ...WORKSPACE_TEXT_EXTENSIONS, "png", "jpg", "jpeg", "gif", "webp", "icns", "usdz",
 ]);
 const WORKSPACE_PANEL_NAMES = new Set([
   ".gitignore", ".gitattributes", ".gitmodules", ".dockerignore", ".editorconfig", ".prettierignore",
   "podfile", "rakefile", "justfile", "brewfile", "containerfile",
 ]);
+
+// File panels use exact filenames. This selector never grants chat RPC access.
+export const textPanelFiles = {
+  extensions: [...TEXT_EXTENSIONS, ...WORKSPACE_TEXT_EXTENSIONS].filter((ext) =>
+    !MARKDOWN_EXTENSIONS.has(ext) && !["html", "htm", "svg"].includes(ext)),
+  filenames: [...TEXT_NAMES, ...WORKSPACE_PANEL_NAMES, "README", "LICENSE", "CHANGELOG",
+    "Makefile", "Dockerfile", "Gemfile", "Procfile", "Podfile", "Rakefile", "Justfile", "Brewfile", "Containerfile"],
+};
 
 export function workspacePanelOnly(path: string): boolean {
   if (isNetworkOrDevicePath(path)) return false;

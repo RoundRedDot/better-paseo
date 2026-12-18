@@ -30,6 +30,8 @@ import { embeddedFontsRpc } from "./shared/font-rpc";
 import { markBitmapsRpc } from "./shared/mark-rpc";
 import { setMarkLoader } from "./client/components/marks";
 import { contributeTasks } from "./client/tasks/contribute";
+import { registerImageFilePanel } from "./client/details/image-file-panel";
+import { registerTextFilePanel } from "./client/details/text-file-panel";
 import { registerHtmlFilePanel } from "./client/details/html-file-panel";
 import { registerPdfFilePanel } from "./client/details/host-frames";
 import { registerMarkdownFilePanel } from "./client/details/markdown-file-panel";
@@ -326,6 +328,8 @@ export default function contribute(hostContext: PluginClientContext) {
   // Paseo 0.21+: DocumentFrame PDF preview panel for workspace .pdf files.
   const removePdfFilePanel = registerPdfFilePanel(client);
   const removeHtmlFilePanel = registerHtmlFilePanel(client);
+  const removeImageFilePanel = registerImageFilePanel(client);
+  const removeTextFilePanel = registerTextFilePanel(client);
   const removeMarkdownFilePanel = registerMarkdownFilePanel(client);
 
   // Bench builds send this load's timing marks to the daemon machine.
@@ -340,6 +344,8 @@ export default function contribute(hostContext: PluginClientContext) {
     removePdfFilePanel?.();
     removeHtmlFilePanel?.();
     removeMarkdownFilePanel?.();
+    removeTextFilePanel?.();
+    removeImageFilePanel?.();
     removeTasks();
     removeSettings();
     removeUpdateIndicator?.();

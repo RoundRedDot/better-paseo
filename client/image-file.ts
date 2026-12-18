@@ -131,7 +131,7 @@ export interface ImageFile {
  * costs an RPC. The daemon holds the same list and refuses anything outside
  * it, because that side is the one handing bytes to an `<img>`.
  */
-const IMAGE_EXTENSIONS = new Set([
+export const IMAGE_EXTENSIONS = new Set([
   "png",
   "jpg",
   "jpeg",
