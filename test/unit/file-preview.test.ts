@@ -106,8 +106,8 @@ describe("readTextFile", () => {
     expect(await readTextFile(file("big.log", "x".repeat(65)), 64)).toMatchObject({ errorKind: "too_large", bytes: 65 });
     expect(MAX_TEXT_BYTES).toBe(1024 * 1024);
   });
-  it("allows HTML up to 10 MB while other text stays at 1 MB", async () => {
-    const limit = 10 * 1024 * 1024;
+  it("allows HTML up to 20 MiB while other text stays at 1 MB", async () => {
+    const limit = 20 * 1024 * 1024;
     const html = "x".repeat(limit);
     expect(await previewTextFile(file("page.html", html))).toMatchObject({ bytes: limit, text: html });
     expect(await previewTextFile(file("large.HTM", html + "x"))).toMatchObject({ errorKind: "too_large", bytes: limit + 1 });
@@ -675,11 +675,11 @@ describe("file links in the timeline", () => {
     act(() => panel.unmount());
   });
 
-  it.each([["huge.html", "HTML 文件超过 10 MB"], ["huge.md", "文件超过 1 MB"]] as const)(
+  it.each([["huge.html", "HTML 文件超过 20 MiB"], ["huge.md", "文件超过 1 MB"]] as const)(
     "shows the applicable size limit for %s on touch", async (name, message) => {
       updateEnhancerPreferences({ blockDetails: true, language: "zh" });
       const path = `/tmp/${name}`;
-      state.read.mockResolvedValueOnce({ path, text: null, bytes: 11 * 1024 * 1024, error: "Too large to preview", errorKind: "too_large" });
+      state.read.mockResolvedValueOnce({ path, text: null, bytes: 21 * 1024 * 1024, error: "Too large to preview", errorKind: "too_large" });
       render(`[Preview](${path})`);
       await pressLink(path);
       expect(state.error).toHaveBeenCalledWith(expect.stringContaining(message));
@@ -704,11 +704,11 @@ describe("file links in the timeline", () => {
     expect(state.browser).toHaveBeenCalledWith({ cwd: "", path: "/tmp/report.HTM", browser: true });
     expect(state.read).not.toHaveBeenCalled();
 
-    // Large (>10 MB) desktop HTML falls back to opening in the default browser instead of erroring.
+    // Large (>20 MiB) desktop HTML falls back to opening in the default browser instead of erroring.
     act(() => renderer?.unmount());
     state.browser.mockClear();
     state.htmlFrame = true;
-    state.read.mockResolvedValueOnce({ path: "/tmp/huge.html", text: null, bytes: 11 * 1024 * 1024, error: "Too large to preview", errorKind: "too_large" });
+    state.read.mockResolvedValueOnce({ path: "/tmp/huge.html", text: null, bytes: 21 * 1024 * 1024, error: "Too large to preview", errorKind: "too_large" });
     render("[Huge](/tmp/huge.html)");
     await pressLink("/tmp/huge.html");
     expect(state.browser).toHaveBeenCalledWith({ cwd: "", path: "/tmp/huge.html", browser: true });

@@ -9,7 +9,7 @@ import { isPdfPath, previewsAsText, type TextFileErrorKind } from "../shared/tex
  */
 export const MAX_TEXT_BYTES = 1024 * 1024;
 // Self-contained HTML previews often embed images as data URLs.
-export const MAX_HTML_BYTES = 10 * 1024 * 1024;
+export const MAX_HTML_BYTES = 20 * 1024 * 1024;
 /** Cap for base64-encoded PDF payloads sent over RPC for outside-workspace preview. */
 export const MAX_PDF_BYTES = 10 * 1024 * 1024;
 

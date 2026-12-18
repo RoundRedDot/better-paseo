@@ -55,7 +55,7 @@ const FILE_ERRORS: Record<TextFileErrorKind, { en: string; zh: string }> = {
 };
 
 const STRINGS = {
-  htmlTooLarge: { en: "The HTML file is larger than 10 MB", zh: "HTML 文件超过 10 MB" },
+  htmlTooLarge: { en: "The HTML file is larger than 20 MiB", zh: "HTML 文件超过 20 MiB" },
   loading: { en: "Loading…", zh: "正在读取…" },
 };
 
