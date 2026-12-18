@@ -104,13 +104,15 @@ describe("readTextFile", () => {
     expect(await readTextFile(file("nul.txt", Buffer.from([0x61, 0x00, 0x62])))).toMatchObject({ errorKind: "binary" });
     expect(await readTextFile(file("latin1.txt", Buffer.from([0x61, 0xe9, 0x62])))).toMatchObject({ errorKind: "binary" });
     expect(await readTextFile(file("big.log", "x".repeat(65)), 64)).toMatchObject({ errorKind: "too_large", bytes: 65 });
-    expect(MAX_TEXT_BYTES).toBe(1024 * 1024);
+    expect(MAX_TEXT_BYTES).toBe(2 * 1024 * 1024);
   });
-  it("allows HTML up to 20 MiB while other text stays at 1 MB", async () => {
+  it("allows HTML up to 20 MiB and other text up to 2 MiB", async () => {
     const limit = 20 * 1024 * 1024;
     const html = "x".repeat(limit);
     expect(await previewTextFile(file("page.html", html))).toMatchObject({ bytes: limit, text: html });
     expect(await previewTextFile(file("large.HTM", html + "x"))).toMatchObject({ errorKind: "too_large", bytes: limit + 1 });
+    const exact = "é".repeat(1024 * 1024);
+    expect(await previewTextFile(file("exact.txt", exact))).toMatchObject({ bytes: MAX_TEXT_BYTES, text: exact });
     const medium = "x".repeat(MAX_TEXT_BYTES + 1);
     expect(await previewTextFile(file("page.HTM", medium))).toMatchObject({ text: medium });
     expect(await previewTextFile(file("notes.txt", medium))).toMatchObject({ errorKind: "too_large" });
@@ -675,7 +677,7 @@ describe("file links in the timeline", () => {
     act(() => panel.unmount());
   });
 
-  it.each([["huge.html", "HTML 文件超过 20 MiB"], ["huge.md", "文件超过 1 MB"]] as const)(
+  it.each([["huge.html", "HTML 文件超过 20 MiB"], ["huge.md", "文件超过 2 MiB"]] as const)(
     "shows the applicable size limit for %s on touch", async (name, message) => {
       updateEnhancerPreferences({ blockDetails: true, language: "zh" });
       const path = `/tmp/${name}`;

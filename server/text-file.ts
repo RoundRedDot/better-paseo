@@ -1,13 +1,13 @@
 import { open, realpath, stat, type FileHandle } from "node:fs/promises";
 import { isHtmlPath } from "../shared/file-rpc";
-import { isPdfPath, previewsAsText, type TextFileErrorKind } from "../shared/text-file-rpc";
+import { TEXT_PREVIEW_MIB, isPdfPath, previewsAsText, type TextFileErrorKind } from "../shared/text-file-rpc";
 
 /**
  * Past this the panel would hold more text than anyone reads in it, and the
  * whole file travels through the relay on every open. The editor is one press
  * away for anything larger.
  */
-export const MAX_TEXT_BYTES = 1024 * 1024;
+export const MAX_TEXT_BYTES = TEXT_PREVIEW_MIB * 1024 * 1024;
 // Self-contained HTML previews often embed images as data URLs.
 export const MAX_HTML_BYTES = 20 * 1024 * 1024;
 /** Cap for base64-encoded PDF payloads sent over RPC for outside-workspace preview. */

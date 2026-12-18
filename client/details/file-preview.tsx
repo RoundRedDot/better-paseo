@@ -4,7 +4,7 @@ import { useRpc } from "../debug/use-rpc";
 import * as pluginClient from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { isHtmlPath, revealPathRpc } from "../../shared/file-rpc";
-import { isMarkdownPath, isPdfPath, isSvgPath, pdfFileRpc, previewsAsText, textFileRpc, workspacePanelOnly, type TextFileErrorKind } from "../../shared/text-file-rpc";
+import { TEXT_PREVIEW_MIB, isMarkdownPath, isPdfPath, isSvgPath, pdfFileRpc, previewsAsText, textFileRpc, workspacePanelOnly, type TextFileErrorKind } from "../../shared/text-file-rpc";
 import { copyOpenerFallback, fileOpenError } from "../i18n/file-open-error";
 import { BlockPlacementContext, DetailsShellContext, type BlockEntry, type Detent, type DetailsShellValue, type DetailsZoom } from "./contracts";
 import { FloatingPanel } from "./shell/floating-panel";
@@ -49,7 +49,7 @@ const FILE_ERRORS: Record<TextFileErrorKind, { en: string; zh: string }> = {
   missing: { en: "The file does not exist on the daemon host", zh: "daemon 主机上没有这个文件" },
   ambiguous: { en: "Multiple matching files in workspace; specify a fuller path", zh: "工作区内存在多个同名文件，请指定更完整的路径" },
   not_file: { en: "Not a file", zh: "不是文件" },
-  too_large: { en: "The file is larger than 1 MB; open it in the editor", zh: "文件超过 1 MB，请用编辑器打开" },
+  too_large: { en: `The file exceeds ${TEXT_PREVIEW_MIB} MiB. Open it in the editor.`, zh: `文件超过 ${TEXT_PREVIEW_MIB} MiB，请用编辑器打开` },
   binary: { en: "Not a text file", zh: "不是文本文件" },
   read_failed: { en: "Could not read the file", zh: "无法读取文件" },
 };

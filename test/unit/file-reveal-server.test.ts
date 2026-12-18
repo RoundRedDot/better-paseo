@@ -953,9 +953,9 @@ describe("automatic file.image and file.stat stay within the current workspace",
       await expect(read({ cwd: ws, path: join(ws, "blocks.ts") })).resolves.toMatchObject({
         errorKind: "missing",
       });
-      // skipContentInWorkspace skips reading text body (even for >1 MB files) when inside workspace.
+      // skipContentInWorkspace skips reading text body (even for >2 MiB files) when inside workspace.
       const largeLog = join(ws, "client", "big.log");
-      await writeFile(largeLog, "x".repeat(1024 * 1024 + 16));
+      await writeFile(largeLog, "x".repeat(2 * 1024 * 1024 + 16));
       await expect(read({ cwd: ws, path: largeLog, workspaceDirectory: ws, skipContentInWorkspace: true })).resolves.toMatchObject({
         path: largeLog, inWorkspace: true, text: null, error: null,
       });

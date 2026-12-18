@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useState, useSyncExternalStore } from "rea
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import * as pluginClient from "@getpaseo/plugin/client";
-import { textPanelFiles } from "../../shared/text-file-rpc";
+import { TEXT_PREVIEW_MIB, textPanelFiles } from "../../shared/text-file-rpc";
 import { useThemeTokens, type ExtendedThemeTokens } from "../components/theme-tokens";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { useEnhancerPreferences } from "../preferences";
@@ -102,6 +102,7 @@ function PlainText({ text, tokens }: DocumentProps) {
 
 export function registerTextFilePanel(client: unknown) {
   return registerDocumentPanel(client, {
+    maxMiB: TEXT_PREVIEW_MIB,
     id: "text-preview", title: "Better Paseo Text", files: textPanelFiles, Content: TextContent,
   });
 }

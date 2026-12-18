@@ -92,7 +92,7 @@ it.each(["web", "ios", "android"])("offers image and text viewers without expand
   act(() => renderer.root.findByType(Image).props.onError());
   expect(renderer.root.findAllByType(Image)).toHaveLength(0);
   read.mockReturnValue({ status: "ready", text: "hello world" });
-  act(() => renderer.update(element(text, "a.txt")));
+  act(() => renderer.update(element(text, "a.txt", 2 * 1024 * 1024)));
   expect(JSON.stringify(renderer.toJSON())).toContain("hello world");
   if (os !== "web") {
     read.mockReturnValue({ status: "ready", text: "<svg></svg>" });
@@ -100,10 +100,11 @@ it.each(["web", "ios", "android"])("offers image and text viewers without expand
     expect(renderer.root.findByProps({ fill: true }).props.html).toContain("%3Csvg%3E");
   }
   for (const panel of panels.filter(p => p.id !== "image-preview")) {
+    const limit = panel === text ? 2 : 1;
     read.mockClear();
-    act(() => renderer.update(element(panel, panel === text ? "a.txt" : "icon.svg", 1024 * 1024 + 1)));
+    act(() => renderer.update(element(panel, panel === text ? "a.txt" : "icon.svg", limit * 1024 * 1024 + 1)));
     expect(read).not.toHaveBeenCalled();
-    expect(JSON.stringify(renderer.toJSON())).toContain("1 MiB");
+    expect(JSON.stringify(renderer.toJSON())).toContain(`${limit} MiB`);
   }
   cleanup?.();
   cleanupText?.();
@@ -117,7 +118,7 @@ it.each(["web", "ios", "android"])("renders structured files and switches to the
   const { Component } = addFilePanel.mock.calls[0]![0];
   const show = (path: string, text: string) => {
     read.mockReturnValue({ status: "ready", text });
-    const view = React.createElement(Component, { file: { path, size: text.length, watch: () => vi.fn() }, theme });
+    const view = React.createElement(Component, { file: { path, size: 2 * 1024 * 1024, watch: () => vi.fn() }, theme });
     act(() => { renderer = TestRenderer.create(view); });
   };
   const snapshot = () => JSON.stringify(renderer.toJSON());

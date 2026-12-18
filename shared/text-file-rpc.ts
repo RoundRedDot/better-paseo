@@ -2,6 +2,8 @@ import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 import { isNetworkOrDevicePath } from "./network-path";
 
+export const TEXT_PREVIEW_MIB = 2;
+
 export const MARKDOWN_EXTENSIONS = new Set(["md", "markdown", "mdx", "mdown", "mkd"]);
 
 /**
