@@ -27,11 +27,9 @@ import { useTimelineActionVisibility } from "../ui/timeline-actions";
 import { bindPreviewPointer } from "../web";
 import { BlockPlacementContext } from "../details/contracts";
 import { useEnhancerPreferences, type TimelineLevel } from "../preferences";
-import type { SettingsLanguagePreference } from "../i18n/settings-strings";
 import { detailsApi } from "../details/details-store";
 import { RowMenu, type RowMenuAnchor } from "../details/row-menu";
 import { selectionColorProps } from "./text-selection";
-import { toolbarLabel } from "../i18n/toolbar-strings";
 import { TranslationGroup, translatedField, translationGroupState, type TranslationField, type TranslationFields } from "../translation/group";
 import { inlineTranslationLoading, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
 import {
@@ -81,31 +79,29 @@ const PROGRESS_STROKE = 2;
 const RING = 10;
 
 /**
- * Shared checklist header progress badge (`1/4` + progress ring, or `4/4 All done`
+ * Shared checklist header progress badge (`1/4` + progress ring, or `4/4`
  * + green check circle) used by both live `TaskList` and earlier `TaskActivityRow`.
  */
 export function TaskProgressMeta({
   completedCount,
   totalCount,
   tokens,
-  language,
+  meta = tokens.typography.block.meta,
   prefix,
   spacer = false,
 }: {
   completedCount: number;
   totalCount: number;
   tokens: ExtendedThemeTokens;
-  language: SettingsLanguagePreference;
+  meta?: { size: number; lineHeight: number };
   prefix?: string;
   spacer?: boolean;
 }) {
   const allDone = totalCount > 0 && completedCount === totalCount;
-  const allDoneLabel = toolbarLabel("All done", language);
-  const { block } = tokens.typography;
   const countStyle = {
     fontFamily: tokens.fontMono,
-    fontSize: block.meta.size,
-    lineHeight: block.meta.lineHeight,
+    fontSize: meta.size,
+    lineHeight: meta.lineHeight,
     fontVariant: ["tabular-nums"] as ("tabular-nums")[],
     color: tokens.foregroundMuted,
     ...unselectable,
@@ -121,11 +117,6 @@ export function TaskProgressMeta({
       <Text selectable={false} style={countStyle}>
         {`${completedCount}/${totalCount}`}
       </Text>
-      {allDone ? (
-        <Text selectable={false} numberOfLines={1} style={[countStyle, { color: tokens.success, flexShrink: 1 }]}>
-          {allDoneLabel}
-        </Text>
-      ) : null}
       {allDone ? (
         <Icon name="CircleCheck" size={PROGRESS_SIZE} color={tokens.success} />
       ) : (
@@ -198,8 +189,7 @@ export function taskListTranslated(data: TaskListData, states: TranslationFields
  * per task in the same status slot as a tool's icon, so a checklist lines up
  * with the calls around it. No frame, no fill. The only motion is the
  * `RunningDot` of the task in progress; the ring jumps to its value, and a
- * finished list trades it for a checked circle and adds "All done" after the
- * count. The header keeps its "Tasks" label even when the reader
+ * finished list trades it for a checked circle. The header keeps its "Tasks" label even when the reader
  * chose icon-only rows: a bare `6/6` reads as nothing.
  *
  * Detailed timelines show the list with every title wrapped. Other levels
@@ -264,7 +254,7 @@ function TaskListContent({
     },
     [scope, web],
   );
-  const { blockDetails, language, timelineLevel } = useEnhancerPreferences();
+  const { blockDetails, timelineLevel } = useEnhancerPreferences();
   const detailsEnabled = blockDetails && placement !== null && !full && !hideHeader;
   const detailed = timelineLevel === "detailed";
   const [{ level, listExpanded, toggledTitles }, dispatch] = useReducer(disclosureReducer, timelineLevel, initialDisclosure);
@@ -369,14 +359,6 @@ function TaskListContent({
           color: tokens.foreground,
           ...unselectable,
         },
-        headerCount: {
-          fontFamily: tokens.fontMono,
-          fontSize: block.meta.size,
-          lineHeight: block.meta.lineHeight,
-          fontVariant: ["tabular-nums"],
-          color: tokens.foregroundMuted,
-          ...unselectable,
-        },
         phase: {
           flex: 1,
           minWidth: 0,
@@ -387,10 +369,6 @@ function TaskListContent({
           ...unselectable,
         },
         spacer: { flex: 1 },
-        allDone: {
-          color: tokens.success,
-          flexShrink: 1,
-        },
         ring: {
           width: RING,
           height: RING,
@@ -485,32 +463,6 @@ function TaskListContent({
   const phase = rawPhase && translations ? translatedField(translations, "phase", rawPhase) : rawPhase;
   const loading = inlineTranslationLoading(translationGroup);
   const copyData = useMemo(() => taskListTranslated(data, translations), [data, translations]);
-  const allDoneLabel = toolbarLabel("All done", language);
-  const progress = (
-    <>
-      <Text selectable={false} style={styles.headerCount}>
-        {`${completedCount}/${totalCount}`}
-      </Text>
-      {allDone ? (
-        <Text selectable={false} numberOfLines={1} style={[styles.headerCount, styles.allDone]}>
-          {allDoneLabel}
-        </Text>
-      ) : null}
-    </>
-  );
-  // At the row's end: a ring while tasks remain, a checked circle once done.
-  const mark = allDone ? (
-    <Icon name="CircleCheck" size={PROGRESS_SIZE} color={tokens.success} />
-  ) : (
-    <ProgressRing
-      value={completedCount}
-      max={totalCount}
-      size={PROGRESS_SIZE}
-      stroke={PROGRESS_STROKE}
-      color={tokens.accent}
-      trackColor={tokens.v2.surface2}
-    />
-  );
 
   const popAction = panel.pop
     ? <ToolbarButton icon="PictureInPicture2" label="Open tasks in a window" onPress={panel.pop} tokens={tokens} />
@@ -537,8 +489,7 @@ function TaskListContent({
       ) : (
         <View style={styles.spacer} />
       )}
-      {progress}
-      {mark}
+      <TaskProgressMeta completedCount={completedCount} totalCount={totalCount} tokens={tokens} meta={block.meta} />
       <TooltipSideContext.Provider value="auto"><TooltipAlignContext.Provider value="end"><TimelineToolbarContext.Provider value>
         {translateAction ? (
           <View {...focusProps} pointerEvents={showActions ? "auto" : "none"}
@@ -571,9 +522,9 @@ function TaskListContent({
           <View ref={setHeader}>
             <DisclosureHeader expanded={listExpanded} onToggle={toggleList}
             tokens={tokens} compact={compact} verb="Tasks" keepVerb
-            accessibilityLabel={`Tasks ${completedCount}/${totalCount}${allDone ? `, ${allDoneLabel}` : ""}`}
+            accessibilityLabel={`Tasks ${completedCount}/${totalCount}`}
             icon={<RowIcon name="ListChecks" />} detailsTitle="Tasks" detailsSubtitle={[`${completedCount}/${totalCount}`]}
-            metaLead={<><View style={styles.spacer} />{progress}{mark}</>}
+            metaLead={<TaskProgressMeta completedCount={completedCount} totalCount={totalCount} tokens={tokens} meta={block.meta} spacer />}
             actions={translateAction ? (
               <InlineTranslateButtonWithTokens
                 state={translateAction}

@@ -14,8 +14,6 @@ import { FadeIn } from "../ui/fade-in";
 import type { TodoActivity } from "../state/todo-timeline";
 import { BlockPlacementContext } from "../details/contracts";
 import type { TaskListData } from "../../shared/contracts";
-import { useEnhancerPreferences } from "../preferences";
-import { toolbarLabel } from "../i18n/toolbar-strings";
 import { TranslationGroup, translationGroupState, type TranslationFields } from "../translation/group";
 import {
   inlineTranslationLoading,
@@ -106,7 +104,6 @@ function TaskActivityRowContent({
 }) {
   const [expanded, setExpanded] = useState(false);
   const placement = useContext(BlockPlacementContext);
-  const { language } = useEnhancerPreferences();
   const translationSettings = useTranslationSettingsState();
   const rowTranslation = translationSettings.status === "ready" && !translationSettings.values.enabled ? undefined : translationGroup;
   const translateAction = rowTranslation && !expanded && !rowTranslation.active
@@ -148,7 +145,6 @@ function TaskActivityRowContent({
             completedCount={done}
             totalCount={total}
             tokens={tokens}
-            language={language}
             prefix={extraCount}
             spacer={target === undefined}
           />
@@ -165,11 +161,7 @@ function TaskActivityRowContent({
         actionsOnTouch={Boolean(rowTranslation)}
         overlayActions
         actionsActive={inlineTranslationLoading(rowTranslation)}
-        accessibilityLabel={
-          label
-            ? `${label}, ${done}/${total}${allDone ? `, ${toolbarLabel("All done", language)}` : ""}`
-            : `Tasks ${done}/${total}${allDone ? `, ${toolbarLabel("All done", language)}` : ""}`
-        }
+        accessibilityLabel={label ? `${label}, ${done}/${total}` : `Tasks ${done}/${total}`}
         previewContent={() => <TaskListPreview data={data} tokens={tokens} compact={compact} translationAgentId={translationAgentId} />}
       />
       {expanded ? (

@@ -256,10 +256,10 @@ describe("the header's progress mark", () => {
     expect(progress(root)).toEqual({ rings: [{ min: 0, max: 3, now: 1 }], checks: [tokens.success], allDone: false, labelled: true });
   });
 
-  it("turns into a checked circle and says so once every task is done", () => {
+  it("turns into a checked circle without adding an All done label once every task is done", () => {
     const done = { ...data, tasks: data.tasks.map((task) => ({ ...task, status: "completed" as const })) };
     const root = mount(React.createElement(TaskList, { data: done, tokens })).root;
-    expect(progress(root)).toEqual({ rings: [], checks: Array(5).fill(tokens.success), allDone: true, labelled: true });
+    expect(progress(root)).toEqual({ rings: [], checks: Array(5).fill(tokens.success), allDone: false, labelled: true });
   });
 });
 
@@ -447,7 +447,7 @@ describe("an earlier checklist update", () => {
     expect(titles(root).length).toBe(data.tasks.length);
     expect(popOut(root)).toHaveLength(0);
 
-    // Completed snapshots trade the progress ring for All done + CircleCheck.
+    // Completed snapshots trade the progress ring for CircleCheck without extra All done text.
     const doneData = {
       ...data,
       tasks: data.tasks.map((task) => ({ ...task, status: "completed" as const })),
@@ -462,7 +462,8 @@ describe("an earlier checklist update", () => {
       node.children.filter((part) => typeof part === "string").join(""),
     );
     expect(doneTexts).toContain("3/3");
-    expect(doneTexts).toContain("All done");
+    expect(doneTexts).not.toContain("All done");
+    expect(doneTexts).not.toContain("全部完成");
     expect(root.findAll((node) => (node.type as unknown) === "Icon" && node.props.name === "CircleCheck" && node.props.color === tokens.success).length).toBeGreaterThanOrEqual(1);
   });
 });

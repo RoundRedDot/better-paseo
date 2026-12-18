@@ -2230,14 +2230,15 @@ describe("task list translation", () => {
     const root = renderer!.root;
     const slot = root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
     const button = slot.find((node) => String(node.type) === "Pressable" && node.props.testID === "task-list-translate");
-    const done = root.find((node) => String(node.type) === "Text" && node.props.children === "All done");
+    const check = root.find((node) => String(node.type) === "Icon" && node.props.name === "CircleCheck");
+    expect(root.findAll((node) => String(node.type) === "Text" && node.props.children === "All done")).toHaveLength(0);
     expect(slot.props.pointerEvents).toBe("auto");
     expect(slot.findAllByProps({ testID: "row-action-fade" })).toHaveLength(0);
     const frames = measureHostTree(root, { width: 390, textScale: 1.3 });
-    const doneFrame = frames.get(done)!;
+    const checkFrame = frames.get(check)!;
     const buttonFrame = frames.get(button)!;
-    expect(doneFrame.width).toBeGreaterThan(0);
-    expect(doneFrame.left + doneFrame.width).toBeLessThanOrEqual(buttonFrame.left);
+    expect(checkFrame.width).toBeGreaterThan(0);
+    expect(checkFrame.left + checkFrame.width).toBeLessThanOrEqual(buttonFrame.left);
     expect(buttonFrame.left + buttonFrame.width).toBeLessThanOrEqual(390);
   });
 

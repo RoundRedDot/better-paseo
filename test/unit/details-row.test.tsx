@@ -508,7 +508,7 @@ describe("other detail callers", () => {
     act(() => renderer!.update(wrap(<TaskList data={{ ...todo, tasks: tasks.map((task) => ({ ...task, status: "completed" })) }} tokens={tokens} compact={compact} />)));
     expect(progress()).toHaveLength(0);
     expect(renderer!.root.findAll((node) => String(node.type) === "View" && node.props.name === "CircleCheck" && node.props.color === tokens.success)).toHaveLength(1);
-    expect(headerOrder()).toEqual(["Tasks", "spacer", "4/4", "All done", "CircleCheck"]);
+    expect(headerOrder()).toEqual(["Tasks", "spacer", "4/4", "CircleCheck"]);
   });
   it("opens the checklist row menu from a task title instead of the old press preview", () => {
     updateEnhancerPreferences({ timelineLevel: "detailed" });
