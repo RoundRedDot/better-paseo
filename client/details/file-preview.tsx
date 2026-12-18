@@ -403,14 +403,18 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   if (!sidebar && (!placement || !blockDetails)) return null;
   if (paths.foreign) {
     const { remoteHostId, cwd = "" } = paths;
-    if (!sidebar || !remoteHostId || !readHost || !hostHtmlFrame()) return null;
-    if (knownPath !== undefined && !isHtmlPath(fileLocation(knownPath).path)) return null;
-    return (target) => {
+    if (!sidebar || !remoteHostId || !readHost) return null;
+    const htmlAllowed = hostHtmlFrame() !== null;
+    if (knownPath !== undefined) {
+      const file = previewTarget(knownPath, cwd, false);
+      if (!file || (isHtmlPath(file.path) && !htmlAllowed)) return null;
+    }
+    return (target, onMissing, onUnreadable) => {
       const file = previewTarget(target, cwd, false);
-      if (!file || !isHtmlPath(file.path)) return false;
-      const { path } = file;
+      if (!file || (isHtmlPath(file.path) && !htmlAllowed)) return false;
+      const path = resolveLocalLink(file.path, cwd);
       const load = loadTextFile(path, (next) => readHost(remoteHostId, { cwd, path: next }), remoteHostId);
-      sidebar({ path, context, remoteHostId, reveal: undefined, bundle: false }, load);
+      sidebar({ path, context, remoteHostId, reveal: undefined, bundle: false }, load, onMissing, onUnreadable);
       return true;
     };
   }

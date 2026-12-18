@@ -5,6 +5,8 @@ import type { PaseoApi } from "./paseo-types";
 
 /** How many directories above the agent's working directory are searched. */
 const LEVELS = 2;
+/** Cap subdirectories read across sibling groups when searching `workspace/<group>/<repo>/<rel>`. */
+const BESIDE_MAX_GROUP_ENTRIES = 2_000;
 
 /** Page size cap enforced by the Paseo daemon for workspace listing. */
 const WORKSPACE_PAGE_LIMIT = 200;
@@ -421,9 +423,14 @@ export async function findBesideCwd(
     // A hidden folder (`.worktrees`) holds copies of the same checkout, not neighbours.
     if (basename(above).startsWith(".")) continue;
     const candidates = [join(above, rel)];
+    const childDirs: string[] = [];
     try {
       for (const entry of await readdir(above, { withFileTypes: true })) {
-        if (entry.isDirectory() && !entry.name.startsWith(".")) candidates.push(join(above, entry.name, rel));
+        if (entry.isDirectory() && !entry.name.startsWith(".")) {
+          const child = join(above, entry.name);
+          candidates.push(join(child, rel));
+          childDirs.push(child);
+        }
       }
     } catch {
       continue;
@@ -432,6 +439,38 @@ export async function findBesideCwd(
       path === target ? null : stat(path).then(() => path, () => null)))).filter((path): path is string => path !== null);
     if (found.length === 1) return found[0]!;
     if (found.length > 1) return null;
+    // On the second level above `cwd` (e.g. `~/workspace` above `~/workspace/org-a/repo-a`),
+    // check one more grouping level (`~/workspace/org-b/repo-b/<rel>`), refusing if ambiguous or capped.
+    if (step === 1 && rel.includes(sep) && childDirs.length > 0) {
+      const groupCandidates: string[] = [];
+      let truncated = false;
+      const childListings = await Promise.all(childDirs.map(async (dir) => {
+        if (WORKSPACE_SEARCH_SKIP_ANY_DEPTH[basename(dir)]) return null;
+        try {
+          return { dir, entries: await readdir(dir, { withFileTypes: true }) };
+        } catch {
+          return null;
+        }
+      }));
+      for (const listing of childListings) {
+        if (!listing) continue;
+        for (const sub of listing.entries) {
+          if (!sub.isDirectory() || sub.name.startsWith(".") || WORKSPACE_SEARCH_SKIP_ANY_DEPTH[sub.name]) continue;
+          if (groupCandidates.length >= BESIDE_MAX_GROUP_ENTRIES) {
+            truncated = true;
+            break;
+          }
+          groupCandidates.push(join(listing.dir, sub.name, rel));
+        }
+        if (truncated) break;
+      }
+      if (!truncated && groupCandidates.length > 0) {
+        const groupFound = (await Promise.all(groupCandidates.map((path) =>
+          path === target ? null : stat(path).then(() => path, () => null)))).filter((path): path is string => path !== null);
+        if (groupFound.length === 1) return groupFound[0]!;
+        if (groupFound.length > 1) return null;
+      }
+    }
   }
   return findInProjectRoots(target, cwd, home, getProjectRoots);
 }

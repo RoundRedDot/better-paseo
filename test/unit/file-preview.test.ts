@@ -214,25 +214,39 @@ describe("file links in the timeline", () => {
 
   const remoteSidebar = (host: string) => React.createElement(SidebarFilePanel, { taskId: host },
     React.createElement(PathContext.Provider, { value: { roots: [], cwd: "/repo", mode: "relative", foreign: true, remoteHostId: host } },
-      React.createElement(MarkdownView, { text: "[Page](file:///repo/page.html) [Notes](/repo/notes.md)", tokens, variant: "document" })));
+      React.createElement(MarkdownView, { text: "[Page](file:///repo/page.html) `internal/bridge/config.go` [Archive](/repo/app.zip)", tokens, variant: "document" })));
 
-  it.each(["web", "ios", "android"])("previews only HTML on its task host on %s", async (os) => {
+  it.each(["web", "ios", "android"])("previews HTML and code files on its task host on %s", async (os) => {
     platform.__rnMockOS = os;
     state.hover = os === "web";
-    const path = "/repo/page.html";
-    await loadTextFile(path, async () => ({ path, text: "local", bytes: 5, error: null }));
-    state.remote.mockResolvedValue({ path: "/resolved/page.html", text: "<h1>Remote</h1>", error: null });
+    const htmlPath = "/repo/page.html";
+    const goPath = "/repo/internal/bridge/config.go";
+    await loadTextFile(htmlPath, async () => ({ path: htmlPath, text: "local", bytes: 5, error: null }));
+    state.remote
+      .mockResolvedValueOnce({ path: "/resolved/internal/bridge/config.go", text: "package bridge\n", error: null })
+      .mockResolvedValueOnce({ path: "/resolved/page.html", text: "<h1>Remote</h1>", error: null });
     act(() => { renderer = TestRenderer.create(remoteSidebar("secondary")); });
     const press = async (path: string, index: number) => {
       if (os !== "ios") return pressLink(path);
       const native = renderer!.root.findAll((node) => typeof node.props.onLinkPress === "function")[0]!;
       await act(async () => native.props.onLinkPress({ nativeEvent: { url: `bc-prose://${index}` } }));
     };
-    await press("/repo/notes.md", 1);
-    expect(state.copy).toHaveBeenCalledWith("/repo/notes.md");
+    await press("/repo/app.zip", 2);
+    expect(state.copy).toHaveBeenCalledWith("/repo/app.zip");
     expect(state.remote).not.toHaveBeenCalled();
-    await press(path, 0);
-    expect(state.remote).toHaveBeenCalledWith("secondary", { cwd: "/repo", path });
+
+    await press(goPath, 1);
+    expect(state.remote).toHaveBeenCalledWith("secondary", { cwd: "/repo", path: goPath });
+    expect(texts(renderer!.root.findByProps({ testID: "sidebar-file-panel" }))).toContain("package bridge");
+    expect(state.read).not.toHaveBeenCalled();
+
+    if (os === "web") {
+      act(() => renderer!.root.findAll((node) => node.props.accessibilityLabel === "Back" && typeof node.props.onPress === "function")[0]!.props.onPress());
+      expect(renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })).toHaveLength(0);
+    }
+
+    await press(htmlPath, 0);
+    expect(state.remote).toHaveBeenCalledWith("secondary", { cwd: "/repo", path: htmlPath });
     const frame = renderer!.root.findByProps({ testID: "file-html-frame" });
     if (os === "web") {
       expect(frame.props.html).toMatch(/^<h1>Remote<\/h1><script>/);
@@ -242,31 +256,33 @@ describe("file links in the timeline", () => {
       expect(frame.props.html).toMatch(/^<h1>Remote<\/h1><script>/);
       expect(frame.props.html).not.toContain("Backspace");
     }
-    expect(getTextFile(path)?.text).toBe("local");
+    expect(getTextFile(htmlPath)?.text).toBe("local");
     expect(getTextFile("/resolved/page.html")).toBeNull();
     expect(renderer!.root.findAllByProps({ accessibilityLabel: "Open in browser" })).toHaveLength(0);
     expect(state.read).not.toHaveBeenCalled();
     if (os === "web") {
-      const press = (label: string) => act(() => renderer!.root.findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function")[0]!.props.onPress());
-      press("View source");
+      const pressBtn = (label: string) => act(() => renderer!.root.findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function")[0]!.props.onPress());
+      pressBtn("View source");
       expect(renderer!.root.findAllByProps({ testID: "file-html-frame" })).toHaveLength(0);
-      press("Back");
+      pressBtn("Back");
       expect(renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })).toHaveLength(0);
     }
   });
 
-  it("keeps copying remote HTML paths on hosts without targeted RPCs", async () => {
+  it("keeps copying remote file paths on hosts without targeted RPCs", async () => {
     platform.__rnMockOS = "web";
     state.hover = true;
     state.hostRpc = false;
     act(() => { renderer = TestRenderer.create(remoteSidebar("secondary")); });
     await pressLink("/repo/page.html");
     expect(state.copy).toHaveBeenCalledWith("/repo/page.html");
+    await pressLink("/repo/internal/bridge/config.go");
+    expect(state.copy).toHaveBeenCalledWith("/repo/internal/bridge/config.go");
     expect(state.read).not.toHaveBeenCalled();
     expect(state.browser).not.toHaveBeenCalled();
   });
 
-  it("shows remote errors without opening a local file or retaining another host's page", async () => {
+  it("shows remote errors without opening a local file or retaining another host's page, and falls back to copy on missing inline paths", async () => {
     platform.__rnMockOS = "web";
     state.hover = true;
     state.remote.mockResolvedValueOnce({ text: "first", error: null })
@@ -278,11 +294,24 @@ describe("file links in the timeline", () => {
     await pressLink("/repo/page.html");
     expect(texts(renderer!.root)).toContain("Host disconnected");
     expect(renderer!.root.findAllByProps({ testID: "file-html-frame" })).toHaveLength(0);
-    await pressLink("/repo/page.html");
-    expect(texts(renderer!.root)).toMatch(/does not exist|没有这个文件/);
-    expect(state.copy).not.toHaveBeenCalled();
+    await pressLink("/repo/internal/bridge/config.go");
+    expect(state.copy).toHaveBeenCalledWith("internal/bridge/config.go");
     expect(state.read).not.toHaveBeenCalled();
     expect(state.browser).not.toHaveBeenCalled();
+  });
+
+  it("still previews remote code files when HtmlFrame is unavailable, while keeping HTML fallback to copy", async () => {
+    platform.__rnMockOS = "web";
+    state.hover = true;
+    state.htmlFrame = false;
+    state.remote.mockResolvedValueOnce({ path: "/resolved/internal/bridge/config.go", text: "package bridge\n", error: null });
+    act(() => { renderer = TestRenderer.create(remoteSidebar("secondary")); });
+    await pressLink("/repo/page.html");
+    expect(state.copy).toHaveBeenCalledWith("/repo/page.html");
+    expect(state.remote).not.toHaveBeenCalled();
+    await pressLink("/repo/internal/bridge/config.go");
+    expect(state.remote).toHaveBeenCalledWith("secondary", { cwd: "/repo", path: "/repo/internal/bridge/config.go" });
+    expect(texts(renderer!.root.findByProps({ testID: "sidebar-file-panel" }))).toContain("package bridge");
   });
 
   it("opens sidebar files in place and discards the preview on a task switch", async () => {
