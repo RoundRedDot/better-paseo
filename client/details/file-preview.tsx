@@ -1,6 +1,6 @@
 import React, { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc } from "../debug/use-rpc";
 import * as pluginClient from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { isHtmlPath, revealPathRpc } from "../../shared/file-rpc";

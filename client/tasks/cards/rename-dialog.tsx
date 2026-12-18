@@ -3,7 +3,8 @@ import { SHEET_SURFACE_INSET, SHEET_SURFACE_PADDING, sheetButtonStyle, sheetFoot
 import React, { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { usePaseo, useRpc } from "@getpaseo/plugin/client";
+import { usePaseo } from "@getpaseo/plugin/client";
+import { useRpc } from "../../debug/use-rpc";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { tasksRenameRpc } from "../../../shared/tasks-rpc";
 import { TaskText as Text, TasksTypography, HOST_FONT as F, HOST_LINE, taskControlHeight, useTasksFontScale } from "../typography";

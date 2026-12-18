@@ -27,13 +27,17 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("selecting file lines from t
     await installDirectoryPlugin(daemon, path.resolve(__dirname, "footer-provider"), "bp-footer");
     plugin = pluginCopy(process.env.BP_GUTTER_PLUGIN_REF);
     await paseo(["plugin", "install", plugin, "--home", daemon.home], 600_000);
-    fs.writeFileSync(path.join(daemon.home, "sample.tsx"), SOURCE);
-    fs.symlinkSync(path.resolve(__dirname, "../../client/details/file-preview.tsx"), path.join(daemon.home, "alias.tsx"));
+    // Workspace files open in the host editor. Keep a separate file for the plugin preview.
+    const cwd = path.join(daemon.home, "work");
+    fs.mkdirSync(cwd);
+    fs.writeFileSync(path.join(cwd, "sample.tsx"), SOURCE);
+    fs.writeFileSync(path.join(daemon.home, "preview.tsx"), SOURCE);
+    fs.symlinkSync(path.resolve(__dirname, "../../client/details/file-preview.tsx"), path.join(cwd, "alias.tsx"));
     const connection = await connect(daemon.host, "gutter-selection");
     try {
       id = (await connection.api.agents.create({
-        config: { provider: "bp-footer/footer" }, cwd: daemon.home, title: "Gutter selection",
-        prompt: `reply:[Sample](sample.tsx)_[Jump](./sample.tsx#L${FROM}-L${TO})_[Alias](./alias.tsx#L${FROM})`,
+        config: { provider: "bp-footer/footer" }, cwd, title: "Gutter selection",
+        prompt: `reply:[Preview](../preview.tsx)_[Sample](sample.tsx)_[Jump](./sample.tsx#L${FROM}-L${TO})_[Alias](./alias.tsx#L${FROM})`,
       })).id;
     } finally {
       await connection.close();
@@ -103,7 +107,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("selecting file lines from t
     try {
       await page.goto(`${web.url}/h/${serverId}/agent/${id}`);
       await allowPlugin(page, 20_000);
-      await page.getByText("Sample", { exact: true }).last().click({ timeout: 60_000 });
+      await page.getByText("Preview", { exact: true }).last().click({ timeout: 60_000 });
       const body = page.getByTestId("details-body");
       await body.getByTestId("preview-line-numbers").waitFor({ timeout: 15_000 });
       expect(await misplaced(body)).toEqual([]);

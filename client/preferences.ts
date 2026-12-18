@@ -85,6 +85,7 @@ export type PathDisplayPreference = "relative" | "absolute";
 export type RowLabelStylePreference = "icon" | "label" | "both";
 
 export interface EnhancerPreferences {
+  performanceLog: boolean;
   autoUpdateCheck: boolean;
   accent: AccentPreset;
   uiFont: UiFontPreference;
@@ -224,6 +225,7 @@ function readKey(store: PreferenceStorage | undefined, key: string, previous: st
 }
 
 export const DEFAULT_PREFERENCES: Readonly<EnhancerPreferences> = {
+  performanceLog: false,
   autoUpdateCheck: true,
   accent: "host",
   uiFont: "host",

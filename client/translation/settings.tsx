@@ -3,7 +3,8 @@ import { Image, Platform, Pressable, StyleSheet, View, type TextInput as NativeT
 import { useMarkBitmap } from "../components/marks";
 import { ChoiceMenuSelect, type MenuChoice } from "../settings-choice-menu";
 import { Glyph } from "../components/glyph";
-import { usePaseo, useRpc, useSettings } from "@getpaseo/plugin/client";
+import { usePaseo, useSettings } from "@getpaseo/plugin/client";
+import { useRpc } from "../debug/use-rpc";
 import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import {
   DEFAULT_TRANSLATION_PROMPT,

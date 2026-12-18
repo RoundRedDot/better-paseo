@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { PaseoApi, PaseoAgentTimelineHandle } from "@getpaseo/client";
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc } from "../debug/use-rpc";
 import { turnUsageRpc, type RecordedTurn, type SessionTurnModel } from "../../shared/turn-usage-rpc";
 import { createAgentTimelinePageReader, getAgentTimelinePageReader, timelineRewind, type AgentTimelinePageReader } from "./agent-timeline-page-reader";
 import { completedTurnFooters, startsTurn, type CompletedTurnFooter, type Entry, type TurnMarks } from "./turn-duration";

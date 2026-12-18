@@ -4,7 +4,8 @@ import React, { useCallback, useInsertionEffect, useLayoutEffect, useMemo, useRe
 import { Platform, Pressable, View } from "react-native";
 import type { PaseoApi } from "@getpaseo/client";
 import type { PluginSidebarItemProps } from "@getpaseo/plugin/client";
-import { usePaseo, useRpc, useSettings } from "@getpaseo/plugin/client";
+import { usePaseo, useSettings } from "@getpaseo/plugin/client";
+import { useRpc } from "../../debug/use-rpc";
 import { SidebarRow, useToast } from "@getpaseo/plugin/client/ui";
 import { TASKS_SETTINGS, effectiveCard, type SidebarCount, type TasksSettings } from "../../../shared/tasks-settings";
 import { StatusIcon, useTaskTokens } from "../cards";

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc } from "../../debug/use-rpc";
 import { hasUpdate, updateCheckRpc, type UpdateCheckState } from "../../../shared/update-check";
 import { hasAgentUpdate } from "../../../shared/agent-updates";
 import { useAgentUpdates } from "../../agent-updates";

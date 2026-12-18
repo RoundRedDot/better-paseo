@@ -227,6 +227,8 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
     const fill = () => menu.evaluate((element) => getComputedStyle(element).backgroundColor);
     const rest = await fill();
     await menu.hover();
+    // The web host may commit the hover fill on a later animation frame.
+    await menu.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await page.waitForTimeout(250);
     const hovered = await fill();
     expect(hovered, `at rest ${rest}`).not.toBe(rest);

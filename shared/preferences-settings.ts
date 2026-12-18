@@ -129,6 +129,7 @@ function migrateDetailsZoom(raw: unknown): unknown {
 }
 
 export const preferencesSchema = z.preprocess((raw) => migrateDetailsZoom(migrateHoverDelay(migrateInlineCodeColor(migrateRowLabels(raw)))), z.object({
+  performanceLog: flag(false),
   autoUpdateCheck: flag(true),
   accent: z.enum(ACCENT_IDS).catch("host"),
   uiFont: z.enum(UI_FONTS).catch("host"),

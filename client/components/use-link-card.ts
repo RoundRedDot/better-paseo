@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useMemo } from "react";
 import { Platform } from "react-native";
 import * as pluginClient from "@getpaseo/plugin/client";
-import { usePaseo, useRpc } from "@getpaseo/plugin/client";
+import { usePaseo } from "@getpaseo/plugin/client";
+import { useRpc } from "../debug/use-rpc";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { fileStatRpc } from "../../shared/file-stat-rpc";
 import { revealPathRpc } from "../../shared/file-rpc";

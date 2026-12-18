@@ -1,3 +1,4 @@
+import { performanceLog } from "../../client/debug/metrics";
 import React from "react";
 import { Dimensions, StyleSheet } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -446,6 +447,22 @@ async function settle() {
 }
 
 describe("selection translation", () => {
+  it("records the client round trip for a translation made through the SDK hook", async () => {
+    const message = { agentId: "agent-1", kind: "assistant_message" as const, text: "Hello there", streaming: false, theme };
+    await act(async () => {
+      renderer = TestRenderer.create(<MessageTranslateButton {...message} testID="measure-translation" />);
+    });
+    mocks.rpc.mockResolvedValue(doneState("你好"));
+    performanceLog.setEnabled(true);
+    try {
+      const button = renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "measure-translation");
+      await act(async () => button.props.onPress({ stopPropagation() {} }));
+      expect(performanceLog.drain()).toContainEqual(expect.objectContaining({ name: "translation.translate", count: 1 }));
+    } finally {
+      performanceLog.setEnabled(false);
+    }
+  });
+
   it("sends nothing until Translate, then exactly the selected text under the configured endpoint", async () => {
     mocks.rpc.mockResolvedValue(doneState("你好"));
     const job = selection("Hello there");
@@ -1236,8 +1253,9 @@ describe("timeline translation", () => {
     ["last", { blockIndex: 1, messageText: "Neighbor block\n\nOriginal block" }],
   ] as const)("streams the %s block in place and restores the original after a failed stream", async (_label, shape) => {
     vi.useFakeTimers();
+    const first = deferred<TranslationJobState>();
     mocks.rpc.mockResolvedValueOnce({ state: "running" })
-      .mockResolvedValueOnce({ state: "running", text: "第一段" })
+      .mockReturnValueOnce(first.promise)
       .mockResolvedValueOnce({ state: "running", text: "第一段\n\n第二段" })
       .mockResolvedValueOnce({ state: "error", error: "disconnected" })
       .mockResolvedValueOnce(doneState("完整译文"));
@@ -1249,7 +1267,8 @@ describe("timeline translation", () => {
     const poll = async (ms = 80) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
     await act(async () => button().props.onPress({ stopPropagation() {} }));
     expect(displayed()).toContain("Original block");
-    await poll(0);
+    expect(mocks.rpc.mock.calls[1]?.[0]).toMatchObject({ action: "status", afterLength: 0 });
+    await act(async () => first.resolve({ state: "running", text: "第一段" }));
     expect(displayed()).toContain("第一段");
     expect(displayed()).not.toContain("Original block");
     expect(displayed()).toContain("Neighbor block");
@@ -1269,8 +1288,9 @@ describe("timeline translation", () => {
   });
   it("streams whole-reply footer translation in place, restores on failure, and keeps unrelated replies from re-rendering", async () => {
     vi.useFakeTimers();
+    const first = deferred<TranslationJobState>();
     mocks.rpc.mockResolvedValueOnce({ state: "running" })
-      .mockResolvedValueOnce({ state: "running", text: "第一段" })
+      .mockReturnValueOnce(first.promise)
       .mockResolvedValueOnce({ state: "running", text: "第一段\n\n第二段" })
       .mockResolvedValueOnce({ state: "error", error: "network" })
       .mockResolvedValueOnce(doneState("整条完整译文"));
@@ -1298,7 +1318,8 @@ describe("timeline translation", () => {
     expect(displayed()).toContain("Split one");
     expect(displayed()).toContain("Split two");
 
-    await poll(0);
+    expect(mocks.rpc.mock.calls[1]?.[0]).toMatchObject({ action: "status", afterLength: 0 });
+    await act(async () => first.resolve({ state: "running", text: "第一段" }));
     expect(displayed()).toContain("第一段");
     expect(displayed()).not.toContain("Split one");
     expect(displayed()).not.toContain("Split two");

@@ -200,11 +200,16 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await page.getByTestId(`task-card-${running}`).getByTestId("task-card-title").click();
         await page.getByTestId("detail-title").filter({ hasText: "Build index" }).waitFor();
         const stop = bar.getByTestId("detail-bar-stop");
+        // useActionFit starts at the square icon width until it measures the label.
+        await expect.poll(() => stop.evaluate((node) => {
+          const style = getComputedStyle(node);
+          return parseFloat(style.minWidth) > parseFloat(style.height);
+        })).toBe(true);
         const stopFrame = await stop.boundingBox();
         expect(stopFrame).not.toBeNull();
         await open.click();
         await chat.getByText(/Indexing/).first().waitFor({ timeout: 15_000 });
-        expect(await stop.boundingBox()).toEqual(stopFrame);
+        await expect.poll(() => stop.boundingBox()).toEqual(stopFrame);
         expect(await bar.getByTestId("detail-bar-open").isVisible()).toBe(true);
         await capture("running");
         await stop.click();
@@ -233,23 +238,37 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await page.getByTestId("detail-title").filter({ hasText: "Long history" }).waitFor();
         await page.getByTestId("detail-prompt-more").waitFor({ timeout: 8000 });
         await page.getByTestId("detail-message-more").filter({ hasText: "Show less" }).waitFor({ timeout: 8000 });
-        const messages = page.getByTestId("detail-tab-messages-scroll");
+        // Markdown can grow after two identical scroll reads. Measure both edges
+        // in one frame and move the pointer without Playwright scrolling the link.
+        const bottom = () => open.evaluate((node) => {
+          const scroll = node.closest('[data-testid="detail-tab-messages-scroll"]')!;
+          const rect = node.getBoundingClientRect();
+          return {
+            content: scroll.scrollHeight,
+            viewport: scroll.clientHeight,
+            remaining: scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop,
+            // Measure the link margin independently of the one-pixel scroll tolerance.
+            gap: scroll.firstElementChild!.getBoundingClientRect().bottom - rect.bottom,
+            height: rect.height,
+            x: rect.x + rect.width / 2,
+            y: rect.y + rect.height / 2,
+          };
+        });
         let lastHeight = 0;
         const atMessageEnd = async () => {
-          const { height, viewport, offset } = await messages.evaluate((node) => ({
-            height: node.scrollHeight, viewport: node.clientHeight, offset: node.scrollTop,
-          }));
-          const stable = height === lastHeight;
-          lastHeight = height;
-          return stable && height > viewport && Math.abs(height - viewport - offset) <= 1;
+          const { content, viewport, remaining, gap } = await bottom();
+          const stable = content === lastHeight;
+          lastHeight = content;
+          return stable && content > viewport && Math.abs(remaining) <= 1 && Math.abs(gap - 12) < 0.5;
         };
         await expect.poll(atMessageEnd, { timeout: 8000, message: "Long history opens at the bottom" }).toBe(true);
-        await open.hover();
+        const center = await bottom();
+        await page.mouse.move(center.x, center.y);
+        await expect.poll(() => open.evaluate((node) => node.matches(":hover"))).toBe(true);
         await capture("bottom");
-        const frame = (await open.boundingBox())!;
-        const scroll = (await messages.boundingBox())!;
+        const frame = await bottom();
         expect(frame.height).toBe(32);
-        expect(scroll.y + scroll.height - frame.y - frame.height).toBeCloseTo(12, 0);
+        expect(frame.gap).toBeCloseTo(12, 0);
         const button = page.getByTestId("detail-bar-open");
         expect(await button.getAttribute("data-bctip")).toBeNull();
         await open.click();
@@ -277,6 +296,14 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         expect(tabGutters[0]).toBeGreaterThanOrEqual(16);
         expect(tabGutters[1]).toBeGreaterThanOrEqual(16);
         await returnToDetails();
+        // A scroll cancels the board tip. Let the restored history finish scrolling first.
+        lastHeight = 0;
+        await expect.poll(atMessageEnd, { timeout: 8000 }).toBe(true);
+        await expect.poll(() => button.getAttribute("data-bctip")).toBe("Already open");
+        // Scroll dismisses the current hint until the pointer leaves the mark.
+        await page.mouse.move(0, 0);
+        await button.scrollIntoViewIfNeeded();
+        await button.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
         await button.hover();
         await page.getByTestId("board-tip").getByText("Already open", { exact: true }).waitFor({ timeout: 3000 });
         await capture("tab-open");

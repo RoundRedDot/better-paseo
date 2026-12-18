@@ -338,9 +338,10 @@ function fakeElement(testID?: string): unknown {
     setAttribute() {}, ownerDocument: doc,
     closest: (selector: string) => {
       if (!web.preview) return null;
-      if (selector === '[data-bcdetailchat]' || selector === '[data-bckeyowner]') return column;
+      if (selector === '[data-bcdetailchat]') return { getBoundingClientRect: () => ({ top: 56 }) };
+      if (selector === '[data-bckeyowner]') return column;
       if (selector === '[data-testid="detail-chat"]') return {
-        getBoundingClientRect: () => ({ left: web.pane!.right - (web.previewWidth || web.pane!.right - web.pane!.left), right: web.pane!.right }),
+        getBoundingClientRect: () => ({ top: 100, left: web.pane!.right - (web.previewWidth || web.pane!.right - web.pane!.left), right: web.pane!.right }),
       };
       return null;
     },
@@ -742,7 +743,7 @@ describe("form", () => {
     expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 1440 - width, width });
     const panelWidth = Math.min(width - 32, 760);
     expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ width: panelWidth, left: (width - panelWidth) / 2 });
-    expect(byTestId(renderer, "details-outside")).not.toBeNull();
+    expect(flat(byTestId(renderer, "details-outside")!.props.style).top).toBe(56);
     expect(flat(byTestId(renderer, "details-floating-scrim")!.props.style).backgroundColor).toBe("rgba(0, 0, 0, 0.2)");
     expect(keys.press("Backspace").defaultPrevented).toBe(true);
   });

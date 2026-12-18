@@ -1,3 +1,5 @@
+import type { agentListReads } from "../../../shared/performance-log";
+import { performanceLog } from "../../debug/metrics";
 import { subagentReadKey } from "../../../shared/subagent-read";
 import { mcpLabel } from "../../tools/mcp-identity";
 import { TITLE_HELPER_LABEL, TITLE_HELPER_PURPOSE } from "../../../shared/title-generation";
@@ -1755,6 +1757,7 @@ function createStore(api: PaseoApi): TaskStore {
   let notificationPending = false;
 
   const emitNotification = () => {
+    performanceLog.count("board.notify");
     snapshotCaches = [];
     countsDirty = true;
     countLanesCaches = [];
@@ -1869,7 +1872,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** One pass of the workspace list. `includeBackground` is false after the host gate refused it. */
   async function readWorkspaceList(includeBackground: boolean, alive: () => boolean): Promise<PaseoWorkspace[] | "stale"> {
-    const first = await api.workspaces.list({ filter: includeBackground ? { includeBackground: true } : {}, page: { limit: LIST_PAGE_SIZE } });
+    const first = await performanceLog.measure("workspaces.list", () => api.workspaces.list({ filter: includeBackground ? { includeBackground: true } : {}, page: { limit: LIST_PAGE_SIZE } }));
     if (!alive()) return "stale";
     const rest = first.pageInfo?.hasMore ? await readWorkspacePages(first.pageInfo.nextCursor, alive, includeBackground) : { kind: "read" as const, entries: [] as PaseoWorkspace[] };
     if (rest.kind === "stale" || !alive()) return "stale";
@@ -2508,7 +2511,7 @@ function createStore(api: PaseoApi): TaskStore {
   function confirmRemovedAgent(id: string) {
     const run = generation;
     const asked = recordClock;
-    void api.agents.ref(id).refresh().then((result) => {
+    void performanceLog.measure("agents.refresh.removed", () => api.agents.ref(id).refresh()).then((result) => {
       if (run !== generation || memberSetsContaining(id).length > 0) return;
       // A newer state landed while the read was out; a later remove reads again.
       if (changedSince(id, asked)) return;
@@ -2567,7 +2570,7 @@ function createStore(api: PaseoApi): TaskStore {
         return;
       }
       const asked = recordClock;
-      void api.agents.ref(id).refresh().then((result) => {
+      void performanceLog.measure("agents.refresh.gone", () => api.agents.ref(id).refresh()).then((result) => {
         if (goneChecks.get(id) !== check) return;
         goneChecks.delete(id);
         clearPageError(`gone:${id}`);
@@ -2742,7 +2745,7 @@ function createStore(api: PaseoApi): TaskStore {
       if (confirmAgain.delete(id)) confirmAgent(id);
       else endChasesIfIdle(id);
     };
-    void api.agents.ref(id).refresh().then((result) => {
+    void performanceLog.measure("agents.refresh.confirm", () => api.agents.ref(id).refresh()).then((result) => {
       if (run !== generation) return;
       confirmChecks.delete(id);
       clearPageError(`read:${id}`);
@@ -2776,7 +2779,7 @@ function createStore(api: PaseoApi): TaskStore {
   async function confirmHistoryAgent(id: string, alive: () => boolean): Promise<Landing> {
     const asked = recordClock;
     try {
-      const result = await api.agents.ref(id).refresh();
+      const result = await performanceLog.measure("agents.refresh.history", () => api.agents.ref(id).refresh());
       if (!alive()) return "stale";
       clearPageError(`read:${id}`);
       if (!changedSince(id, asked)) applyConfirmedAgent(id, result?.agent ?? null, result?.project ?? null);
@@ -2929,7 +2932,7 @@ function createStore(api: PaseoApi): TaskStore {
       while (read.length < (session && searchPages !== session ? regularPages : pages) && cursor) {
         // A newer first page landed: this chain of pages follows the old one, so stop asking.
         if (doneSnapshots !== snapshotAsked) return "stale";
-        const result = await listAgents({ filter: doneFilter(), sort: DONE_SORT, page: { limit: PAGE_SIZE, cursor } });
+        const result = await listAgents("agents.list.rereadDone", { filter: doneFilter(), sort: DONE_SORT, page: { limit: PAGE_SIZE, cursor } });
         if (!isCurrent(run) || doneSnapshots !== snapshotAsked) return "stale";
         read.push({ key: `done-page-${cursor}`, result });
         cursor = result.pageInfo.nextCursor;
@@ -3772,7 +3775,7 @@ function createStore(api: PaseoApi): TaskStore {
     }
     const asked = recordClock;
     subagentParentReads.set(id, { asked, again: false });
-    void api.agents.ref(id).refresh().then((result) => {
+    void performanceLog.measure("agents.refresh.subagentParent", () => api.agents.ref(id).refresh()).then((result) => {
       if (run !== generation) return;
       // Its record changed (archived and taken off, prompted) while the read was out: that state stands.
       // With no record left (news of it came, and nothing kept it), the next poll asks again.
@@ -3853,25 +3856,26 @@ function createStore(api: PaseoApi): TaskStore {
    * which keeps the inclusive list owed. Here the host gate is asked once
    * more without the flag, so a later page still lands.
    */
-  async function listAgents(options: PaseoAgentListOptions): Promise<PaseoAgentListResult> {
+  async function listAgents(metric: typeof agentListReads[number], options: PaseoAgentListOptions): Promise<PaseoAgentListResult> {
     const asked = generation;
     try {
-      const result = await api.agents.list(options);
+      const result = await performanceLog.measure(metric, () => api.agents.list(options));
       if (options.filter?.includeBackground && asked === generation) backgroundProven = true;
       return result;
     } catch (caught) {
       if (options.subscribe || !options.filter?.includeBackground || !isBackgroundWorkspacesGate(caught)) throw caught;
       // Once an inclusive list landed, a page without the flag would follow an inclusive cursor with fewer records.
       if (backgroundProven) throw caught;
-      return await api.agents.list({ ...options, filter: withoutBackground(options.filter) });
+      const filter = withoutBackground(options.filter);
+      return await performanceLog.measure("agents.list.retry", () => api.agents.list({ ...options, filter }));
     }
   }
 
   /** A list's pages after the first, from its cursor. Stops once `alive` is false. */
   /** `until`: the list is read only as far as the first page holding an agent it matches (the waiting list's end). */
-  function readAgentPages(options: PaseoAgentListOptions, cursor: string | null | undefined, alive: () => boolean, until?: (agent: PaseoAgent) => boolean): Promise<PageRead<PaseoAgentListResult["entries"][number]>> {
+  function readAgentPages(metric: "agents.list.historyPage" | "agents.list.subscriptionPage", options: PaseoAgentListOptions, cursor: string | null | undefined, alive: () => boolean, until?: (agent: PaseoAgent) => boolean): Promise<PageRead<PaseoAgentListResult["entries"][number]>> {
     return readPages(cursor, alive, async (next) => {
-      const result = await listAgents({ filter: options.filter, ...(options.sort ? { sort: options.sort } : null), page: { limit: LIST_PAGE_SIZE, cursor: next } });
+      const result = await listAgents(metric, { filter: options.filter, ...(options.sort ? { sort: options.sort } : null), page: { limit: LIST_PAGE_SIZE, cursor: next } });
       const ended = until !== undefined && result.entries.some(({ agent }) => until(agent));
       return { entries: result.entries, pageInfo: ended ? { hasMore: false, nextCursor: null } : result.pageInfo };
     });
@@ -3891,7 +3895,7 @@ function createStore(api: PaseoApi): TaskStore {
   /** `refreshed`: a refresh's list (`observeOwned`'s `replace`), told of its first snapshot, which keeps the done pages. */
   async function openAgentSubscription(key: string, options: PaseoAgentListOptions, run: Run, refreshed?: (snapshot: PaseoAgentListResult) => void): Promise<Landing> {
     try {
-      const result = await api.agents.list(options);
+      const result = await performanceLog.measure(refreshed ? "agents.list.resubscribe" : "agents.list.subscribe", () => api.agents.list(options));
       if (!isCurrent(run)) {
         await result.subscription?.release();
         return "stale";
@@ -3927,7 +3931,7 @@ function createStore(api: PaseoApi): TaskStore {
           agentListUpdates.set(key, watching);
           watching.add(liveIds);
           const until = key === WAITING_KEY ? pastWaiting : undefined;
-          return readAgentPages(options, list.pageInfo.nextCursor, live, until).then(async (read): Promise<Landing> => {
+          return readAgentPages("agents.list.subscriptionPage", options, list.pageInfo.nextCursor, live, until).then(async (read): Promise<Landing> => {
             if (read.kind === "stale" || !(await gate.whenLandable()) || !gate.landable()) {
               watching.delete(liveIds);
               return "stale";
@@ -3951,7 +3955,10 @@ function createStore(api: PaseoApi): TaskStore {
             return "landed";
           });
         },
-        (message) => applyAgentUpdate(key, message as AgentUpdateEnvelope),
+        (message) => {
+          performanceLog.count("agents.update");
+          applyAgentUpdate(key, message as AgentUpdateEnvelope);
+        },
         refreshed !== undefined);
       // The inclusive list is serving: the fallback, if this replaced one, is paid.
       if (options.filter?.includeBackground && landing === "landed") backgroundFallbacks.delete(key);
@@ -3997,6 +4004,7 @@ function createStore(api: PaseoApi): TaskStore {
    * what the board reads of a workspace changed.
    */
   function updateWorkspace(workspace: PaseoWorkspace) {
+    performanceLog.count("workspaces.update");
     const previous = workspaces.get(workspace.id);
     workspaces.set(workspace.id, workspace);
     knownGoneWorkspaces.delete(workspace.id);
@@ -4073,14 +4081,14 @@ function createStore(api: PaseoApi): TaskStore {
   /** The workspace list's pages after the first, from its cursor. Stops once `alive` is false. */
   function readWorkspacePages(cursor: string | null | undefined, alive: () => boolean, includeBackground = true): Promise<PageRead<PaseoWorkspace>> {
     return readPages(cursor, alive, async (next) => {
-      const result = await api.workspaces.list({ filter: includeBackground ? { includeBackground: true } : {}, page: { limit: LIST_PAGE_SIZE, cursor: next } });
+      const result = await performanceLog.measure("workspaces.list", () => api.workspaces.list({ filter: includeBackground ? { includeBackground: true } : {}, page: { limit: LIST_PAGE_SIZE, cursor: next } }));
       return { entries: result.entries, pageInfo: result.pageInfo };
     });
   }
 
   async function startWorkspaceSubscription(run: Run, replace = false, includeBackground = true): Promise<Landing> {
     try {
-      const result = await api.workspaces.list({ filter: includeBackground ? { includeBackground: true } : {}, subscribe: {} });
+      const result = await performanceLog.measure("workspaces.list", () => api.workspaces.list({ filter: includeBackground ? { includeBackground: true } : {}, subscribe: {} }));
       if (!isCurrent(run)) {
         await result.subscription?.release();
         return "stale";
@@ -4344,7 +4352,7 @@ function createStore(api: PaseoApi): TaskStore {
       else queued.push(update);
     }));
     try {
-      const result = await api.projects.list();
+      const result = await performanceLog.measure("projects.list", () => api.projects.list());
       if (!isCurrent(run)) return;
       batchUpdates(() => {
         for (const project of result.projects) applyProject(project);
@@ -4375,7 +4383,7 @@ function createStore(api: PaseoApi): TaskStore {
       }));
     }
     try {
-      const result = await api.providers.snapshot();
+      const result = await performanceLog.measure("providers.snapshot", () => api.providers.snapshot());
       if (!isCurrent(run)) return;
       initialApplied = true;
       applyProviderEntries(result.entries);
@@ -4506,9 +4514,9 @@ function createStore(api: PaseoApi): TaskStore {
     const settle = (result: "landed" | "failed") => (historyScanResult = result);
     const options = { filter: { ...doneFilter(), ...(!archived ? { requiresAttention: false } : null) }, sort: DONE_SORT, page: { limit: LIST_PAGE_SIZE } };
     try {
-      const first = await listAgents(options);
+      const first = await listAgents("agents.list.history", options);
       if (!alive()) return "stale";
-      const rest = await readAgentPages(options, first.pageInfo?.nextCursor, alive);
+      const rest = await readAgentPages("agents.list.historyPage", options, first.pageInfo?.nextCursor, alive);
       if (!alive() || rest.kind === "stale") return "stale";
       if (rest.kind === "failed") {
         pendingHistoryScan = null;
@@ -4933,6 +4941,7 @@ function createStore(api: PaseoApi): TaskStore {
     const cacheKey = `${options.includeDone ? "done" : "active"}:${options.doneWindow}:${showArchived ? "archived" : ""}`;
     const cached = snapshotCaches.find((entry) => entry.key === cacheKey)?.snapshot;
     if (cached) return cached as TasksHandle;
+    const finishSnapshot = performanceLog.begin("board.snapshot");
     const cutoff = doneWindowMs(options.doneWindow);
     const now = Date.now();
     const filteredCards = [...cards.values()].filter((card) => {
@@ -5025,6 +5034,7 @@ function createStore(api: PaseoApi): TaskStore {
       requestProjectIcon,
     };
     snapshotCaches.push({ key: cacheKey, snapshot });
+    finishSnapshot?.();
     return snapshot;
   }
 
@@ -5144,7 +5154,7 @@ function createStore(api: PaseoApi): TaskStore {
     const snapshotAsked = doneSnapshots;
     loadingDone = true;
     notify();
-    void listAgents({
+    void listAgents("agents.list.loadMore", {
       filter: doneFilter(),
       sort: [{ key: "updated_at", direction: "desc" }],
       page: { limit: PAGE_SIZE, cursor },
@@ -5283,7 +5293,7 @@ function createStore(api: PaseoApi): TaskStore {
     const asked = recordClock;
     const read = { asked, pending: true };
     latestParentReads.set(id, read);
-    return api.agents.ref(id).refresh().then((result) => {
+    return performanceLog.measure("agents.refresh.parent", () => api.agents.ref(id).refresh()).then((result) => {
       read.pending = false;
       const archived = result ? isArchived(result.agent) : null;
       if (run !== generation) return archived;
@@ -5470,6 +5480,8 @@ function createStore(api: PaseoApi): TaskStore {
   function refresh(): Promise<TasksRefreshResult> {
     if (consumers === 0) return Promise.resolve("superseded");
     if (refreshing) return refreshing.promise;
+    const finishRefresh = performanceLog.begin("board.refresh");
+    let timedOut = false;
     if (error !== null) {
       // Starting a refresh does not yet complete a list whose later page failed.
       for (const key of pageErrors.keys()) if (!incompleteLists.has(key)) pageErrors.delete(key);
@@ -5489,6 +5501,7 @@ function createStore(api: PaseoApi): TaskStore {
         if (refreshing !== active) return;
         refreshing = null;
         if (timer !== null) clearTimeout(timer);
+        finishRefresh?.(result === "failed", timedOut);
         resolve(result);
       },
     };
@@ -5543,6 +5556,7 @@ function createStore(api: PaseoApi): TaskStore {
     scheduleSubagents(0);
     timer = setTimeout(() => {
       timer = null;
+      timedOut = true;
       subscriptionError(new Error(resolveTasksLanguage() === "zh" ? "刷新任务超时" : "Refreshing tasks timed out"));
       cancelRefresh("failed");
     }, REFRESH_TIMEOUT_MS);

@@ -1,3 +1,4 @@
+import { startPerformanceLog } from "./client/debug/performance-log";
 import type { PluginTimelineTransformResult } from "@getpaseo/plugin";
 import type { PluginClientContext, PluginTimelineTransformerContribution } from "@getpaseo/plugin/client";
 import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
@@ -45,7 +46,8 @@ function toJsonValue(value: unknown): JsonValue {
   return value as JsonValue;
 }
 
-export default function contribute(client: PluginClientContext) {
+export default function contribute(hostContext: PluginClientContext) {
+  const { client, stop: stopLog } = startPerformanceLog(hostContext);
   loadMark("contribute.start");
   // The daemon's preferences, asked for before anything else: iOS and Android
   // have no local copy, and a row's settings hook would ask only once rows
@@ -327,6 +329,7 @@ export default function contribute(client: PluginClientContext) {
   loadMark("contribute.end");
 
   return () => {
+    stopLog();
     stopLoadTrace();
     stopPreferenceRead();
     stopPreferenceWatch();

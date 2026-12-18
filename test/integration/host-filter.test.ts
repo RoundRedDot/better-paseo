@@ -173,19 +173,20 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the host filter, in the rea
     const sidebar = () => page.evaluate(() => JSON.parse(localStorage.getItem("sidebar-view")!).state);
     const initial = await sidebar();
     expect(initial).toMatchObject({ hostFilters: [serverId], projectFilters: ["work"], labelFilter: { labels: [""] } });
-    const openMenu = async () => {
+    const openMenu = async (label: string) => {
       // Bringing the last lane into view can dismiss a menu during horizontal scrolling.
       await cardB.scrollIntoViewIfNeeded();
-      const open = page.getByRole("menuitem", { name: "Open", exact: true });
+      const item = page.getByRole("menuitem", { name: label, exact: true });
       await expect.poll(async () => {
-        if (!await open.isVisible()) await cardB.click({ button: "right", position: { x: 8, y: 10 } });
-        return open.isVisible();
+        if (!await item.isVisible()) await cardB.click({ button: "right", position: { x: 8, y: 10 } });
+        // Scroll restoration can dismiss a visible menu before its entry is actionable.
+        await item.click({ trial: true, timeout: 750 });
+        return item.isVisible();
       }, { timeout: 5000 }).toBe(true);
+      return item;
     };
     const chooseFocus = async (accept: boolean) => {
-      await openMenu();
-      const item = page.getByText("Open and focus host…", { exact: true });
-      await item.waitFor({ timeout: 5000 });
+      const item = await openMenu("Open and focus host…");
       await shot("focus-menu");
       const answer = page.waitForEvent("dialog", { timeout: 5000 }).then(async (dialog) => {
         const message = dialog.message();
@@ -200,8 +201,8 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the host filter, in the rea
     await chooseFocus(false);
     expect(await sidebar()).toEqual(initial);
     await cardB.waitFor();
-    await openMenu();
-    await page.getByRole("menuitem", { name: "Open", exact: true }).click({ timeout: 5000 });
+    const open = await openMenu("Open");
+    await open.click({ timeout: 5000 });
     await page.waitForURL((url) => url.pathname.includes("/h/" + entryB.serverId + "/"), { timeout: 10000 });
     await shot("ordinary-open");
     expect(await sidebar()).toEqual(initial);

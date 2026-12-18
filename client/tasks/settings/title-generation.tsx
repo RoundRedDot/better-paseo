@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
-import { useRpc, useSettings } from "@getpaseo/plugin/client";
+import { useSettings } from "@getpaseo/plugin/client";
+import { useRpc } from "../../debug/use-rpc";
 import type { output as ZodOutput } from "zod";
 import { space } from "../../components/theme-tokens";
 import { ModelSettingsControls } from "../../model-settings-controls";

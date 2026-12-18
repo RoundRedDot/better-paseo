@@ -1,3 +1,4 @@
+import { performanceLog } from "../../client/debug/metrics";
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -380,6 +381,7 @@ describe("Tasks data store refresh", () => {
     const fake = createFakePaseo({ agents: [activeAgent("printing", { status: "running", updatedAt: recentIso(1_000), lastUserMessageAt: recentIso(1_000) })] });
     const mounted = await mountTasks(fake, "all");
     try {
+      performanceLog.setEnabled(true);
       const release = fake.holdReady();
       let result: string | undefined;
       await act(async () => {
@@ -397,7 +399,12 @@ describe("Tasks data store refresh", () => {
       expect(mounted.current.byId.get("printing")).toMatchObject({ lane: "running", status: "running" });
       expect(mounted.current.lanes.done.cards.map((card) => card.id)).not.toContain("printing");
       expect(fake.calls.some((call) => call.method === "agents.ref.refresh" && (call.input as { agentId: string }).agentId === "printing")).toBe(true);
+      const metrics = performanceLog.drain();
+      expect(metrics).toContainEqual(expect.objectContaining({ name: "agents.list.resubscribe", count: 4 }));
+      expect(metrics).toContainEqual(expect.objectContaining({ name: "agents.refresh.confirm", count: 1 }));
+      expect(JSON.stringify(metrics)).not.toContain("printing");
     } finally {
+      performanceLog.setEnabled(false);
       mounted.unmount();
     }
   });
@@ -8621,6 +8628,7 @@ describe("Tasks data store, archived lane", () => {
       target,
     ], workspaces: [workspace()] });
     const release = fake.holdPageAnswers();
+    performanceLog.setEnabled(true);
     const mounted = await mountArchived(fake, true);
     try {
       expect(fake.calls.some((call) => call.method === "agents.list" && (call.input as { page?: { limit?: number; cursor?: string } }).page?.limit === 200 && Boolean((call.input as { page?: { cursor?: string } }).page?.cursor))).toBe(true);
@@ -8630,7 +8638,14 @@ describe("Tasks data store, archived lane", () => {
         for (let index = 0; index < 32; index += 1) await Promise.resolve();
       });
       expect(mounted.current.byId.get(target.id)?.lane).toBe("running");
+      const metrics = performanceLog.drain();
+      expect(metrics).toContainEqual(expect.objectContaining({ name: "agents.list.history", count: 1 }));
+      expect(metrics).toContainEqual(expect.objectContaining({ name: "agents.list.historyPage", count: 1 }));
+      expect(metrics).toContainEqual(expect.objectContaining({ name: "agents.list.subscribe" }));
+      expect(metrics.filter((m) => m.name.startsWith("agents.list.")).reduce((sum, m) => sum + m.count, 0))
+        .toBe(fake.calls.filter((call) => call.method === "agents.list").length);
     } finally {
+      performanceLog.setEnabled(false);
       release();
       mounted.unmount();
     }
@@ -9138,6 +9153,7 @@ describe("Tasks data store, archived lane", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const board = await mountArchived(fake, false);
     const reads = fake.holdRefreshes();
+    performanceLog.setEnabled(true);
     try {
       fake.forgetAgent(target.id);
       let result: string | undefined;
@@ -9148,6 +9164,7 @@ describe("Tasks data store, archived lane", () => {
       expect(result).toBeUndefined();
       await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
       expect(result).toBe("failed");
+      expect(performanceLog.drain()).toContainEqual(expect.objectContaining({ name: "board.refresh", failed: 1, timeout: 1 }));
       await act(async () => {
         reads();
         for (let index = 0; index < 64; index += 1) await Promise.resolve();
@@ -9157,6 +9174,7 @@ describe("Tasks data store, archived lane", () => {
       expect(result).toBe("done");
       expect(board.current.byId.has(target.id)).toBe(false);
     } finally {
+      performanceLog.setEnabled(false);
       reads();
       board.unmount();
       vi.useRealTimers();
@@ -9595,20 +9613,22 @@ describe("Tasks data store, archived lane", () => {
   });
 
   it("does not restore an evicted task from a historical page after a null by-id read", async () => {
-    const target = activeAgent("evicted", { status: "idle", updatedAt: recentIso(600_000) });
+    const now = Date.now();
+    const timestamp = (ageMs: number) => new Date(now - ageMs).toISOString();
+    const target = activeAgent("evicted", { status: "idle", updatedAt: timestamp(600_000) });
     const fake = createFakePaseo({ agents: [target], workspaces: [workspace()] });
     const board = await mountArchived(fake, false);
     let pages: (() => void) | undefined;
     try {
       await act(async () => {
         for (let index = 0; index < 201; index += 1) {
-          fake.upsertAgent(activeAgent(`new-${index}`, { status: "idle", updatedAt: recentIso(1_000 + index) }));
+          fake.upsertAgent(activeAgent(`new-${index}`, { status: "idle", updatedAt: timestamp(1_000 + index) }));
         }
         for (let index = 0; index < 64; index += 1) await Promise.resolve();
       });
       await act(async () => { await board.current.refresh(); });
       expect(board.current.byId.has(target.id)).toBe(false);
-      fake.setAgentSilently({ ...target, lastError: "failed", updatedAt: recentIso(599_000) });
+      fake.setAgentSilently({ ...target, lastError: "failed", updatedAt: timestamp(599_000) });
       pages = fake.holdPageAnswers();
       let result: string | undefined;
       await act(async () => {
@@ -9617,7 +9637,7 @@ describe("Tasks data store, archived lane", () => {
       });
       fake.forgetAgent(target.id);
       await act(async () => {
-        fake.pushAgentSnapshot({ ...target, updatedAt: recentIso(601_000) });
+        fake.pushAgentSnapshot({ ...target, updatedAt: timestamp(601_000) });
         for (let index = 0; index < 64; index += 1) await Promise.resolve();
       });
       expect(board.current.byId.has(target.id)).toBe(false);

@@ -73,9 +73,10 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
       }
       const element = node as unknown as HTMLElement | null;
       const preview = Platform.OS === "web" && pointer && element?.closest?.('[data-testid="detail-chat"]');
-      const sidebarChat = !!preview && !!element?.closest?.("[data-bcdetailchat]");
+      const sidebar = preview ? element?.closest?.("[data-bcdetailchat]") : null;
+      const sidebarChat = !!sidebar;
       // A nested scroller can be narrower than the conversation that owns the panel.
-      const chat = sidebarChat ? preview.getBoundingClientRect() : null;
+      const chat = sidebar && preview ? preview.getBoundingClientRect() : null;
       const left = Math.max(0, chat?.left ?? (viewport ? box.left : Math.ceil(box.left)));
       const right = Math.min(width, chat?.right ?? (viewport ? box.right : Math.floor(box.right)));
       if (right <= left) {
@@ -85,7 +86,8 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
       const contentRight = "contentRight" in box ? box.contentRight : undefined;
       const canReserveTimeline = "canReserveTimeline" in box ? box.canReserveTimeline : undefined;
       const content = !host && !viewport;
-      const scrimTop = Platform.OS === "web" && "top" in box ? chat?.top ?? box.top : undefined;
+      // Cover the preview header too so Back dismisses the panel before leaving the chat.
+      const scrimTop = Platform.OS === "web" && "top" in box ? sidebar?.getBoundingClientRect().top ?? box.top : undefined;
       const viewportTop = (Platform.OS !== "web" || preview) && "top" in box ? box.top : undefined;
       const { boardTop, boardHeight } = viewport ?? {};
       setMeasurement((current) => current.ready && current.bounds?.left === left && current.bounds.right === right

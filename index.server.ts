@@ -1,3 +1,4 @@
+import { startServerLog } from "./server/performance-log";
 import { createHash } from "node:crypto";
 import { open, realpath, stat, type FileHandle } from "node:fs/promises";
 import type { Stats } from "node:fs";
@@ -268,11 +269,12 @@ function revealFailure(error: unknown, errorKind?: FileOpenErrorKind, errorApp?:
  */
 const highlighter = createHighlightService({ workerSource: HIGHLIGHT_WORKER });
 
-export default function contribute(server: PluginServerContext) {
+export default function contribute(hostContext: PluginServerContext) {
   // Presentation preferences live in the daemon (host scope), so every
   // client — including iOS and Android, which have no localStorage — reads
   // and saves the same record (S5 fix round 1).
-  const preferences = server.registerSettings(PREFERENCES_SETTINGS);
+  const preferences = hostContext.registerSettings(PREFERENCES_SETTINGS);
+  const { server, stop: stopLog } = startServerLog(hostContext, preferences);
   const checkUpdate = createUpdateCheck(undefined, join(pluginDataDir(), "update-check.json"));
   const stopAutomaticUpdateCheck = startAutomaticUpdateCheck(preferences, checkUpdate);
   server.handle(updateCheckRpc, ({ action }) => checkUpdate(action));
@@ -564,5 +566,5 @@ export default function contribute(server: PluginServerContext) {
 
   // The highlighter and its cache sit at module scope on purpose, shared by
   // every contribution, so a single teardown must not dispose them.
-  return () => { stopAutomaticUpdateCheck(); stopTasksServer(); };
+  return () => { stopLog(); stopAutomaticUpdateCheck(); stopTasksServer(); };
 }

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { Platform } from "react-native";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc } from "../debug/use-rpc";
 import {
   translateTimelineItemRpc,
   translationConfigSignature,
@@ -220,7 +220,7 @@ export function createTranslationStore(deps: { translateFree?: TranslateFree } =
             }
             const prevLength = result.text?.length ?? 0;
             const waitStarted = Date.now();
-            if (statusRounds === 0) {
+            if (statusRounds === 0 && prevLength > 0) {
               // Yield one timer turn before the first status call so immediate start results
               // render first, then wait on the server for streaming updates.
               await pause(0);

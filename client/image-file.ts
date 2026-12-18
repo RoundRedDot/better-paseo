@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PathContext } from "./ui/path-context";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc } from "./debug/use-rpc";
 import type { output as ZodOutput } from "zod";
 import { imageRpc } from "../shared/image-rpc";
 import { isNetworkOrDevicePath } from "../shared/network-path";

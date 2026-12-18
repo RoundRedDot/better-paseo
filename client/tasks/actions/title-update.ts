@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc } from "../../debug/use-rpc";
 import type { PaseoAgentTimelineHandle, PaseoApi } from "@getpaseo/client";
 import { titleUndoRpc, titleUpdateRpc, type TitleUpdateState } from "../../../shared/title-generation";
 

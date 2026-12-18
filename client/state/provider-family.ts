@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
-import { usePaseo, useRpc } from "@getpaseo/plugin/client";
+import { usePaseo } from "@getpaseo/plugin/client";
+import { useRpc } from "../debug/use-rpc";
 import { providerFamilyRpc } from "../../shared/provider-family-rpc";
 
 const builtins = new Set(["claude", "copilot", "opencode", "pi", "omp"]);

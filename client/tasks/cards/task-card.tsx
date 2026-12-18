@@ -1,3 +1,4 @@
+import { performanceLog } from "../../debug/metrics";
 import { HostProviderIcon } from "../../components/host-icons";
 import { useHomeDirectory } from "../../state/home-directory";
 import React, { memo, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -688,6 +689,7 @@ function CardListSection({ style, rowHeight, rightBleed, count, background, test
 // --- The card -----------------------------------------------------------------
 
 function TaskCardViewImpl(given: TaskCardViewProps) {
+  performanceLog.count("card.render");
   // Another host's task runs under that machine's home, not this one's: its paths stay whole.
   const localHome = useHomeDirectory();
   const home = remoteCard(given.card) ? undefined : localHome;

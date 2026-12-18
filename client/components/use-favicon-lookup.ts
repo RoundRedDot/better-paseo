@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc } from "../debug/use-rpc";
 import { faviconRpc } from "../../shared/favicon-rpc";
 import { useEnhancerPreferences } from "../preferences";
 import type { FaviconLookup } from "./favicon-cache";

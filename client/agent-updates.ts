@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc } from "./debug/use-rpc";
 import { agentUpdatesRpc, retainAgentUpdates, type AgentUpdates } from "../shared/agent-updates";
 
 const empty: AgentUpdates = { state: "idle", entries: [], error: null };

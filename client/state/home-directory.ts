@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { usePaseo, useRpc } from "@getpaseo/plugin/client";
+import { usePaseo } from "@getpaseo/plugin/client";
+import { useRpc } from "../debug/use-rpc";
 import { homeDirectoryRpc } from "../../shared/file-rpc";
 
 function createStore() {

@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useSyncExternalStore } from "react";
 import { PathContext } from "./ui/path-context";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc } from "./debug/use-rpc";
 import { fileStatRpc } from "../shared/file-stat-rpc";
 
 /** What the daemon could tell about a reply's output file. */

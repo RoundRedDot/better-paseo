@@ -1,3 +1,4 @@
+import { performanceLog } from "../../debug/metrics";
 import { useHomeDirectory } from "../../state/home-directory";
 import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Alert, Platform } from "react-native";
@@ -262,6 +263,7 @@ export function useBoard(
   handlers: RefObject<BoardLayoutHandlers | null>,
   compact: boolean,
 ): BoardController {
+  performanceLog.count("board.render");
   const home = useHomeDirectory();
   const hostId = props.host.id;
   const language = useTasksLanguage();

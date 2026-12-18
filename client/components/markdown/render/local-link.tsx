@@ -1,6 +1,6 @@
 import React, { useContext, type ReactNode } from "react";
 import { Platform, type TextStyle } from "react-native";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc } from "../../../debug/use-rpc";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { isHtmlPath, revealPathRpc } from "../../../../shared/file-rpc";
 import { copyOpenerFallback, fileOpenError } from "../../../i18n/file-open-error";

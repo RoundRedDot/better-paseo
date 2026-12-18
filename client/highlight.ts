@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc } from "./debug/use-rpc";
 import { highlightRpc, type HighlightLine, type HighlightToken } from "../shared/highlight-rpc";
 import { perfCount, probeHighlightRpc } from "./debug/perf";
 

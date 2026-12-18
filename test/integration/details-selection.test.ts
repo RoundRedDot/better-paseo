@@ -60,12 +60,15 @@ it.skipIf(!paseoBin() || !webHostAvailable())("streams both a file selection and
     await installDirectoryPlugin(daemon, path.resolve(__dirname, "footer-provider"), "bp-footer");
     plugin = pluginCopy(undefined);
     await paseo(["plugin", "install", plugin, "--home", daemon.home], 600_000);
+    // Workspace files open in the host editor. Exercise the plugin's details preview.
+    const cwd = path.join(daemon.home, "work");
+    fs.mkdirSync(cwd);
     const file = path.join(daemon.home, "selection.txt");
     fs.writeFileSync(file, "first example\nsecond example\nthird example");
     connection = await connect(daemon.host, "details-selection");
     const agent = await connection.api.agents.create({
-      config: { provider: "bp-footer/footer" }, cwd: daemon.home, title: "File selection",
-      prompt: "reply:[Fixture](selection.txt)",
+      config: { provider: "bp-footer/footer" }, cwd, title: "File selection",
+      prompt: "reply:[Fixture](../selection.txt)",
     });
     browser = await launchChrome();
     const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1800, height: 1000 });
@@ -140,10 +143,12 @@ it.skipIf(!paseoBin() || !webHostAvailable())("streams both a file selection and
     await page.getByText("Second streaming reply", { exact: true }).waitFor({ timeout: 15_000 });
     await page.evaluate(() => {
       const records: Array<{ t: number; text: string }> = [];
-      const start = performance.now();
+      // Exclude button discovery and automation waits, but include the entire click handler.
+      let start: number | undefined;
+      document.addEventListener("click", () => { start = performance.now(); }, { capture: true, once: true });
       const observer = new MutationObserver(() => {
         const blocks = [...document.querySelectorAll("[data-bcblock]")].map((el) => el.textContent ?? "").join("\n");
-        if (blocks.includes("第一段内容") && records.at(-1)?.text !== blocks) {
+        if (start !== undefined && blocks.includes("第一段内容") && records.at(-1)?.text !== blocks) {
           records.push({ t: Math.round(performance.now() - start), text: blocks });
         }
       });
@@ -162,7 +167,7 @@ it.skipIf(!paseoBin() || !webHostAvailable())("streams both a file selection and
       return holder?.records ?? [];
     });
     const intermediate = trace.filter((entry) => !entry.text.includes("最终完成。"));
-    expect(intermediate.length).toBeGreaterThanOrEqual(2);
+    expect(intermediate.length, JSON.stringify(trace.map(({ t }) => t))).toBeGreaterThanOrEqual(2);
     expect(trace[0]!.t).toBeLessThan(400);
     expect(errors.filter((error) => !/favicon|Failed to load resource/i.test(error))).toEqual([]);
   } finally {
