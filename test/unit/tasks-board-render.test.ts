@@ -1979,7 +1979,7 @@ describe("Tasks board, desktop", () => {
     expect(cards().map((card) => card.props.card.id)).toContain("sample-running");
   });
 
-  it.each(["web", "ios", "android"])("folds just the double-pressed empty lane on %s", (os) => {
+  it.each(["web", "ios", "android"])("folds only the lane whose blank area is double-pressed on %s", (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     act(() => { renderer = TestRenderer.create(screen(false, { q: "ring" })); });
     layOut(1600);
@@ -1991,7 +1991,12 @@ describe("Tasks board, desktop", () => {
         target.props.onPress(event);
       });
     };
-    for (const id of ["lane-empty-done", "lane-blank-done"]) {
+    expect(hostsById("lane-empty-running")).toHaveLength(0);
+    for (const [id, lane, title] of [
+      ["lane-empty-done", "done", "Done"],
+      ["lane-blank-done", "done", "Done"],
+      ["lane-blank-running", "running", "Running"],
+    ] as const) {
       const { onMouseDown } = hostsById(id)[0]!.props;
       if (os === "web") {
         const preventDefault = vi.fn();
@@ -2007,10 +2012,17 @@ describe("Tasks board, desktop", () => {
       press(id, 1);
       expect(rememberedCollapsed("host-1")).toEqual([]);
       press(id, 2);
-      expect(rememberedCollapsed("host-1")).toEqual(["done"]);
-      act(() => pressable("Expand lane: Done").props.onPress());
+      expect(rememberedCollapsed("host-1")).toEqual([lane]);
+      act(() => pressable(`Expand lane: ${title}`).props.onPress());
       expect(rememberedCollapsed("host-1")).toEqual([]);
     }
+  });
+
+  it.each(["ios", "android"])("keeps the compact single lane free of folding targets on %s", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    act(() => { renderer = TestRenderer.create(screen(true)); });
+    layOut(390);
+    expect(hostsById("lane-blank-running")).toHaveLength(0);
     expect(hostsById("lane-empty-running")).toHaveLength(0);
   });
 
@@ -4015,7 +4027,7 @@ describe("Tasks board, desktop", () => {
     act(() => renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "lane-header-review").props.onPress());
     expect(card().props.current).toBe(false);
     act(() => card().props.onSelect(card().props.card));
-    act(() => renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "lane-blank-running").props.onPress());
+    act(() => renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "lane-blank-running").props.onPress({ nativeEvent: { pageX: 80, pageY: 200 } }));
     expect(card().props.current).toBe(false);
     // The gap between two lanes is a blank too.
     act(() => card().props.onSelect(card().props.card));
@@ -4044,7 +4056,7 @@ describe("Tasks board, desktop", () => {
     expect(above()).toBeNull();
     expect(renderer!.root.findAll((node) => node.props.testID === "lane-blank-running").length).toBeGreaterThan(0);
     act(() => renderer!.unmount());
-    // Web: the board's own responder above the row, with the scrollbar check; no touch-only blanks.
+    // Web: the board's own responder above the row, with the scrollbar check, still handles gaps outside the lanes.
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     try {
       act(() => {
@@ -4060,7 +4072,7 @@ describe("Tasks board, desktop", () => {
         blank.props.onResponderRelease({ nativeEvent: { pageX: 10, pageY: 10 } });
       });
       expect(cards().find((node) => node.props.card.id === "sample-running")!.props.current).toBe(false);
-      expect(renderer!.root.findAll((node) => node.props.testID === "lane-blank-running")).toHaveLength(0);
+      expect(hostsById("lane-blank-running")).toHaveLength(1);
     } finally {
       (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     }

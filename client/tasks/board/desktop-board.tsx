@@ -919,7 +919,7 @@ export function DesktopBoard(props: {
                       listRef={publishList[id]}
                       breathing={breathing}
                       room={laneRoom}
-                      onBlank={touch || emptyLanes.includes(id) ? letGo : undefined}
+                      onBlank={letGo}
                       inView={wantedLanes.includes(`|${id}|`)}
                       hidden={board.hidden[id]}
                     />
@@ -1643,8 +1643,8 @@ interface DesktopLaneProps {
   breathing: Animated.Value;
   /** The bottom sheet's height over the lanes: the list scrolls its last card above it. */
   room: LaneRoom;
-  /** Touch only: a tap on the header or under the cards lets go of the selection (see `letGo`). */
-  onBlank?(): void;
+  /** A tap under the cards or on a touch header clears the selection. */
+  onBlank(): void;
   /** In the row's view, or wanted there (focused, flashed, a card revealed): its cards draw now, not later. */
   inView: boolean;
   /** Its cards the filters leave out (`board.hidden`), passed alone so another lane's count does not draw this one again. */
@@ -1801,7 +1801,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
   const collapseTap = useTap();
   const blankTap = useTap();
   const lastTap = useRef<{ time: number; x: number; y: number } | null>(null);
-  const canFold = ready && !lane.loading && count === 0 && !props.collapsed;
+  const canFold = ready && !lane.loading && !props.collapsed;
   useEffect(() => {
     if (!canFold) lastTap.current = null;
   }, [canFold]);
@@ -1814,7 +1814,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
   const pressBlank = (event: GestureResponderEvent) => {
     const { pageX, pageY, detail } = event.nativeEvent as GestureResponderEvent["nativeEvent"] & { detail?: number };
     blankTap.tap(() => {
-      props.onBlank?.();
+      props.onBlank();
       if (Platform.OS === "web") {
         if (detail === 2) props.onToggle();
         return;
@@ -1950,7 +1950,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
 
           renderItem={renderItem}
           ItemSeparatorComponent={Separator}
-          contentContainerStyle={{ ...LANE_PAD, paddingTop: Platform.OS === "web" ? 4 : 2, paddingBottom: 8, ...(props.onBlank ? { flexGrow: 1 } : null) }}
+          contentContainerStyle={{ ...LANE_PAD, paddingTop: Platform.OS === "web" ? 4 : 2, paddingBottom: 8, flexGrow: 1 }}
           initialNumToRender={8}
           maxToRenderPerBatch={LANE_BATCH}
           windowSize={7}
@@ -1983,7 +1983,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
               />
             </Pressable>
           }
-          ListFooterComponentStyle={props.onBlank ? { flexGrow: 1 } : undefined}
+          ListFooterComponentStyle={{ flexGrow: 1 }}
           ListFooterComponent={
             <>
               {/* Both history lanes can have no visible matches while later pages still have some. */}
@@ -1991,7 +1991,14 @@ function DesktopLaneView(props: DesktopLaneProps) {
                 <LoadMoreRow shown={count} sortedLoadedOnly={sortsLoadedOnly(board.params.sort)} loading={lane.loading} onPress={board.tasks.loadMoreDone} theme={theme} strings={strings} />
               ) : null}
               <LaneFilterHint board={board} lane={lane.id} count={props.hidden} theme={theme} />
-              {props.onBlank ? <Pressable accessible={false} {...blankTap.pressIn} {...foldMouseProps} onPress={canFold ? pressBlank : blankTap.tap(props.onBlank)} testID={`lane-blank-${lane.id}`} style={{ flexGrow: 1, minHeight: 48 }} /> : null}
+              <Pressable
+                accessible={false}
+                {...blankTap.pressIn}
+                {...foldMouseProps}
+                onPress={canFold ? pressBlank : blankTap.tap(props.onBlank)}
+                testID={`lane-blank-${lane.id}`}
+                style={{ flexGrow: 1, minHeight: Platform.OS === "web" ? 0 : 48 }}
+              />
               <LaneRoomSpacer room={props.room} lane={lane.id} />
             </>
           }
