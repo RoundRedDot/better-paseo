@@ -230,24 +230,26 @@ function useSidebarQuestionsAndHidden(
   useInsertionEffect(() => {
     navRef.current = { hostId: props.host.id, screenId: props.currentScreen?.screenId, openScreen: props.openScreen };
   });
-  const onClearFilters = useCallback(() => {
+  const clearFilters = useCallback((openBoard: boolean) => {
     const { hostId, screenId, openScreen } = navRef.current;
     const cleared = clearedParams(lastBoardParams(hostId));
     // The store keeps the sidebar's own counts honest; an open board cannot
     // take new props, so it applies the request itself.
     rememberBoardParams(hostId, cleared);
     requestBoardClear(hostId);
-    if (screenId !== SCREEN_ID) {
-      const route = encodeBoardParams(cleared);
-      // A newly mounted board restores this route before reading the session.
-      rememberBoardRoute(hostId, route, cleared);
+    const route = encodeBoardParams(cleared);
+    // A newly mounted board restores this route before reading the session.
+    rememberBoardRoute(hostId, route, cleared);
+    if (openBoard && screenId !== SCREEN_ID) {
       openScreen({ screenId: SCREEN_ID, params: route });
     }
   }, []);
+  const onClearFilters = useCallback(() => clearFilters(true), [clearFilters]);
+  const onResetFilters = useCallback(() => clearFilters(false), [clearFilters]);
   const clearLabel = BOARD_STRINGS[language].clearFilters;
   const hiddenControl = useMemo(
-    () => (hidden.length > 0 ? <HiddenCount overview={mode === "overview"} tasks={hidden} theme={props.theme} language={language} fields={fields} compact={props.layout.compact} hostId={props.host.id} clearLabel={clearLabel} onClearFilters={onClearFilters} /> : null),
-    [hidden, mode, props.theme, language, fields, props.layout.compact, props.host.id, clearLabel, onClearFilters],
+    () => (hidden.length > 0 ? <HiddenCount overview={mode === "overview"} tasks={hidden} theme={props.theme} language={language} fields={fields} compact={props.layout.compact} hostId={props.host.id} clearLabel={clearLabel} onClearFilters={onClearFilters} onResetFilters={onResetFilters} /> : null),
+    [hidden, mode, props.theme, language, fields, props.layout.compact, props.host.id, clearLabel, onClearFilters, onResetFilters],
   );
   const questionDialog = (
     <TaskQuestionDialog

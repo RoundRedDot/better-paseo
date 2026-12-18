@@ -10008,26 +10008,61 @@ describe("Tasks sidebar entry", () => {
     }
   });
 
-  it("shows count-only overview tips and clears filters without opening hidden tasks", () => {
+  it("shows count-only overview tips and clears filters without opening hidden tasks or navigating to the board", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const storage = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) });
+    try {
+      sidebarSupport.enabled = true;
+      const filtered: BoardParams = { ...EMPTY_PARAMS, query: "deploy", labels: ["missing-label"], sort: { key: "title", direction: "asc" } };
+      rememberBoardRoute("host-1", encodeBoardParams({ ...EMPTY_PARAMS, sort: filtered.sort }), filtered);
+      rememberBoardParams("host-1", filtered);
+      const open = vi.fn();
+      mountEntry(null, open);
+      const count = hostsById("hidden-tasks-count")[0]!;
+      expect(count.props.dataSet.bctip).toMatch(/^\d+ hidden tasks?$/);
+      const reset = hostsById("hidden-tasks-reset")[0]!;
+      expect(reset.props.dataSet.bctip).toBe("Clear filters");
+      act(() => count.props.onHoverIn());
+      const frame = StyleSheet.flatten(reset.props.style);
+      expect(StyleSheet.flatten(count.props.style)).toMatchObject({
+        height: frame.height, borderRadius: frame.borderRadius, paddingHorizontal: (frame.width - 16) / 2,
+      });
+      act(() => reset.props.onPress());
+      expect(renderer!.root.findAllByType(Modal)).toHaveLength(0);
+      expect(open).not.toHaveBeenCalled();
+      expect(boardClearCount("host-1")).toBe(1);
+      expect(lastBoardParams("host-1")).toEqual({ ...EMPTY_PARAMS, sort: filtered.sort });
+      expect(hostsById("hidden-tasks-reset")).toHaveLength(0);
+      expect(hostsById("hidden-tasks-count")).toHaveLength(0);
+      // Opening the board later restores the cleared route instead of stale cached filters.
+      act(() => renderer!.unmount());
+      act(() => { renderer = TestRenderer.create(screen(false, encodeBoardParams(lastBoardParams("host-1")))); });
+      layOut(1600);
+      expect(lastBoardParams("host-1")).toEqual({ ...EMPTY_PARAMS, sort: filtered.sort });
+      expect(hostsById("desktop-toolbar-search")[0]!.find((node) => (node.type as unknown) === "TextInput").props.value).toBe("");
+      expect(hostsById("desktop-toolbar-search-summary")).toHaveLength(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("clears filters on an open board from the overview reset button without reopening the route", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     sidebarSupport.enabled = true;
-    rememberBoardParams("host-1", { ...EMPTY_PARAMS, labels: ["missing-label"] });
     const open = vi.fn();
-    mountEntry(null, open);
-    const count = hostsById("hidden-tasks-count")[0]!;
-    expect(count.props.dataSet.bctip).toMatch(/^\d+ hidden tasks?$/);
-    const reset = hostsById("hidden-tasks-reset")[0]!;
-    expect(reset.props.dataSet.bctip).toBe("Clear filters");
-    act(() => count.props.onHoverIn());
-    const frame = StyleSheet.flatten(reset.props.style);
-    expect(StyleSheet.flatten(count.props.style)).toMatchObject({
-      height: frame.height, borderRadius: frame.borderRadius, paddingHorizontal: (frame.width - 16) / 2,
+    const sidebar = React.createElement(TasksSidebarEntry, {
+      theme, host: { id: "host-1", label: "Local" }, layout: { compact: false, platform: "web" },
+      currentScreen: { screenId: "tasks", params: {} }, openScreen: open, openPopover: vi.fn(),
     });
+    act(() => { renderer = TestRenderer.create(React.createElement(React.Fragment, null, sidebar, screen(false, { label: "missing-label" }))); });
+    layOut(1600);
+    const reset = hostsById("hidden-tasks-reset")[0]!;
     act(() => reset.props.onPress());
-    expect(renderer!.root.findAllByType(Modal)).toHaveLength(0);
-    expect(open).toHaveBeenCalledExactlyOnceWith({ screenId: "tasks", params: {} });
+    expect(open).not.toHaveBeenCalled();
+    expect(boardClearCount("host-1")).toBe(1);
+    expect(lastBoardParams("host-1")).toEqual(EMPTY_PARAMS);
     expect(hostsById("hidden-tasks-reset")).toHaveLength(0);
-    expect(hostsById("hidden-tasks-count")).toHaveLength(0);
   });
 
   it("opens the board from the card surface and highlights the subtask toggle independently", () => {
