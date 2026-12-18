@@ -424,20 +424,46 @@ describe("an earlier checklist update", () => {
     expect(titles(sideways(root)[0]!).map((node) => node.props.numberOfLines)).toEqual([0, 0, 0]);
   });
 
-  it("omits the inner Tasks header when expanded in the timeline", () => {
+  it("omits the inner Tasks header and draws the checklist progress mark on the activity header", () => {
+    const rings = (root: Node) => root.findAll((node) => (node.type as unknown) === "View" && node.props.accessibilityRole === "progressbar");
     const root = mount(React.createElement(TaskActivityRow, {
       activities: [{ type: "created", count: data.tasks.length }],
       data,
       tokens,
     })).root;
+    expect(rings(root)).toHaveLength(1);
+    expect(rings(root)[0]!.props.accessibilityValue).toEqual({
+      min: 0,
+      max: 3,
+      now: 1,
+    });
     act(() => root.findByType(DisclosureHeader).props.onToggle());
     const texts = root.findAll((node) => String(node.type) === "Text").map((node) =>
       node.children.filter((part) => typeof part === "string").join(""),
     );
     expect(texts).not.toContain("Tasks");
     expect(texts.filter((text) => text === "1/3")).toHaveLength(1);
+    expect(rings(root)).toHaveLength(1);
     expect(titles(root).length).toBe(data.tasks.length);
     expect(popOut(root)).toHaveLength(0);
+
+    // Completed snapshots trade the progress ring for All done + CircleCheck.
+    const doneData = {
+      ...data,
+      tasks: data.tasks.map((task) => ({ ...task, status: "completed" as const })),
+    };
+    act(() => renderer!.update(React.createElement(TaskActivityRow, {
+      activities: [{ type: "completed", task: data.tasks[2]!.title }],
+      data: doneData,
+      tokens,
+    })));
+    expect(rings(root)).toHaveLength(0);
+    const doneTexts = root.findAll((node) => String(node.type) === "Text").map((node) =>
+      node.children.filter((part) => typeof part === "string").join(""),
+    );
+    expect(doneTexts).toContain("3/3");
+    expect(doneTexts).toContain("All done");
+    expect(root.findAll((node) => (node.type as unknown) === "Icon" && node.props.name === "CircleCheck" && node.props.color === tokens.success).length).toBeGreaterThanOrEqual(1);
   });
 });
 

@@ -27,6 +27,7 @@ import { useTimelineActionVisibility } from "../ui/timeline-actions";
 import { bindPreviewPointer } from "../web";
 import { BlockPlacementContext } from "../details/contracts";
 import { useEnhancerPreferences, type TimelineLevel } from "../preferences";
+import type { SettingsLanguagePreference } from "../i18n/settings-strings";
 import { detailsApi } from "../details/details-store";
 import { RowMenu, type RowMenuAnchor } from "../details/row-menu";
 import { selectionColorProps } from "./text-selection";
@@ -78,6 +79,68 @@ const PROGRESS_SIZE = DISCLOSURE_HEADER.icon;
 const PROGRESS_STROKE = 2;
 /** The pending ring. */
 const RING = 10;
+
+/**
+ * Shared checklist header progress badge (`1/4` + progress ring, or `4/4 All done`
+ * + green check circle) used by both live `TaskList` and earlier `TaskActivityRow`.
+ */
+export function TaskProgressMeta({
+  completedCount,
+  totalCount,
+  tokens,
+  language,
+  prefix,
+  spacer = false,
+}: {
+  completedCount: number;
+  totalCount: number;
+  tokens: ExtendedThemeTokens;
+  language: SettingsLanguagePreference;
+  prefix?: string;
+  spacer?: boolean;
+}) {
+  const allDone = totalCount > 0 && completedCount === totalCount;
+  const allDoneLabel = toolbarLabel("All done", language);
+  const { block } = tokens.typography;
+  const countStyle = {
+    fontFamily: tokens.fontMono,
+    fontSize: block.meta.size,
+    lineHeight: block.meta.lineHeight,
+    fontVariant: ["tabular-nums"] as ("tabular-nums")[],
+    color: tokens.foregroundMuted,
+    ...unselectable,
+  };
+  return (
+    <>
+      {spacer ? <View style={{ flex: 1 }} /> : null}
+      {prefix ? (
+        <Text selectable={false} style={countStyle}>
+          {prefix}
+        </Text>
+      ) : null}
+      <Text selectable={false} style={countStyle}>
+        {`${completedCount}/${totalCount}`}
+      </Text>
+      {allDone ? (
+        <Text selectable={false} numberOfLines={1} style={[countStyle, { color: tokens.success, flexShrink: 1 }]}>
+          {allDoneLabel}
+        </Text>
+      ) : null}
+      {allDone ? (
+        <Icon name="CircleCheck" size={PROGRESS_SIZE} color={tokens.success} />
+      ) : (
+        <ProgressRing
+          value={completedCount}
+          max={totalCount}
+          size={PROGRESS_SIZE}
+          stroke={PROGRESS_STROKE}
+          color={tokens.accent}
+          trackColor={tokens.v2.surface2}
+        />
+      )}
+    </>
+  );
+}
 
 function initialDisclosure(level: TimelineLevel) {
   return { level, listExpanded: level === "detailed", toggledTitles: new Set<string>() };

@@ -4,6 +4,7 @@ import type { ExtendedThemeTokens } from "./theme-tokens";
 import {
   TaskList,
   TaskListPreview,
+  TaskProgressMeta,
   taskListCopyText,
   taskListTranslated,
   taskListTranslationFields,
@@ -13,6 +14,8 @@ import { FadeIn } from "../ui/fade-in";
 import type { TodoActivity } from "../state/todo-timeline";
 import { BlockPlacementContext } from "../details/contracts";
 import type { TaskListData } from "../../shared/contracts";
+import { useEnhancerPreferences } from "../preferences";
+import { toolbarLabel } from "../i18n/toolbar-strings";
 import { TranslationGroup, translationGroupState, type TranslationFields } from "../translation/group";
 import {
   inlineTranslationLoading,
@@ -103,6 +106,7 @@ function TaskActivityRowContent({
 }) {
   const [expanded, setExpanded] = useState(false);
   const placement = useContext(BlockPlacementContext);
+  const { language } = useEnhancerPreferences();
   const translationSettings = useTranslationSettingsState();
   const rowTranslation = translationSettings.status === "ready" && !translationSettings.values.enabled ? undefined : translationGroup;
   const translateAction = rowTranslation && !expanded && !rowTranslation.active
@@ -110,30 +114,45 @@ function TaskActivityRowContent({
     : rowTranslation;
   const copyData = useMemo(() => taskListTranslated(data, translations), [data, translations]);
   const first = activities[0];
+  const total = data.tasks.length;
   const done = data.tasks.filter((task) => task.status === "completed").length;
-  const meta: string[] = [];
-  if (activities.length > 1) meta.push(`+${activities.length - 1}`);
-  meta.push(`${done}/${data.tasks.length}`);
+  const allDone = total > 0 && done === total;
+  const extraCount = activities.length > 1 ? `+${activities.length - 1}` : undefined;
+  const detailsSubtitle: string[] = [];
+  if (extraCount) detailsSubtitle.push(extraCount);
+  detailsSubtitle.push(`${done}/${total}`);
   const verb = first ? ACTIVITY_VERB[first.type] : "Tasks";
   const target = first ? activityTarget(first) : undefined;
   const label = activities.map((activity) => `${ACTIVITY_VERB[activity.type]} ${activityTarget(activity)}`).join(", ");
+  const headerIcon = first ? ACTIVITY_ICON[first.type] : (allDone ? "CircleCheck" : "ListChecks");
+  const headerIconColor = !first && allDone ? tokens.success : undefined;
 
   return (
     <>
       <DisclosureHeader
         previewKey={`${placement?.agentId ?? "static"}:${placement?.at ?? data.id}:todo-activity:preview`}
         detailsTitle={label || "Tasks"}
-        detailsSubtitle={meta}
-        detailsIcon={first ? ACTIVITY_ICON[first.type] : "ListChecks"}
+        detailsSubtitle={detailsSubtitle}
+        detailsIcon={headerIcon}
         copyItems={() => [{ id: "text", label: "Copy", icon: "Copy", text: taskListCopyText(copyData) }]}
         expanded={expanded}
         onToggle={() => setExpanded((prev) => !prev)}
         tokens={tokens}
         compact={compact}
-        icon={<RowIcon name={first ? ACTIVITY_ICON[first.type] : "ListChecks"} />}
+        icon={<RowIcon name={headerIcon} color={headerIconColor} />}
         verb={verb}
+        keepVerb={!first}
         target={target}
-        meta={meta}
+        metaLead={
+          <TaskProgressMeta
+            completedCount={done}
+            totalCount={total}
+            tokens={tokens}
+            language={language}
+            prefix={extraCount}
+            spacer={target === undefined}
+          />
+        }
         actions={translateAction ? (
           <InlineTranslateButtonWithTokens
             state={translateAction}
@@ -146,7 +165,11 @@ function TaskActivityRowContent({
         actionsOnTouch={Boolean(rowTranslation)}
         overlayActions
         actionsActive={inlineTranslationLoading(rowTranslation)}
-        accessibilityLabel={label || `Tasks ${done}/${data.tasks.length}`}
+        accessibilityLabel={
+          label
+            ? `${label}, ${done}/${total}${allDone ? `, ${toolbarLabel("All done", language)}` : ""}`
+            : `Tasks ${done}/${total}${allDone ? `, ${toolbarLabel("All done", language)}` : ""}`
+        }
         previewContent={() => <TaskListPreview data={data} tokens={tokens} compact={compact} translationAgentId={translationAgentId} />}
       />
       {expanded ? (
