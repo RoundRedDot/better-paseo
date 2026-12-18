@@ -32,6 +32,7 @@ import { setMarkLoader } from "./client/components/marks";
 import { contributeTasks } from "./client/tasks/contribute";
 import { registerHtmlFilePanel } from "./client/details/html-file-panel";
 import { registerPdfFilePanel } from "./client/details/host-frames";
+import { registerMarkdownFilePanel } from "./client/details/markdown-file-panel";
 import {
   LiveToolCallRenderer,
   LiveReasoningRenderer,
@@ -325,6 +326,7 @@ export default function contribute(hostContext: PluginClientContext) {
   // Paseo 0.21+: DocumentFrame PDF preview panel for workspace .pdf files.
   const removePdfFilePanel = registerPdfFilePanel(client);
   const removeHtmlFilePanel = registerHtmlFilePanel(client);
+  const removeMarkdownFilePanel = registerMarkdownFilePanel(client);
 
   // Bench builds send this load's timing marks to the daemon machine.
   const stopLoadTrace = scheduleLoadTraceDump(client);
@@ -337,6 +339,7 @@ export default function contribute(hostContext: PluginClientContext) {
     stopPreferenceWatch();
     removePdfFilePanel?.();
     removeHtmlFilePanel?.();
+    removeMarkdownFilePanel?.();
     removeTasks();
     removeSettings();
     removeUpdateIndicator?.();

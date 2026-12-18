@@ -342,7 +342,7 @@ type FileLayout = {
     options?: { placement?: { type: "beside" | "explorer" | "focused" }; intent?: "reveal" | "new" | "background" },
   ): void;
 };
-const useFileLayout = "useWorkspaceLayout" in pluginClient && typeof pluginClient.useWorkspaceLayout === "function"
+export const useFileLayout = "useWorkspaceLayout" in pluginClient && typeof pluginClient.useWorkspaceLayout === "function"
   ? pluginClient.useWorkspaceLayout as (workspaceId: string) => FileLayout
   : () => null;
 
@@ -565,7 +565,7 @@ function previewTarget(target: string, cwd: string, allowPdf: boolean, allowWork
   return { ...location, pdf, panelOnly };
 }
 
-function folderOf(path: string): string {
+export function folderOf(path: string): string {
   const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return cut > 0 ? path.slice(0, cut) : cut === 0 ? "/" : "";
 }
