@@ -2,31 +2,28 @@ import React from "react";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { TaskText as Text, useTasksFontScale } from "../typography";
+import { TaskText as Text, taskControlHeight, useTasksFontScale } from "../typography";
 import { todoTaskStatus, type TodoTask } from "../../state/todo-timeline";
 import { mix } from "../../components/theme-tokens";
 import { StatusIcon } from "./status-icon";
 import type { TaskTokens } from "./tokens";
 
-const rowLine = (compact: boolean) => compact ? 20 : 18;
-const rowPadding = (compact: boolean) => compact ? 6 : 3;
-const rowTarget = (compact: boolean) => compact ? 32 : 24;
-
-// Reserve two lines so expanded card checklists hold the same count at any scroll offset.
+// Cap the scroll viewport at eight two-line rows while letting single-line rows keep their natural height.
 export function scrollingTodoHeight(compact: boolean, scale: number, fontScale: number): number {
-  const line = Math.round(rowLine(compact) * scale);
+  const line = Math.round((compact ? 20 : 18) * scale);
   const twoLines = 2 * Math.ceil(line * Math.max(1, fontScale));
-  return Math.max(rowTarget(compact), twoLines + 2 * rowPadding(compact));
+  const padding = compact ? 6 : 3;
+  return Math.max(taskControlHeight(compact ? 32 : 24, scale), twoLines + 2 * padding);
 }
 
-export function TodoRow(props: { item: TodoTask; last: boolean; compact: boolean; minHeight?: number; theme: PluginTheme; tokens: TaskTokens; background: string; animated?: boolean; fullText?: boolean }) {
+export function TodoRow(props: { item: TodoTask; last: boolean; compact: boolean; theme: PluginTheme; tokens: TaskTokens; background: string; animated?: boolean; fullText?: boolean }) {
   const status = todoTaskStatus(props.item);
   const scale = useTasksFontScale();
-  const baseLine = rowLine(props.compact);
+  const baseLine = props.compact ? 20 : 18;
   const line = Math.round(baseLine * scale);
-  const padding = rowPadding(props.compact);
+  const padding = props.compact ? 6 : 3;
   return (
-    <View testID={`todo-row-${status}`} style={{ minHeight: props.minHeight ?? rowTarget(props.compact), paddingVertical: padding, paddingHorizontal: 6, marginHorizontal: -6, flexDirection: "row", gap: 7 }}>
+    <View testID={`todo-row-${status}`} style={{ minHeight: taskControlHeight(props.compact ? 32 : 24, scale), paddingVertical: padding, paddingHorizontal: 6, marginHorizontal: -6, flexDirection: "row", gap: 7 }}>
       {!props.last ? <View testID="todo-rail" style={{ position: "absolute", left: 13.5, top: padding + line / 2, width: 1, bottom: -(padding + line / 2), backgroundColor: mix(props.background, props.tokens.foregroundMuted, props.tokens.isDark ? 0.22 : 0.26) }} /> : null}
       <View style={{ width: 16, height: line, alignItems: "center", justifyContent: "center" }}>
         <View testID="todo-mark-mask" style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: props.background, alignItems: "center", justifyContent: "center" }}>

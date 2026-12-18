@@ -1753,7 +1753,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const todoList = fields.plan && props.todo?.items.length ? (
     <SubtaskPanel expanded={todoExpanded} animated={props.animated} rightBleed={todoRowHeight ? rightBleed : undefined} testID="task-card-todo-panel">
       <CardListSection testID="task-card-todo" scrollTestID="task-card-todo-scroll" rowHeight={todoRowHeight} rightBleed={rightBleed} count={props.todo.items.length} background={background} style={[{ marginTop: 8, paddingTop: 4 }, topRule(sectionBorder)]}>
-        {props.todo.items.map((item, index) => <TodoRow key={item.id ?? index} item={item} last={index === props.todo!.items.length - 1} compact={compact} minHeight={todoRowHeight} theme={theme} tokens={tokens} background={background} animated={props.animated} />)}
+        {props.todo.items.map((item, index) => <TodoRow key={item.id ?? index} item={item} last={index === props.todo!.items.length - 1} compact={compact} theme={theme} tokens={tokens} background={background} animated={props.animated} />)}
       </CardListSection>
     </SubtaskPanel>
   ) : null;
