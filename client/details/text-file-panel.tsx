@@ -1,11 +1,13 @@
-import React, { useCallback, useMemo, useSyncExternalStore } from "react";
-import { ScrollView, Text } from "react-native";
+import React, { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import * as pluginClient from "@getpaseo/plugin/client";
 import { textPanelFiles } from "../../shared/text-file-rpc";
 import { useThemeTokens, type ExtendedThemeTokens } from "../components/theme-tokens";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { useEnhancerPreferences } from "../preferences";
+import { previewKind } from "./text-formats";
+import { CodeView, DiagramView, JsonTree, TableView } from "./text-views";
 import { PreviewLines } from "../ui/preview-lines";
 
 type FileHandle = { path: string; size: number; watch(listener: () => void): () => void };
@@ -66,7 +68,30 @@ export function registerDocumentPanel(client: unknown, config: {
   return unregister;
 }
 
-function TextContent({ text, tokens }: DocumentProps) {
+function TextContent(props: DocumentProps) {
+  const { zh, tokens, path } = props;
+  const [source, setSource] = useState(false);
+  const kind = previewKind(path);
+  if (kind === "text") return <PlainText {...props} />;
+  return <View style={{ flex: 1, minHeight: 0 }}>
+    <View style={{ flexDirection: "row", justifyContent: "flex-end", borderBottomWidth: 1, borderColor: tokens.hostTheme.colors.border }}>
+      {(zh ? ["预览", "源代码"] : ["Preview", "Source"]).map((label, i) => {
+        const selected = source === (i === 1);
+        return <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }}
+          onPress={() => setSource(i === 1)} style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
+          <Text style={{ color: selected ? tokens.foreground : tokens.foregroundMuted, fontWeight: selected ? "600" : "400" }}>{label}</Text>
+        </Pressable>;
+      })}
+    </View>
+    {source ? <PlainText {...props} />
+      : kind === "json" ? <JsonTree {...props} />
+      : kind === "mermaid" ? <DiagramView {...props} />
+      : kind === "code" ? <CodeView {...props} />
+      : <TableView {...props} delimiter={kind === "csv" ? "," : "\t"} />}
+  </View>;
+}
+
+function PlainText({ text, tokens }: DocumentProps) {
   const lines = useMemo(() => text.split("\n"), [text]);
   const { size, lineHeight } = tokens.typography.mono;
   return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 12 }}>

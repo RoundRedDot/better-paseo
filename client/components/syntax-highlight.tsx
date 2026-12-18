@@ -1183,7 +1183,7 @@ function consolidateTokens(tokens: HighlightToken[]): HighlightToken[] {
   return result;
 }
 
-function renderShikiLine(line: HighlightLine, tokens: ExtendedThemeTokens, Span: React.ElementType<TextProps> = Text): React.ReactNode {
+export function renderShikiLine(line: HighlightLine, tokens: ExtendedThemeTokens, Span: React.ElementType<TextProps> = Text): React.ReactNode {
   return consolidateTokens(line).map((token, idx) => (
     <Span
       key={idx}
@@ -1233,7 +1233,7 @@ function renderSyntaxLine(
 }
 
 /** One line, coloured in whichever dialect that line turned out to be. */
-function renderDialectLine(
+export function renderDialectLine(
   line: string,
   dialect: string,
   tokens: ExtendedThemeTokens,

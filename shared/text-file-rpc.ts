@@ -58,10 +58,26 @@ const WORKSPACE_PANEL_NAMES = new Set([
 
 // File panels use exact filenames. This selector never grants chat RPC access.
 export const textPanelFiles = {
-  extensions: [...TEXT_EXTENSIONS, ...WORKSPACE_TEXT_EXTENSIONS].filter((ext) =>
+  extensions: [...TEXT_EXTENSIONS, ...WORKSPACE_TEXT_EXTENSIONS,
+    "mermaid", "mmd", "pyw", "pxd", "gemspec", "ru", "command", "dockerfile", "bzl", "bazel",
+    "nginx", "ejs", "hbs", "handlebars", "pug", "jade", "twig", "liquid", "mustache",
+    "webmanifest", "jsonld", "jsonnet", "har", "http", "rest", "podspec", "xcscheme", "xcworkspacedata",
+    "storyboard", "xib", "stringsdict", "xcprivacy", "aidl", "pro", "smali", "cljc", "cljs", "coffee",
+    "elm", "ml", "mli", "pas", "asm", "s", "solidity", "vhd", "vhdl", "psv", "avsc", "xsd", "xsl",
+    "xslt", "dtd", "wsdl", "asciidoc", "rdoc", "wiki", "bib", "sty", "cls", "nfo", "info", "list",
+    "lst", "err", "trace", "po", "pot", "arb", "xliff", "xlf",
+  ].filter((ext) =>
     !MARKDOWN_EXTENSIONS.has(ext) && !["html", "htm", "svg"].includes(ext)),
   filenames: [...TEXT_NAMES, ...WORKSPACE_PANEL_NAMES, "README", "LICENSE", "CHANGELOG",
     ".env", ".npmrc", ".eslintrc", ".prettierrc",
+    ".env.local", ".env.development", ".env.production", ".env.test", ".env.example", ".env.staging",
+    ".gitconfig", ".gitkeep", ".gitmessage", ".mailmap", ".ignore", ".nvmrc", ".node-version", ".yarnrc",
+    ".babelrc", ".browserslistrc", ".eslintignore", ".stylelintrc", ".python-version", "Pipfile", "MANIFEST.in",
+    ".ruby-version", ".gemrc", ".bashrc", ".bash_profile", ".zshrc", ".zprofile", ".profile", ".aliases",
+    "Dockerfile.dev", "Dockerfile.prod", "Dockerfile.local", "Jenkinsfile", "Fastfile", "Appfile", "Matchfile",
+    "Pluginfile", "BUILD", "WORKSPACE", "Bazel", "Caddyfile", ".htaccess", "AUTHORS", "CONTRIBUTORS",
+    "NOTICE", "COPYING", "TODO", "HISTORY", "INSTALL", "VERSION", ".cursorrules", ".cursorignore",
+    ".aiderignore", ".claudeignore",
     "Makefile", "Dockerfile", "Gemfile", "Procfile", "Podfile", "Rakefile", "Justfile", "Brewfile", "Containerfile"],
 };
 

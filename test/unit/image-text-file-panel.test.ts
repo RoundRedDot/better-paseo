@@ -15,6 +15,10 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useSettings: () => ({ status: "loading" }),
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => ({
+  Markdown: "Markdown",
+  FlatList: ({ data, renderItem, ListEmptyComponent }: any) => data.length
+    ? data.map((item: unknown, index: number) => React.createElement(React.Fragment, { key: index }, renderItem({ item, index })))
+    : ListEmptyComponent,
   HtmlFrame: () => null, Icon: "Icon", ScrollView: (await import("./helpers/rn-mock")).ScrollView,
   TextInput: "TextInput", copyText: vi.fn(), useToast: () => ({ show() {}, error() {}, success() {} }),
 }));
@@ -88,7 +92,7 @@ it.each(["web", "ios", "android"])("offers image and text viewers without expand
   act(() => renderer.root.findByType(Image).props.onError());
   expect(renderer.root.findAllByType(Image)).toHaveLength(0);
   read.mockReturnValue({ status: "ready", text: "hello world" });
-  act(() => renderer.update(element(text, "a.groovy")));
+  act(() => renderer.update(element(text, "a.txt")));
   expect(JSON.stringify(renderer.toJSON())).toContain("hello world");
   if (os !== "web") {
     read.mockReturnValue({ status: "ready", text: "<svg></svg>" });
@@ -104,4 +108,48 @@ it.each(["web", "ios", "android"])("offers image and text viewers without expand
   cleanup?.();
   cleanupText?.();
   expect(remove).toHaveBeenCalledTimes(panels.length);
+});
+
+it.each(["web", "ios", "android"])("renders structured files and switches to the original text on %s", os => {
+  platform.__rnMockOS = os;
+  const addFilePanel = vi.fn((_panel: { Component: React.ComponentType<any> }) => vi.fn());
+  registerTextFilePanel({ addFilePanel });
+  const { Component } = addFilePanel.mock.calls[0]![0];
+  const show = (path: string, text: string) => {
+    read.mockReturnValue({ status: "ready", text });
+    const view = React.createElement(Component, { file: { path, size: text.length, watch: () => vi.fn() }, theme });
+    act(() => { renderer = TestRenderer.create(view); });
+  };
+  const snapshot = () => JSON.stringify(renderer.toJSON());
+  const search = (q: string) => act(() => renderer.root.findByProps({ value: "" }).props.onChangeText(q));
+  const toggle = (index: number) => act(() => {
+    renderer.root.findAllByType(Pressable).filter(node => node.props.accessibilityState?.selected !== undefined)[index]!.props.onPress();
+  });
+  show("data.json", '{"a":{"b":"inside"}}');
+  expect(snapshot()).not.toContain("inside");
+  act(() => renderer.root.findAllByType(Pressable).find(node => node.props.accessibilityState?.expanded === false)!.props.onPress());
+  expect(snapshot()).toContain("inside");
+  search("absent");
+  expect(snapshot()).not.toContain("inside");
+  toggle(1);
+  expect(snapshot()).toContain("inside");
+  toggle(0);
+  expect(snapshot()).not.toContain("inside");
+  act(() => renderer.unmount());
+  show("graph.mmd", "graph TD; A-->B");
+  expect(renderer.root.findByType("Markdown" as any).props.children).toContain("```mermaid\ngraph TD; A-->B");
+  act(() => renderer.unmount());
+  show("wide.csv", Array.from({ length: 17 }, (_, i) => "col" + i).join(","));
+  expect(snapshot()).not.toContain("col16");
+  act(() => renderer.root.findAllByType(Pressable).at(-1)!.props.onPress());
+  expect(snapshot()).toContain("col16");
+  act(() => renderer.unmount());
+  show("a.tsv", "Name\tCount\nFirst\t12");
+  expect(snapshot()).toContain("First");
+  act(() => renderer.unmount());
+  show("sample.ts", "const alpha = 1;\nconst beta = 2;");
+  expect(snapshot()).toContain("alpha");
+  search("beta");
+  expect(snapshot()).not.toContain("alpha");
+  expect(snapshot()).toContain("beta");
 });
