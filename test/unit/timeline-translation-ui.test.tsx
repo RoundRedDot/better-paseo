@@ -887,6 +887,76 @@ describe("timeline translation", () => {
       renderer = undefined;
     }
   });
+
+  it.each(["web", "ios", "android"] as const)("draws a system error reply card full width with the translate button inside its top-right corner on %s", async (platform) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    mocks.rpc.mockResolvedValue(doneState("[系统错误] OMP 提供方空闲超时"));
+    const errorText = "[System Error] OMP provider idle deadline exceeded";
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+        assistantProps({ text: errorText, phase: "complete" }, platform) as never));
+    });
+    const root = markdownRoots()[0]!;
+    const proseBox = firstTextBlock(root) ?? root.find((node) => String(node.type) === "EnrichedMarkdown");
+    const slot = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-translation-slot");
+    const button = renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "reply-translate");
+    const frames = measureHostTree(renderer!.root, { width: 320 });
+    const cardFrame = frames.get(root)!;
+    const proseFrame = frames.get(proseBox)!;
+    const slotFrame = frames.get(slot)!;
+    const buttonFrame = frames.get(button)!;
+    // Warning card spans the full row width instead of shrinking for an outer gutter.
+    expect(cardFrame.left).toBe(0);
+    expect(cardFrame.width).toBe(320);
+    // Translate button sits inside the card's top-right corner with clearance from the text.
+    expect(slotFrame.left).toBeGreaterThanOrEqual(cardFrame.left);
+    expect(slotFrame.left + slotFrame.width).toBeLessThan(cardFrame.left + cardFrame.width);
+    expect(slotFrame.top).toBeGreaterThanOrEqual(cardFrame.top);
+    // On iOS `EnrichedMarkdown` is an unmeasured host view (height 0 in Yoga); web/android measure text height.
+    if (platform !== "ios") expect(slotFrame.top + slotFrame.height).toBeLessThanOrEqual(cardFrame.top + cardFrame.height);
+    expect(proseFrame.left + proseFrame.width).toBeLessThanOrEqual(slotFrame.left);
+    expect(buttonFrame.left).toBeGreaterThanOrEqual(slotFrame.left);
+    expect(buttonFrame.left + buttonFrame.width).toBeLessThanOrEqual(slotFrame.left + slotFrame.width);
+    // Pressing the button translates and restores the warning card.
+    const readShown = () => platform === "ios"
+      ? String(root.find((node) => String(node.type) === "EnrichedMarkdown").props.markdown ?? "")
+      : textContent(root);
+    await act(async () => button.props.onPress({ stopPropagation() {} }));
+    expect(mocks.rpc).toHaveBeenCalledWith(expect.objectContaining({ text: errorText }));
+    expect(readShown()).toContain("OMP 提供方空闲超时");
+    await act(async () => button.props.onPress({ stopPropagation() {} }));
+    expect(readShown()).toContain("OMP provider idle deadline exceeded");
+  });
+
+  it("keeps a long multi-paragraph system error reply clear of the top-right translate button and full width when translation is off", async () => {
+    const errorText = "[System Error] API Error: Request blocked before it reached Anthropic's API (HTTP 403)\n\nSecond paragraph explaining the fallback steps and region policy.";
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+        assistantProps({ text: errorText, phase: "complete" }, "web") as never));
+    });
+    const root = markdownRoots()[0]!;
+    const text = firstTextBlock(root)!;
+    const slot = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-translation-slot");
+    const frames = measureHostTree(renderer!.root, { width: 320 });
+    const cardFrame = frames.get(root)!;
+    const textFrame = frames.get(text)!;
+    const slotFrame = frames.get(slot)!;
+    expect(cardFrame.width).toBe(320);
+    expect(slotFrame.top).toBeLessThanOrEqual(cardFrame.top + 16);
+    expect(textFrame.left + textFrame.width).toBeLessThanOrEqual(slotFrame.left);
+
+    await act(async () => {
+      publishTranslationSettings({ ...CONFIGURED, enabled: false }, "warning-off");
+    });
+    expect(renderer!.root.findAll((node) => node.props.testID === "reply-translation-slot")).toHaveLength(0);
+    const disabledFrames = measureHostTree(renderer!.root, { width: 320 });
+    const disabledCard = disabledFrames.get(markdownRoots()[0]!)!;
+    const disabledText = disabledFrames.get(firstTextBlock(markdownRoots()[0]!)!)!;
+    expect(disabledCard.width).toBe(320);
+    // Without the translate button, trailing padding returns to the symmetric card padding (12).
+    expect(disabledCard.left + disabledCard.width - (disabledText.left + disabledText.width)).toBe(12);
+  });
+
   it("keeps a tool header mounted as a translatable result arrives", async () => {
     const tool = (status: "running" | "completed", result?: string) => <SelectionTranslationScope agentId="agent-1" kind="tool_output" streaming={status === "running"}>
       <ToolCallout timelineCard tokens={makeTokens()} data={classifyTool({

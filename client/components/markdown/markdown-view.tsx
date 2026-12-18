@@ -60,6 +60,8 @@ export interface MarkdownViewProps {
   quiet?: boolean;
   /** Warning displays system/API error replies in a tinted card. */
   tone?: MarkdownTextTone;
+  /** Extra trailing padding inside a warning card to clear an overlaid corner action. */
+  warningActionInset?: number;
   /** Whether native double-tap block selection is enabled. */
   blockSelection?: boolean;
   replyGutter?: number;
@@ -117,6 +119,7 @@ export function MarkdownView({
   compact = false,
   quiet = false,
   tone = "default",
+  warningActionInset,
   blockSelection = true,
   replyGutter,
   replyProseAction,
@@ -258,7 +261,11 @@ export function MarkdownView({
       ref={web && scope ? bindScope : undefined}
       {...(web ? null : blockSelection ? markdownTapProps : tableTapProps)}
       {...(scopeData ? surfaceProps(surface, { dataSet: scopeData } as never) : surface)}
-      style={[styles.root, !firstBlock && { paddingTop: listContinuation ? metrics.itemGap : metrics.blockGap }]}
+      style={[
+        styles.root,
+        tone === "warning" && warningActionInset !== undefined && { paddingRight: warningActionInset },
+        !firstBlock && { paddingTop: listContinuation ? metrics.itemGap : metrics.blockGap },
+      ]}
     >
       {nodes}
     </View>

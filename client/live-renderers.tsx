@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useTimelineActionVisibility } from "./ui/timeline-actions";
+import { timelineActionSize, useTimelineActionVisibility } from "./ui/timeline-actions";
 import { Platform, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import { useAgent, usePaseo } from "@getpaseo/plugin/client";
 import { useRpc } from "./debug/use-rpc";
@@ -8,7 +8,7 @@ import { useRevealedText } from "./ui/use-revealed-text";
 import { ChatBrowserContext } from "./components/use-link-card";
 import { ChatComposerContext, type ComposerTimelineItemProps as PluginTimelineItemProps } from "./ui/chat-composer";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { radiusV2, useThemeTokens } from "./components/theme-tokens";
+import { radiusV2, space, useThemeTokens } from "./components/theme-tokens";
 import { ToolCallout } from "./components/tool-callouts";
 import { ReasoningCard } from "./components/reasoning-trace";
 import { createReasoningSegmenter } from "./reasoning/segment";
@@ -600,13 +600,20 @@ function isImageOnlyReply(text: string, codexDirectives: boolean): boolean {
   });
 }
 
-function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text, originalText, firstBlock, listContinuation, codexDirectives, children }: {
+// Inset from the warning card's top-right corner to its overlaid translate button.
+const WARNING_ACTION_INSET = space.sm;
+// Horizontal room reserved inside the warning card so text does not run under the button.
+const WARNING_ACTION_CLEARANCE = WARNING_ACTION_INSET + timelineActionSize + space.sm;
+
+function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text, originalText, firstBlock, listContinuation, codexDirectives, warningCard = false, children }: {
   state: InlineTranslationState;
   /** The reply this block belongs to: the footer's whole-message translation dims it too. */
   replyKey: string; theme: PluginTheme; tokens: ReturnType<typeof useThemeTokens>; compact: boolean;
   /** The Markdown the block shows, original or translated: the button centers on its first line. */
   text: string; originalText: string; firstBlock: boolean; listContinuation?: boolean; codexDirectives: boolean;
-  children: (openingRuleMargin: number, replyGutter: number, proseAction?: ReactNode) => ReactNode;
+  /** System/API error replies draw a full-width warning card with the translate button inside its top-right corner. */
+  warningCard?: boolean;
+  children: (openingRuleMargin: number, replyGutter: number, proseAction?: ReactNode, warningActionInset?: number) => ReactNode;
 }) {
   const { hovered, hoverProps } = useHover();
   const input = useInputCapabilities(compact);
@@ -624,17 +631,22 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const monoLineHeight = tokens.typography.mono.lineHeight;
   const { center, leadingRuleOffset, openingCard } = useMemo(() => firstLinePosition(source, { metrics, ruleHeight, openingRuleMargin, monoLineHeight, first: firstBlock, codexDirectives }),
     [source, metrics, ruleHeight, openingRuleMargin, monoLineHeight, firstBlock, codexDirectives]);
-  const top = gap + center - REPLY_TRANSLATE_GUTTER / 2;
+  // Center on the first line when the card's vertical padding leaves enough
+  // room; otherwise pin at the card's top-right corner inset.
+  const top = warningCard
+    ? gap + Math.max(WARNING_ACTION_INSET, Math.round(space.md + center - timelineActionSize / 2))
+    : gap + center - REPLY_TRANSLATE_GUTTER / 2;
   const imageOnly = useMemo(() => isImageOnlyReply(originalText, codexDirectives), [originalText, codexDirectives]);
   const supportsTranslation = (settings.status !== "ready" || settings.values.enabled) && !imageOnly;
-  const hasSeparateProse = useMemo(() => openingCard !== null && lexBlock(originalText, false, codexDirectives).some(anchorsReplyTranslation),
-    [openingCard, originalText, codexDirectives]);
-  const enabled = supportsTranslation && (openingCard === null || hasSeparateProse);
+  const hasSeparateProse = useMemo(() => !warningCard && openingCard !== null && lexBlock(originalText, false, codexDirectives).some(anchorsReplyTranslation),
+    [warningCard, openingCard, originalText, codexDirectives]);
+  const enabled = supportsTranslation && (warningCard || openingCard === null || hasSeparateProse);
   const wholePending = useWholeReplyTranslationPending(replyKey);
   const replyPending = useReplyTranslationPending(replyKey) || wholePending;
   const translating = inlineTranslationLoading(state);
   const dimmed = replyPending || (translating && !inlineTranslationText(state));
-  const gutter = supportsTranslation && (openingCard !== "card" || hasSeparateProse) ? REPLY_TRANSLATE_GUTTER : 0;
+  const gutter = !warningCard && supportsTranslation && (openingCard !== "card" || hasSeparateProse) ? REPLY_TRANSLATE_GUTTER : 0;
+  const warningActionInset = warningCard && enabled ? WARNING_ACTION_CLEARANCE : undefined;
   const actionInProse = useMemo(() => hasSeparateProse && lexBlock(text, false, codexDirectives).some(anchorsReplyTranslation),
     [hasSeparateProse, text, codexDirectives]);
   // A translation can return only cards. Keep its restore action outside those cards.
@@ -667,10 +679,11 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
     return ready.length > 0 && pasteImagesIntoComposer(ready, rootRef.current as unknown as Element | null);
   } : undefined, [imageOnly, text, codexDirectives, imageCwd, imageAgentId, imageBatch, imageReplyAt, loadImage]);
   const translateSlot = useMemo(() => (enabled && (!actionBelow || state.active) ? <View testID="reply-translation-slot" {...focusProps}
-    style={[{ opacity: showTranslateSlot ? 1 : 0 }, actionBelow ? { alignSelf: "flex-end", marginRight: -gutter } : !actionInProse && { position: "absolute", right: 0, top }]}
+    style={[{ opacity: showTranslateSlot ? 1 : 0 }, actionBelow ? { alignSelf: "flex-end", marginRight: -gutter } : !actionInProse && { position: "absolute", right: warningCard ? WARNING_ACTION_INSET : 0, top }]}
     pointerEvents={showTranslateSlot ? "auto" : "none"}>
-    <InlineTranslateButton state={state} theme={theme} testID="reply-translate" timeline alignRight />
-  </View> : null), [enabled, actionBelow, state.active, state.view?.status, state.toggle, focusProps, showTranslateSlot, gutter, actionInProse, top, theme]);
+    <InlineTranslateButton state={state} theme={theme} testID="reply-translate" timeline alignRight={!warningCard}
+      size={warningCard ? timelineActionSize : REPLY_TRANSLATE_GUTTER} />
+  </View> : null), [enabled, actionBelow, state.active, state.view?.status, state.toggle, focusProps, showTranslateSlot, gutter, actionInProse, warningCard, top, theme]);
   // The slot is positioned in the content's own box, so a status notice above
   // the content does not shift it, and that box spans the gutter so the slot
   // lands beside the text instead of over its last column.
@@ -682,7 +695,7 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
       {menuTarget === "block" ? <View pointerEvents="none" testID="reply-block-menu-highlight"
         style={{ position: "absolute", left: -BLOCK_MENU_HIGHLIGHT_OUTSET, right: (fullWidthHighlight ? 0 : gutter) - BLOCK_MENU_HIGHLIGHT_OUTSET, top: gap + leadingRuleOffset - BLOCK_MENU_HIGHLIGHT_OUTSET, bottom: -BLOCK_MENU_HIGHLIGHT_OUTSET,
           borderRadius: radiusV2.block, backgroundColor: tokens.blockSelection }} /> : null}
-      <View style={dimmed ? { opacity: 0.55 } : undefined}>{children(openingRuleMargin, gutter, actionInProse ? translateSlot : undefined)}</View>
+      <View style={dimmed ? { opacity: 0.55 } : undefined}>{children(openingRuleMargin, gutter, actionInProse ? translateSlot : undefined, warningActionInset)}</View>
       {menu ? <ReplyBlockMenu point={menu.point} selection={menu.data.selection} markdown={text} codexDirectives={codexDirectives}
         quoteImages={quoteImages} translation={enabled ? state : null} element={rootRef.current as unknown as Element | null} tokens={tokens} onClose={closeMenu} /> : null}
       {actionInProse ? null : translateSlot}
@@ -858,7 +871,7 @@ function LiveAssistantMessageRenderer({
       ) : (
         <PathContext.Provider value={replyPaths}>
           <SelectionTranslationScope agentId={agentId} kind="assistant_message" streaming={streaming}>
-            {inline ? <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={translated ?? revealed} originalText={item.data.text} codexDirectives={codexDirectives} firstBlock={wholeTranslated !== null || item.data.blockIndex === undefined || item.data.blockIndex === 0} listContinuation={wholeTranslated !== null ? false : item.data.listContinuation}>{(openingRuleMargin, replyGutter, replyProseAction) => <MarkdownView replyProseAction={replyProseAction} codexDirectives={codexDirectives} assistantReply
+            {inline ? <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={translated ?? revealed} originalText={item.data.text} codexDirectives={codexDirectives} warningCard={warningReply} firstBlock={wholeTranslated !== null || item.data.blockIndex === undefined || item.data.blockIndex === 0} listContinuation={wholeTranslated !== null ? false : item.data.listContinuation}>{(openingRuleMargin, replyGutter, replyProseAction, warningActionInset) => <MarkdownView replyProseAction={replyProseAction} codexDirectives={codexDirectives} assistantReply
               text={translated ?? revealed}
               firstBlock={wholeTranslated !== null || item.data.blockIndex === undefined || item.data.blockIndex === 0}
               openingRuleMargin={openingRuleMargin}
@@ -867,6 +880,7 @@ function LiveAssistantMessageRenderer({
               tokens={tokens}
               variant={preferences.markdownVariant}
               tone={warningReply ? "warning" : "default"}
+              warningActionInset={warningActionInset}
               compact={layout.compact}
               streaming={streaming || translationStreaming}
               onRevealPath={handleRevealPath}
