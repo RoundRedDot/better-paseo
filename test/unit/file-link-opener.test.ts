@@ -21,6 +21,7 @@ await import("./helpers/quiet-renderer");
 const { act, create } = await import("react-test-renderer");
 const { FILE_OPEN_ICONS } = await import("../../client/components/file-open-icons");
 const { updateEnhancerPreferences } = await import("../../client/preferences");
+const { publishTranslationSettings, resetTranslationSettingsStoreForTests } = await import("../../client/translation/settings-store");
 const { useLinkServices } = await import("../../client/components/use-link-card");
 
 it("only offers the selected file opener on the local daemon and opens the original path", () => {
@@ -43,5 +44,27 @@ it("only offers the selected file opener on the local daemon and opens the origi
   opener()!.open("/tmp/report.html", "/tmp");
   expect(host.reveal).toHaveBeenCalledWith({ path: "/tmp/report.html", cwd: "/tmp", expectedApp: "vscode" });
   act(() => tree.unmount());
+  vi.unstubAllGlobals();
+});
+
+it("updates link card translationAllowed when translation settings toggle off and on", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  resetTranslationSettingsStoreForTests();
+  publishTranslationSettings({ enabled: false }, "link-off");
+  const tokens = {} as LinkCardConfig["tokens"];
+  function View() {
+    useLinkServices(tokens);
+    return null;
+  }
+  const allowed = () => host.update.mock.calls.at(-1)![1].translationAllowed;
+  let tree!: ReturnType<typeof create>;
+  act(() => { tree = create(React.createElement(View)); });
+  expect(allowed()).toBe(false);
+  act(() => { publishTranslationSettings({ enabled: true }, "link-on"); });
+  expect(allowed()).toBe(true);
+  act(() => { publishTranslationSettings({ enabled: false }, "link-off-2"); });
+  expect(allowed()).toBe(false);
+  act(() => tree.unmount());
+  resetTranslationSettingsStoreForTests();
   vi.unstubAllGlobals();
 });

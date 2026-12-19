@@ -8,7 +8,7 @@ import { readableOn } from "../../../tasks/cards/tokens";
 import { TranslationGroup, translatedField, translationGroupState } from "../../../translation/group";
 import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens } from "../../../translation/inline";
 import { SelectionTranslationContext } from "../../../translation/selection";
-import { useTranslationSettingsState } from "../../../translation/settings-store";
+import { translationOffered, useTranslationSettingsState } from "../../../translation/settings-store";
 import { ChatComposerContext, NoComposerContext, composerQuoteText } from "../../../ui/chat-composer";
 import { SelectableText } from "../../../ui/prose-text";
 import { TimelineCardToolbar } from "../../../ui/timeline-card";
@@ -175,7 +175,7 @@ export function FeishuDecisionCard({ decision, source, context }: {
   const touch = capabilities.touch || Platform.OS !== "web";
   const scope = useContext(SelectionTranslationContext);
   const settings = useTranslationSettingsState();
-  const enabled = settings.status === "ready" && settings.values.enabled;
+  const enabled = translationOffered(settings);
   const fields = scope ? [
     { id: "question", text: decision.question, kind: scope.kind, streaming: scope.streaming },
     ...decision.options.map((text, index) => ({ id: `option-${index}`, text, kind: scope.kind, streaming: scope.streaming })),

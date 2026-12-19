@@ -146,16 +146,18 @@ describe("Feishu decision in a reply", () => {
     expect(renderer.root.findAll((node) => String(node.type) === "Text" && node.props.children === singleQuestion)).toHaveLength(1);
   });
 
-  it("shows translation only after settings explicitly enable it", () => {
+  it("offers translation consistently with translationOffered across loading, enabled, error, and disabled", () => {
     const scope = { agentId: "decision-test", kind: "assistant_message" as const, streaming: false };
     act(() => { renderer = TestRenderer.create(React.createElement(SelectionTranslationContext.Provider, { value: scope }, view(fence(source)))); });
     const basic = ["Show raw data", "Copy code"];
+    expect(toolbarLabels()).toEqual([...basic, "Translate"]);
+    act(() => { publishTranslationSettings({ enabled: false }, "off"); });
     expect(toolbarLabels()).toEqual(basic);
     act(() => { publishTranslationSettings({ enabled: true }, "on"); });
     expect(toolbarLabels()).toEqual([...basic, "Translate"]);
     act(() => { reportTranslationSettings({ status: "error", error: "test error" }); });
-    expect(toolbarLabels()).toEqual(basic);
-    act(() => { publishTranslationSettings({ enabled: false }, "off"); });
+    expect(toolbarLabels()).toEqual([...basic, "Translate"]);
+    act(() => { publishTranslationSettings({ enabled: false }, "off-2"); });
     expect(toolbarLabels()).toEqual(basic);
   });
 

@@ -12,7 +12,7 @@ const { useSelectionActions, createMessageTranslationBar, selectionMenuTarget } 
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");
 const { resetEnhancerPreferences, updateEnhancerPreferences } = await import("../../client/preferences");
 const {
-  DEFAULT_TIMELINE_TRANSLATION_SETTINGS, publishTranslationSettings, resetTranslationSettingsStoreForTests,
+  DEFAULT_TIMELINE_TRANSLATION_SETTINGS, createTranslationSettingsSync, publishTranslationSettings, resetTranslationSettingsStoreForTests,
 } = await import("../../client/translation/settings-store");
 const { resetTranslationStoreForTests } = await import("../../client/translation/store");
 const { clearTranslationSettingsTarget, registerTranslationSettingsOpener, translationSettingsTarget } = await import("../../client/translation/navigation");
@@ -838,6 +838,65 @@ describe("selection bar Translate", () => {
     expect(button("Translate")!.hidden).toBe(true);
     expect(host().all((node) => node.className === "row-separator").map((node) => node.hidden)).toEqual([false, true]);
     expect(call).not.toHaveBeenCalled();
+  });
+
+  it("updates an already-open selection bar and reads the selected host's own translation settings", async () => {
+    publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: false }, "host-a-off");
+    const nodeA = surface({ agentId: "agent-1", kind: "assistant_message", streaming: false });
+    select("live toggle words", nodeA);
+    expect(display()).toBe("block");
+    expect(button("Translate")!.hidden).toBe(true);
+
+    // Turning translation on reveals Translate on the already-open bar without a new selection.
+    publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "gpt-5" }, "host-a-on");
+    vi.advanceTimersByTime(0);
+    expect(button("Translate")!.hidden).toBe(false);
+
+    // Turning it back off hides Translate on the open bar.
+    publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: false }, "host-a-off-2");
+    vi.advanceTimersByTime(0);
+    expect(button("Translate")!.hidden).toBe(true);
+
+    // A selection from another host follows that host's own settings store, not this bundle's.
+    const otherSettings = createTranslationSettingsSync();
+    otherSettings.report({
+      status: "ready",
+      revision: "host-b-on",
+      values: { ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "gpt-5" },
+    });
+    const otherCall = vi.fn(async () => ({ ...done("另一台译文"), state: "done" as const }));
+    const rootB = new ElementMock();
+    rootB.dataset = { bcselection: "true", ...selectionScopeDataSet({ agentId: "agent-2", kind: "assistant_message", streaming: false })! };
+    bindSelectionScopeElement(rootB, {
+      agentId: "agent-2",
+      kind: "assistant_message",
+      streaming: false,
+      lent: { translator: { call: otherCall }, paseo: {} as never, settings: otherSettings },
+    });
+    const nodeB = new ElementMock();
+    rootB.appendChild(nodeB);
+    body.appendChild(rootB);
+
+    select("host b words", nodeB);
+    expect(button("Translate")!.hidden).toBe(false);
+    expect(selectionMenuTarget({ x: 130, y: 205 })?.translate).toBeTypeOf("function");
+
+    otherSettings.report({ status: "ready", revision: "host-b-off", values: { ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: false } });
+    vi.advanceTimersByTime(0);
+    expect(button("Translate")!.hidden).toBe(true);
+    expect(selectionMenuTarget({ x: 130, y: 205 })?.translate).toBeNull();
+
+    otherSettings.report({
+      status: "ready",
+      revision: "host-b-on-2",
+      values: { ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "gpt-5" },
+    });
+    vi.advanceTimersByTime(0);
+    expect(button("Translate")!.hidden).toBe(false);
+    button("Translate")!.click();
+    await flush();
+    expect(otherCall).toHaveBeenCalledOnce();
+    expect(panel().textContent).toContain("另一台译文");
   });
 
   it("translates exactly the selection and displays raw HTML as text in the bounded panel", async () => {

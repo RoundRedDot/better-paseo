@@ -44,6 +44,8 @@ export interface LinkCardConfig {
   zh: boolean;
   /** Whether the card may show a favicon Google supplied. */
   googleAllowed: boolean;
+  /** Whether Translate is offered for web link titles in this pane (undefined = legacy/allowed). */
+  translationAllowed?: boolean;
   opener?: { icon: readonly string[]; tip: string; open(path: string, cwd: string): void };
   openFolder(path: string, directory: string): Promise<void>;
   fileBytes(path: string, cwd: string): Promise<number | null>;
@@ -424,7 +426,7 @@ function createCard(): Card {
     if (!scope) return;
     const job = createSelectionTranslation({
       agentId: scope.agentId, kind: scope.kind, text: title, streaming: false,
-      translator: scope.lent?.translator, host: scope.lent?.paseo,
+      translator: scope.lent?.translator, host: scope.lent?.paseo, settings: scope.lent?.settings,
     });
     const release = job.subscribe(() => { if (translation?.job === job) render(true); });
     translation = { title, job, release };
@@ -550,8 +552,8 @@ function createCard(): Card {
     site.textContent = text.host;
     const actions = document.createElement("div");
     actions.className = "actions";
-    // Translate only where the reply lends a translator and there is a title to send.
-    if (typeof title === "string" && current?.scope) {
+    // Translate only where the pane allows translation, the reply lends a translator, and there is a title to send.
+    if (config.translationAllowed !== false && typeof title === "string" && current?.scope) {
       const done = view?.status === "done";
       const translateButton = done
         ? button(showingOriginal ? "Show translation" : "Show original", showingOriginal ? ICON.translate : ICON.original, () => translate(title, target))
@@ -869,7 +871,7 @@ function themeKey(config: LinkCardConfig): string {
 
 /** What the card shows differently under another config; another lookup function alone changes nothing on screen. */
 function visibleKey(config: LinkCardConfig): string {
-  return [themeKey(config), config.zh, Boolean(config.lookup), config.googleAllowed, config.opener?.tip].join("|");
+  return [themeKey(config), config.zh, Boolean(config.lookup), config.googleAllowed, config.translationAllowed !== false, config.opener?.tip].join("|");
 }
 
 /**

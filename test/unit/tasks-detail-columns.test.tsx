@@ -50,6 +50,7 @@ import { asExitPlan } from "./helpers/plan-request";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { SelectionTranslationScope } from "../../client/translation/ui";
 import { InlineTranslation } from "../../client/translation/inline";
+import { publishTranslationSettings, resetTranslationSettingsStoreForTests } from "../../client/translation/settings-store";
 import { TasksTypography, TasksTypographyScale, HOST_FONT } from "../../client/tasks/typography";
 import { variantMetrics } from "../../client/components/markdown/render/styles";
 import { measureHostTree } from "./helpers/yoga-host-layout";
@@ -71,6 +72,7 @@ afterEach(async () => {
   await act(async () => renderer?.unmount());
   renderer = undefined;
   motion.reduced = false;
+  resetTranslationSettingsStoreForTests();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -1023,5 +1025,29 @@ describe("detail message times", () => {
       await act(async () => renderer!.unmount());
     }
     renderer = undefined;
+  });
+
+  it("toggles plan section translation action state cleanly when translation flips off and on", async () => {
+    publishTranslationSettings({ enabled: false }, "plan-off");
+    const detailProps: TaskDetailCardsProps = {
+      ...props(false),
+      columns: false,
+      translationAgentId: "agent-plan-1",
+      todo: {
+        source: "plan",
+        total: 1,
+        completed: 0,
+        items: [{ id: "1", text: "Check plan translation", status: "pending" }],
+      },
+    };
+    await act(async () => { renderer = TestRenderer.create(<TaskDetailCards {...detailProps} />); });
+    const plan = () => host(renderer!.root, "detail-plan");
+    const planHeading = () => plan().find((node) => typeof node.type === "string" && typeof node.props.accessibilityState?.expanded === "boolean");
+    expect(plan().findAll((node) => typeof node.type === "string" && node.props.testID === "detail-plan-translate")).toHaveLength(0);
+    expect(planHeading().props.children.at(-1)).toBeNull();
+
+    await act(async () => { publishTranslationSettings({ enabled: true }, "plan-on"); });
+    expect(plan().findAll((node) => typeof node.type === "string" && node.props.testID === "detail-plan-translate")).toHaveLength(1);
+    expect(planHeading().props.children.at(-1)).not.toBeNull();
   });
 });

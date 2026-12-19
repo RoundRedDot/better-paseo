@@ -25,6 +25,7 @@ import { scrollEdgeShadow } from "../../ui/tokens/float";
 import { SelectionTranslationScope } from "../../translation/ui";
 import { InlineTranslation, InlineTranslateButton, InlineTranslationNotice, inlineTranslationPending, inlineTranslationStreaming, inlineTranslationText, type InlineTranslationState } from "../../translation/inline";
 import { TranslationGroup, translatedField, translationGroupState, type TranslationField, type TranslationFields } from "../../translation/group";
+import { translationOffered, useTranslationSettingsState } from "../../translation/settings-store";
 import { variantMetrics } from "../../components/markdown/render/styles";
 import { mix, useThemeTokens } from "../../components/theme-tokens";
 import { getEnhancerPreferences, useEnhancerPreferences } from "../../preferences";
@@ -1469,8 +1470,10 @@ function SectionContent(props: SectionProps & { translation?: InlineTranslationS
   const bottom = section === "subtasks" && m.touch ? 10 : 8;
   const toggle = () => { if (!reducedMotion) prepareSubtaskToggle(props.closed); props.onToggleSection(!props.closed); };
   // The translation and its status show in the section's body: translating a closed one opens it.
+  const translationSettings = useTranslationSettingsState();
   const inline = props.translation;
-  const translateButton = inline ? <InlineTranslateButton state={props.closed && !inline.active
+  const canTranslate = Boolean(inline) && translationOffered(translationSettings);
+  const translateButton = canTranslate && inline ? <InlineTranslateButton state={props.closed && !inline.active
     ? { ...inline, toggle: () => { toggle(); inline.toggle(); } } : inline} theme={props.theme} base={tokens.card.background} testID={`${testID}-translate`} /> : null;
   return (
     <View testID={testID} onLayout={onLayout}>

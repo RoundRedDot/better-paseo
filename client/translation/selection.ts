@@ -91,6 +91,7 @@ export interface SelectionTranslator {
 export interface LentTranslator {
   translator: SelectionTranslator;
   paseo: PaseoApi;
+  settings?: Pick<typeof translationSettingsSync, "snapshot" | "subscribe">;
 }
 
 /**
@@ -374,7 +375,7 @@ export function useLentTranslator(enabled: boolean): LentTranslator | undefined 
   const caller = useTranslateCaller();
   const paseo = usePaseo();
   return useMemo(
-    () => enabled && Platform.OS === "web" && paseo ? { translator: caller, paseo } : undefined,
+    () => enabled && Platform.OS === "web" && paseo ? { translator: caller, paseo, settings: translationSettingsSync } : undefined,
     [enabled, caller, paseo],
   );
 }

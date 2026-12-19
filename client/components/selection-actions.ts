@@ -13,7 +13,7 @@ import { CARD_SHADOW } from "../ui/tokens/card";
 import { getEnhancerPreferences } from "../preferences";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { resolveLanguage } from "../i18n/settings-strings";
-import { translationSettingsSync } from "../translation/settings-store";
+import { translationOffered as translationSettingsOffered, translationSettingsSync } from "../translation/settings-store";
 import {
   SELECTION_SCOPE_ATTRIBUTES,
   createSelectionTranslation,
@@ -1358,7 +1358,7 @@ export function selectionMenuTarget(point: { x: number; y: number }, details?: {
     const band = details && snapshot.surface.querySelector('[data-testid="preview-gutter-selection"]')?.getBoundingClientRect();
     if (!band || point.x < band.left || point.x > band.right || point.y < band.top || point.y > band.bottom) return null;
   }
-  const canTranslate = snapshot.scope && translationOffered() && (controller || details);
+  const canTranslate = snapshot.scope && translationOffered(snapshot.scope) && (controller || details);
   return {
     text: details ? String(window.getSelection()) : snapshot.text,
     quote: !details && snapshot.canAddToChat ? () => insertIntoComposer(snapshot.text, snapshot.element, false) : null,
@@ -1369,10 +1369,10 @@ export function selectionMenuTarget(point: { x: number; y: number }, details?: {
   };
 }
 
-/** Hides Translate only where the settings say it is off; any other state explains itself in the panel. */
-function translationOffered(): boolean {
-  const settings = translationSettingsSync.snapshot();
-  return !(settings.status === "ready" && !settings.values.enabled);
+/** Hides Translate only where the scope's host settings say it is off; any other state explains itself in the panel. */
+function translationOffered(scope: SelectionTranslationScopeValue | null): boolean {
+  const source = scope?.lent?.settings ?? translationSettingsSync;
+  return translationSettingsOffered(source.snapshot());
 }
 
 /** The first line visible through the viewport and all its overflow clips. */
@@ -1420,6 +1420,7 @@ function createBlockTranslation(blocks: SelectionBlock[]): SelectionTranslation 
     streaming: streaming.some(Boolean),
     translator: block.scope.lent?.translator,
     host: block.scope.lent?.paseo,
+    settings: block.scope.lent?.settings,
     blockIndex: index,
   }));
   const listeners = new Set<() => void>();
@@ -1520,6 +1521,13 @@ function startController(): Controller {
   /** The selection Translate was pressed for, and its job. */
   let translation: { snapshot: Snapshot; job: SelectionTranslation; release(): void;
     blocks?: ReturnType<typeof createBlockTranslation> } | null = null;
+  /** Watches the active selection's host translation settings so the bar's Translate button updates live. */
+  let watchedSettings: { source: Pick<typeof translationSettingsSync, "snapshot" | "subscribe">; release(): void } | null = null;
+  const watchSettings = (source: Pick<typeof translationSettingsSync, "snapshot" | "subscribe"> | null) => {
+    if (watchedSettings?.source === source) return;
+    watchedSettings?.release();
+    watchedSettings = source ? { source, release: source.subscribe(() => { if (!translation) schedule(); }) } : null;
+  };
 
   const endTranslation = (clearPanel: boolean) => {
     if (!translation) return;
@@ -1530,6 +1538,7 @@ function startController(): Controller {
   };
   // The panel leaves with the bar, whichever path closes it.
   const hide = () => {
+    watchSettings(null);
     endTranslation(false);
     bar.hide();
     if (started.refs === 0) started.dispose();
@@ -1549,6 +1558,7 @@ function startController(): Controller {
       streaming,
       translator: lent?.translator,
       host: lent?.paseo,
+      settings: lent?.settings,
     });
     const release = job.subscribe(() => {
       if (translation?.job === job) bar.setPanel(job.view());
@@ -1606,8 +1616,9 @@ function startController(): Controller {
       hide();
       return;
     }
+    watchSettings(snapshot.scope ? (snapshot.scope.lent?.settings ?? translationSettingsSync) : null);
     if (selectionTheme) bar.setTheme(selectionTheme);
-    bar.setSelectionActions(snapshot.canAddToChat, snapshot.scope !== null && translationOffered());
+    bar.setSelectionActions(snapshot.canAddToChat, snapshot.scope !== null && translationOffered(snapshot.scope));
     bar.show(anchor);
   };
 
@@ -1727,6 +1738,7 @@ function startController(): Controller {
     dispose() {
       release();
       stopScopeWatch();
+      watchSettings(null);
       endTranslation(false);
       window.clearTimeout(pending);
       document.removeEventListener("selectionchange", onSelectionChange);
