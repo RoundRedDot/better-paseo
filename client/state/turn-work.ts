@@ -9,7 +9,7 @@
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
 import { isAssistantPlaceholder } from "../assistant-text";
 import { parseSystemEnvelope } from "../system-envelope";
-import { foldedFilePath, foldedWorkVerb, type WorkVerb } from "../tools/standard-fold";
+import { foldedFilePath, foldedWorkFailure, foldedWorkVerb, type WorkVerb } from "../tools/standard-fold";
 import { isUndrawnCall } from "../tools/undrawn-call";
 import { leavesToolToOtherPlugins } from "../tools/pass-through";
 import { startsTurn, type Entry, type TurnMarks } from "./turn-duration";
@@ -38,6 +38,8 @@ export interface TurnWork {
   /** Prompt to the turn's last item, when both are known and the turn ended. */
   durationMs: number | null;
   steps: readonly WorkStep[];
+  /** Folded failures and cancellations of the turn, counted on the card's header pill. */
+  failedCalls: number;
   /** Every tool call of the turn, folded into a step or still drawn as its own row. */
   toolCalls: number;
   /** Those calls as last seen, in turn order; the opened card counts them by kind. */
@@ -169,6 +171,7 @@ export function collectTurnWork(entries: readonly Entry[], span: TurnSpan, key: 
   }
   const steps: WorkStep[] = [];
   const files = new Map<string, string[]>();
+  let failedCalls = 0;
   let current: TurnWork["current"] = null;
   for (const [callId, item] of calls) {
     if (leavesToolToOtherPlugins(item, passThroughTools)) {
@@ -177,6 +180,7 @@ export function collectTurnWork(entries: readonly Entry[], span: TurnSpan, key: 
     }
     const verb = foldedWorkVerb(item);
     if (!verb) {
+      if (foldedWorkFailure(item)) failedCalls += 1;
       const pending = span.active ? pendingStep(item) : null;
       if (pending) current = { callId, ...pending };
       continue;
@@ -197,6 +201,7 @@ export function collectTurnWork(entries: readonly Entry[], span: TurnSpan, key: 
     complete: span.whole,
     durationMs: Number.isFinite(duration) && duration >= 0 ? duration : null,
     steps,
+    failedCalls,
     toolCalls: calls.size,
     calls: [...calls.values()],
     files: [...files].map(([path, callIds]) => ({ path, callIds })),
@@ -213,11 +218,11 @@ export function workSignature(work: TurnWork | null): string {
   if (!work) return "";
   return [work.key, work.running, work.complete, work.durationMs, work.since, work.current?.callId ?? "", work.current?.verb ?? "",
     work.current?.target ?? "",
-    work.thinking, work.intent?.length ?? -1, work.toolCalls,
+    work.thinking, work.intent?.length ?? -1, work.failedCalls, work.toolCalls,
     ...work.steps.map((step) => `${step.callId}:${step.verb}:${step.filePath ?? ""}`)].join("|");
 }
 
-/** The part of a live call that can change a card: its status, kind and path. */
+/** The part of a live call that can change a card: its status, kind, failure state and path. */
 export function liveCallSignature(item: ToolCallTimelineItem): string {
-  return `${item.status}|${foldedWorkVerb(item) ?? ""}|${foldedFilePath(item) ?? ""}|${commandOf(item) ?? ""}|${pendingStep(item)?.verb ?? ""}`;
+  return `${item.status}|${foldedWorkVerb(item) ?? ""}|${foldedWorkFailure(item) ? "f" : ""}|${foldedFilePath(item) ?? ""}|${commandOf(item) ?? ""}|${pendingStep(item)?.verb ?? ""}`;
 }

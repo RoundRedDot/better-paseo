@@ -225,8 +225,10 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
 
   it.each([
     { case: "a later prompt drawn by anyone", after: [entry({ type: "user_message", text: "next" }, 3, 90000, "two")], below: true },
-    { case: "a failed call of its turn, which keeps its row", after: [entry({ type: "tool_call", callId: "c-failed", name: "shell", status: "failed",
-      error: "boom", detail: { type: "shell", command: "false", exitCode: 1 } } as TimelineEntry["item"], 3, 62000, "one")], below: false },
+    { case: "a sub-agent call of its turn, which keeps its row", after: [entry({ type: "tool_call", callId: "c-kept", name: "Agent", status: "completed",
+      error: null, detail: { type: "sub_agent", description: "work", log: "" } } as TimelineEntry["item"], 3, 62000, "one")], below: false },
+    { case: "a failed call the work card folds, which the host never lays out", after: [entry({ type: "tool_call", callId: "c-failed", name: "shell", status: "failed",
+      error: "boom", detail: { type: "shell", command: "false", exitCode: 1 } } as TimelineEntry["item"], 3, 62000, "one")], below: true },
     { case: "a call the work card folds, which the host never lays out", after: [entry({ type: "tool_call", callId: "c-folded", name: "shell", status: "completed",
       error: null, detail: { type: "shell", command: "true", exitCode: 0 } } as TimelineEntry["item"], 3, 62000, "one")], below: true },
     { case: "reasoning the standard level hides", after: [entry({ type: "reasoning", text: "after the reply" }, 3, 62000, "one")], below: true },

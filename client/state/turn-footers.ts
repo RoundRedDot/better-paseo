@@ -768,7 +768,7 @@ export function createTurnFooterStore(
         const footer = get(anchor.at, anchor.text);
         if (footer && footer.durationMs !== null) collected.durationMs = footer.durationMs;
       }
-      next = collected.steps.length || collected.current ? collected : null;
+      next = collected.steps.length || collected.failedCalls > 0 || collected.current ? collected : null;
     }
     if (cached && cached.passThroughTools === passThroughTools && workSignature(cached.work) === workSignature(next)) next = cached.work;
     works.set(key, { entries: workEntries, liveRevision, owns, passThroughTools, work: next });

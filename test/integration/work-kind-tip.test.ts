@@ -121,6 +121,22 @@ describe.skipIf(!runnable)("work card, in the real web client", () => {
     expect(errors).toEqual([]);
   });
 
+  it("folds the failed command into the work card pill and opens details pre-filtered to Failed", async () => {
+    expect(await page.getByText("exit 1").count()).toBe(0);
+    const pill = page.getByTestId("work-failed-pill").first();
+    expect(await pill.innerText()).toBe("1 failed");
+    await pill.click();
+    const sidebar = page.getByTestId("details-side");
+    await sidebar.waitFor({ timeout: 5_000 });
+    expect(await page.getByTestId("work-filter:failed").getAttribute("aria-selected")).toBe("true");
+    const visibleSteps = await page.getByTestId("work-step-cell").evaluateAll((cells) =>
+      cells.filter((cell) => getComputedStyle(cell).display !== "none").length);
+    expect(visibleSteps).toBe(1);
+    await pill.click();
+    await sidebar.waitFor({ state: "detached", timeout: 5_000 });
+    expect(errors).toEqual([]);
+  });
+
   it("opens work details while the original host row is hidden but still mounted", async () => {
     const title = page.getByText(TITLE).first();
     const sidebar = page.getByTestId("details-side");

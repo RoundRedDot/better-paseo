@@ -3,7 +3,7 @@ import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
 import type { TimelineLevel } from "../preferences";
 import { classifyTool } from "./classify";
 import { AGENT_NOTICE_NAMES } from "./agent-message";
-import { foldsIntoFileCard } from "./standard-fold";
+import { foldsIntoWorkCard } from "./standard-fold";
 
 const QUESTION_NAMES = new Set(["askuserquestion", "request_user_input", "request_user_input_async", "ask", "ask_user", "ask_user_question", "question"]);
 const PLAN_NAMES = new Set(["plan_approval", "exitplanmode", "exit_plan_mode", "createplan", "create_plan", "cursor/create_plan"]);
@@ -39,10 +39,10 @@ function isCursorThinkPlan(item: ToolCallTimelineItem): boolean {
 
 /**
  * Visibility depends only on the call and the preferences, so history and
- * live updates agree. `foldEdits`: the standard level draws successful edits
- * and writes on the assistant reply's work card (`standardFoldActive`), not as rows.
+ * live updates agree. `foldWork`: the standard level draws edits, writes and
+ * folded failures on the turn's work card (`standardFoldActive`), not as rows.
  */
-export function showToolAtLevel(item: ToolCallTimelineItem, level: TimelineLevel, foldEdits = false): boolean {
+export function showToolAtLevel(item: ToolCallTimelineItem, level: TimelineLevel, foldWork = false): boolean {
   if (level === "detailed") return true;
   const mcp = mcpIdentity(item);
   const name = mcp ? "" : item.name.toLowerCase();
@@ -53,7 +53,7 @@ export function showToolAtLevel(item: ToolCallTimelineItem, level: TimelineLevel
   // The hub jobs row also feeds the existing background-work card.
   if (tool.hub?.kind === "jobs") return true;
   if (level === "simple") return false;
-  if (foldEdits && foldsIntoFileCard(item)) return false;
+  if (foldWork && foldsIntoWorkCard(item)) return false;
   return tool.status === "failed" || ((tool.tool === "bash" || tool.tool === "shell" || tool.tool === "git") && tool.exitCode !== undefined && tool.exitCode !== 0) ||
     ["edit", "write", "sub_agent"].includes(tool.tool) ||
     tool.paseo?.tool === "create_agent" || tool.paseo?.tool === "send_agent_prompt" ||

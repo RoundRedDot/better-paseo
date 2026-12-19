@@ -286,7 +286,7 @@ describe("timeline level pill", () => {
     expect(button.icon).toBe("ListCollapse");
     expect(menuItems(button).rows.map(({ id, title, description, icon }) => [id, title, description, icon])).toEqual([
       ["simple", "简洁", "只看对话和结果", "MessageSquareText"],
-      ["standard", "标准", "汇总改动，列出失败", "FileText"],
+      ["standard", "标准", "汇总工作过程与文件改动", "FileText"],
       ["detailed", "详细", "显示每一步", "ListChecks"],
     ]);
   });
@@ -294,7 +294,7 @@ describe("timeline level pill", () => {
   it.each([false, true])("shows English descriptions in both layouts (compact=%s)", (compact) => {
     updateEnhancerPreferences({ language: "en" });
     const rows = menuItems(timelineLevelButton(getEnhancerPreferences(), () => {}), () => {}, compact).rows;
-    expect(rows.map((row) => row.description)).toEqual(["Conversation and results", "Summarize changes, show failures", "Every step"]);
+    expect(rows.map((row) => row.description)).toEqual(["Conversation and results", "Summarize work and file changes", "Every step"]);
   });
 
   it.each([false, true])("keeps the switch accessible and synchronized (compact=%s)", (compact) => {

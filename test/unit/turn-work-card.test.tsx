@@ -522,6 +522,57 @@ describe("turn work card", () => {
       expect(tipText()).toBeNull();
     });
 
+    it("surfaces a failed-calls pill on the card header that opens details pre-filtered to failures", () => {
+      const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
+      const failedRead = { ...tool("f1", { type: "read", filePath: "missing.swift" }, "Read"), status: "failed", error: "not found" } as ToolCallTimelineItem;
+      const failedCmd = { ...tool("f2", { type: "shell", command: "python3 - << 'PY'", exitCode: 1 }, "Bash"), status: "failed", error: "Traceback" } as ToolCallTimelineItem;
+      const work = turn([failedRead, failedCmd]);
+      expect(work.failedCalls).toBe(2);
+      act(() => { renderer.update(<><Probe /><TurnWorkCard agentId="agent" at={10000} work={work} store={store} tokens={tokens} compact={false} /></>); });
+      settleForm("agent", 1000, true);
+      const pill = renderer.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "work-failed-pill");
+      expect(pill.props.accessibilityLabel).toBe("查看 2 次失败调用");
+      expect(texts()).toContain("2 次失败");
+
+      // Pressing the pill opens the work details panel pre-filtered to `failed`.
+      act(() => { pill.props.onPress({ stopPropagation() {} }); });
+      expect(openId).toBe("agent:work:r:10000:done:steps");
+      const block = getBlock("agent", openId!)!;
+      expect(block.title).toBe("工作过程 · 7 步 · 9 次工具调用 · 读取了文件 · 编辑了文件 · 运行了命令 · 2 次失败");
+      let panel!: TestRenderer.ReactTestRenderer;
+      act(() => { panel = TestRenderer.create(<>{block.render()}</>); });
+      const failedChip = panel.root.findByProps({ testID: "work-filter:failed" });
+      expect(failedChip.props.accessibilityState).toEqual({ selected: true });
+      const shown = panel.root.findAll((node) => (node.type as unknown) === "View" &&
+        node.props.testID === "work-step-cell" && StyleSheet.flatten(node.props.style).display !== "none");
+      expect(shown.map((cell) => cell.findAll((node) => (node.type as unknown) === "ToolCallout")[0]!.props.data.callId)).toEqual(["f1", "f2"]);
+      act(() => panel.unmount());
+
+      // Pressing the pill again while already viewing failures on a side panel closes it.
+      act(() => { pill.props.onPress({ stopPropagation() {} }); });
+      expect(openId).toBeNull();
+    });
+
+    it("renders the title row and failed pill even when a turn had only failed calls and zero successful steps", () => {
+      const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
+      const entries = [
+        entry({ type: "user_message", text: "probe" }, 1),
+        entry({ ...tool("f1", { type: "read", filePath: "missing.swift" }, "Read"), status: "failed", error: "not found" } as ToolCallTimelineItem, 2),
+        entry({ ...tool("f2", { type: "shell", command: "python3 - << 'PY'", exitCode: 1 }, "Bash"), status: "failed", error: "Traceback" } as ToolCallTimelineItem, 3),
+        entry({ type: "assistant_message", text: "fixed" }, 4),
+      ];
+      const span = splitTurns(entries, { running: false, activeTurnId: null, fromStart: true })[0]!;
+      const onlyFailures = collectTurnWork(entries, span, "r:4000:fixed");
+      expect(onlyFailures.steps).toHaveLength(0);
+      expect(onlyFailures.failedCalls).toBe(2);
+      act(() => { renderer.update(<><Probe /><TurnWorkCard agentId="agent" at={4000} work={onlyFailures} store={store} tokens={tokens} compact={false} /></>); });
+      expect(texts()).toEqual(["工作过程", " · 2 次工具调用", "2 次失败"]);
+      const pill = renderer.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "work-failed-pill");
+      act(() => { pill.props.onPress({ stopPropagation() {} }); });
+      expect(openId).toBe("agent:work:r:4000:fixed:steps");
+      expect(getBlock("agent", openId!)?.title).toBe("工作过程 · 2 次工具调用 · 2 次失败");
+    });
+
     it("closes when the title opens the details panel", () => {
       caps.hover = true;
       hoverTitle();

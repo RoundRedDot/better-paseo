@@ -108,6 +108,10 @@ async function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>,
     } else if (step === "sentprompt") {
       emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "mcp__paseo__send_agent_prompt",
         status: "completed", error: null, detail: { type: "unknown", input: { agentId: "reviewer", prompt: "Review" }, output: { success: true } } } });
+    } else if (step === "latesentprompt") {
+      emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "mcp__paseo__send_agent_prompt",
+        status: "completed", error: null, detail: { type: "unknown", input: { agentId: "reviewer", prompt: "Review" }, output: { success: true } } },
+        timestamp: new Date(timelineStart + (index + 1) * 10 + 1).toISOString() });
     } else if (step === "latefailcmd") {
       emit({ type: "timeline.item", sessionId, item: failedCommand(id), timestamp: new Date(timelineStart + (index + 1) * 10 + 1).toISOString() });
     } else if (step === "createplan" || step === "think") {

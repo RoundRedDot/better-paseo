@@ -48,9 +48,10 @@ describe("turn work store", () => {
     await flush();
     const work = store.work(replyAnchor(7, "done"), ownsAll)!;
     expect(work.steps.map((step) => `${step.verb}:${step.callId}`)).toEqual(["read:r1", "edit:e1", "command:c1", "write:w1"]);
-    // The failed edit keeps its own row and never enters the card.
+    // The failed edit is not listed among edited files, and increments failedCalls on the card.
     expect(work.files).toEqual([{ path: "a.ts", callIds: ["e1"] }, { path: "b.ts", callIds: ["w1"] }]);
-    // The card counts every tool call of the turn, the failed edit's row included.
+    expect(work.failedCalls).toBe(1);
+    // The card counts every tool call of the turn, the failed edit included.
     expect(work.toolCalls).toBe(5);
     expect(work.durationMs).toBe(6000);
     expect(work.complete).toBe(true);
@@ -67,6 +68,21 @@ describe("turn work store", () => {
     await flush();
     expect(store.work(liveAnchor, ownsAll)).toBeNull();
     expect(store.work(replyAnchor(4, "fine"), ownsAll)?.files ?? []).toEqual([]);
+    stop();
+  });
+
+  it("draws a work card for a turn whose only folded calls failed", async () => {
+    const { store } = setup([prompt(1, "one"),
+      at(tool("r1", { type: "read", filePath: "missing.swift" }, "failed", "Read"), 2, "one"),
+      at(shell("c1", "completed", "Traceback", 1), 3, "one"),
+      reply(4, "recovered", "one")]);
+    const stop = store.retain(4000, "recovered");
+    await flush();
+    const work = store.work(replyAnchor(4, "recovered"), ownsAll)!;
+    expect(work.steps).toEqual([]);
+    expect(work.files).toEqual([]);
+    expect(work.failedCalls).toBe(2);
+    expect(work.toolCalls).toBe(2);
     stop();
   });
 

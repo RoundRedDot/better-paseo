@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
 import { transformToolCallAt } from "../../client/tools/transform";
-import { foldedWorkVerb, standardFoldActive } from "../../client/tools/standard-fold";
+import { foldedWorkFailure, foldedWorkVerb, standardFoldActive } from "../../client/tools/standard-fold";
 import { DEFAULT_PREFERENCES, type EnhancerPreferences } from "../../client/preferences";
 
 function call(name: string, detail: ToolCallTimelineItem["detail"], status: ToolCallTimelineItem["status"] = "completed"): ToolCallTimelineItem {
@@ -30,18 +30,49 @@ describe("standard work card fold", () => {
     expect(rows(call("Edit", { type: "edit", filePath: "a.ts" }, "running"), { ...FOLDING, timelineLevel: "detailed" })).toBe(1);
   });
 
-  it("keeps failures, patches, questions, plans and sub-tasks as rows", () => {
+  it("folds failed file, shell, search, fetch and MCP calls into the work card at standard", () => {
     for (const item of [
+      call("Read", { type: "read", filePath: "missing.swift" }, "failed"),
       call("Edit", { type: "edit", filePath: "a.ts" }, "failed"),
       call("Edit", { type: "edit", filePath: "a.ts" }, "canceled"),
       call("Bash", { type: "shell", command: "npm test", exitCode: 1 }),
-      call("Bash", { type: "shell", command: "npm test" }, "failed"),
+      call("Bash", { type: "shell", command: "python3 - << 'PY'", output: "Traceback" }, "failed"),
+      call("Grep", { type: "search", query: "foo" }, "failed"),
+      call("WebFetch", { type: "fetch", url: "https://example.com" }, "failed"),
+      { ...call("mcp__docs__lookup", { type: "unknown", input: {}, output: null }, "failed"), mcp: { server: "docs", tool: "lookup" } },
+    ]) {
+      expect(foldedWorkFailure(item)).toBe(true);
+      expect(rows(item, FOLDING)).toBe(0);
+      // When the plugin does not draw replies (no work card anchor), failed rows stay visible.
+      expect(rows(item, { ...FOLDING, assistantMarkdown: false })).toBe(1);
+      expect(rows(item, { ...FOLDING, timelineLevel: "detailed" })).toBe(1);
+    }
+  });
+
+  it("keeps patches, questions, plans, sub-tasks and rejected calls as rows", () => {
+    const rejected = {
+      ...call("Bash", { type: "shell", command: "rm -rf build" }, "failed"),
+      error: "The user doesn't want to proceed with this tool use. The tool use was rejected",
+    };
+    for (const item of [
       call("apply_patch", { type: "edit", filePath: "a.ts", unifiedDiff: "@@\n-a\n+b" }),
       call("apply_patch", { type: "unknown", input: {}, output: null }),
+      call("apply_patch", { type: "edit", filePath: "a.ts" }, "failed"),
       call("request_user_input", { type: "plain_text", text: "question" }),
+      call("request_user_input", { type: "plain_text", text: "question" }, "failed"),
       call("plan_approval", { type: "plan", text: "plan" }),
       call("Agent", { type: "sub_agent", description: "work", log: "" }),
-    ]) expect(rows(item, FOLDING)).toBe(1);
+      call("Agent", { type: "sub_agent", description: "work", log: "" }, "failed"),
+      { ...call("create_agent", { type: "unknown", input: { title: "child", provider: "codex/sol", initialPrompt: "hi" }, output: { isError: true } }, "failed"),
+        mcp: { server: "paseo", tool: "create_agent" } },
+      rejected,
+    ]) {
+      expect(foldedWorkFailure(item)).toBe(false);
+    }
+    expect(rows(call("apply_patch", { type: "edit", filePath: "a.ts", unifiedDiff: "@@\n-a\n+b" }), FOLDING)).toBe(1);
+    expect(rows(call("request_user_input", { type: "plain_text", text: "question" }), FOLDING)).toBe(1);
+    expect(rows(call("plan_approval", { type: "plan", text: "plan" }), FOLDING)).toBe(1);
+    expect(rows(call("Agent", { type: "sub_agent", description: "work", log: "" }), FOLDING)).toBe(1);
   });
 
   it("keeps today's standard rows when the plugin does not draw replies", () => {

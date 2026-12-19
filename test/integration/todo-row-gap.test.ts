@@ -94,7 +94,7 @@ describe.skipIf(!runnable)("todo updates among folded rows, in the real web clie
     // with one millisecond; real updates come seconds apart (`wait:`).
     const prompts = [
       "todo:old wait:20 reply:earlier",
-      "failread:missing.rs ask wait:20 todo:0 wait:20 read:a.rs read:b.rs wait:20 todo:1 wait:20 read:c.rs wait:20 todo:2 wait:20 read:d.rs wait:20 todo:3 wait:20 failcmd reply:finished",
+      "sentprompt ask wait:20 todo:0 wait:20 read:a.rs read:b.rs wait:20 todo:1 wait:20 read:c.rs wait:20 todo:2 wait:20 read:d.rs wait:20 todo:3 wait:20 failcmd reply:finished",
       "todo:1 wait:20 boundary:after-todo",
     ];
     const agent = await connection.api.agents.create({ config: { provider: `${PROVIDER}/footer` }, cwd, title: "todo rows", prompt: prompts[0]! });
@@ -120,7 +120,7 @@ describe.skipIf(!runnable)("todo updates among folded rows, in the real web clie
     await Promise.race([allow.waitFor({ timeout: 60_000 }), toolbars.first().waitFor({ timeout: 60_000 })]).catch(() => {});
     if (await allow.isVisible()) await allow.click();
     await page.getByText("after-todo", { exact: true }).waitFor({ timeout: 120_000 });
-    await page.getByText("missing.rs", { exact: true }).waitFor({ timeout: 10_000 });
+    await page.getByText("Sent prompt", { exact: true }).waitFor({ timeout: 10_000 });
     // Rows settle a layout pass after they mount.
     await page.waitForTimeout(2_000);
   }, 900_000);
@@ -134,14 +134,14 @@ describe.skipIf(!runnable)("todo updates among folded rows, in the real web clie
   }, 120_000);
 
   it("spaces folded todo rows and the checklist 4pt apart, as calls are", async () => {
-    const drawn = await rowsBetween(page, "missing.rs", "finished");
+    const drawn = await rowsBetween(page, "Sent prompt", "finished");
     const pairs = drawn.slice(1).map((row, index) => ({
       from: drawn[index]!.text.slice(0, 32),
       to: row.text.slice(0, 32),
       gap: Math.round(row.top - drawn[index]!.bottom),
     }));
-    // Failed read, question, three folded updates, the checklist, failed command, reply.
-    expect(drawn, JSON.stringify(pairs)).toHaveLength(8);
+    // Sent prompt, question, three folded updates, the checklist, reply (failed command folded into the reply's work card).
+    expect(drawn, JSON.stringify(pairs)).toHaveLength(7);
     expect(pairs.map((pair) => pair.gap), JSON.stringify(pairs)).toEqual(pairs.map(() => 4));
   });
 
