@@ -33,6 +33,8 @@ import { sampleCards } from "../../client/tasks/sample-cards";
 import { CascadeMenu, MenuBoundsContext } from "../../client/ui/menu/cascade-menu";
 import { REVEAL_TICK_MS } from "../../client/tasks/cards/title-reveal";
 import { unavailableTask } from "../../shared/task-availability";
+import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
+import { resetTasksLanguage } from "../../client/tasks/i18n";
 
 const theme = {
   colors: {
@@ -56,6 +58,8 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => tree?.unmount());
+  resetEnhancerPreferences();
+  resetTasksLanguage();
   vi.restoreAllMocks();
   vi.useRealTimers();
   delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
@@ -229,6 +233,8 @@ describe("task title editor", () => {
     expect(save().props.disabled).toBe(false);
     expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-rename-title-loading")).toHaveLength(0);
     expect(rpc.generate.mock.calls.every(([request]) => request.mode === "preview")).toBe(true);
+    expect(rpc.generate.mock.calls[0]?.[0]).toMatchObject({ action: "start", language: expect.stringMatching(/^(en|zh)$/) });
+    expect(rpc.generate.mock.calls.slice(1).every(([request]) => request.action === "status" && !("language" in request))).toBe(true);
     expect(rpc.rename).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     await act(async () => save().props.onPress());
@@ -294,13 +300,14 @@ describe("task title editor", () => {
   });
 
   it.each(["en", "zh"] as const)("previews with the menu icon and keeps the editor open until save (%s)", async (language) => {
+    updateEnhancerPreferences({ language });
     await renderDialog({ canAutoTitle: true, strings: cardStrings(language) });
     const button = tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title");
     expect(button.props.accessibilityLabel).toBe(language === "zh" ? "生成标题" : "Generate title");
     expect(button.findAllByType("Text" as never).some((node) => node.children.join("") === cardStrings(language).generateTitle)).toBe(true);
     expect(button.findByType("Icon" as never).props.name).toBe("Sparkles");
     await act(async () => button.props.onPress());
-    expect(rpc.generate).toHaveBeenCalledExactlyOnceWith({ agentId: "agent-a", action: "start", mode: "preview" });
+    expect(rpc.generate).toHaveBeenCalledExactlyOnceWith({ agentId: "agent-a", action: "start", mode: "preview", language });
     expect(onClose).not.toHaveBeenCalled();
     await reveal("Generated title");
     expect(input().props.value).toBe("Generated title");
@@ -630,7 +637,7 @@ describe("task card rename entry", () => {
     }
     await act(async () => tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title").props.onPress());
     await reveal("Generated title");
-    expect(rpc.generate).toHaveBeenCalledWith({ agentId: card.id, action: "start", mode: "preview" });
+    expect(rpc.generate).toHaveBeenCalledWith({ agentId: card.id, action: "start", mode: "preview", language: expect.stringMatching(/^(en|zh)$/) });
     expect(rpc.rename).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -654,7 +661,7 @@ describe("task card rename entry", () => {
     expect(onClose).not.toHaveBeenCalled();
     await act(async () => tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title").props.onPress());
     expect(autoTitle).not.toHaveBeenCalled();
-    expect(rpc.generate).toHaveBeenCalledWith({ agentId: card.id, action: "start", mode: "preview" });
+    expect(rpc.generate).toHaveBeenCalledWith({ agentId: card.id, action: "start", mode: "preview", language: expect.stringMatching(/^(en|zh)$/) });
     await reveal("Generated title");
     expect(input().props.value).toBe("Generated title");
     expect(onClose).not.toHaveBeenCalled();

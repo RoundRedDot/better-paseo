@@ -67,7 +67,7 @@ async function fixture() {
   const delay = vi.fn(async (_ms: number) => {});
   const service = createTitleGenerator({ settings: { read, subscribe: () => () => {} }, rename, directory, canRename, deleteHelper, delay });
   const state = (mode: "apply" | "preview" = "apply") => service.request({ agentId: "source", action: "status", mode }, api);
-  const start = (mode: "apply" | "preview" = "apply") => service.request({ agentId: "source", action: "start", mode }, api);
+  const start = (mode: "apply" | "preview" = "apply", language?: "en" | "zh") => service.request({ agentId: "source", action: "start", mode, language }, api);
   const settle = async (mode: "apply" | "preview" = "apply") => { await expect.poll(() => state(mode).state).not.toBe("running"); return state(mode); };
   return { api, service, directory, run, archive, create, live, subscribe, workspace, original, refresh, refreshWorkspace, setTitle, timeline, listModels, listModes, snapshot, values, read, rename, canRename, deleteHelper, delay, state, start, settle };
 }
@@ -91,12 +91,34 @@ describe("background title generation", () => {
     f.start();
     expect(await f.settle()).toEqual({ state: "done", title: "Updated 中文 title" });
   });
-  it("passes custom language instructions unchanged for previews", async () => {
+  it("passes custom language instructions unchanged when no request language is provided", async () => {
     const f = await fixture();
     f.values.prompt = "Write the title in Japanese.";
     f.start("preview");
     expect(await f.settle("preview")).toMatchObject({ state: "done" });
     expect(f.run.mock.calls[0]![0].split("\n\n")[0]).toBe(f.values.prompt);
+  });
+
+  it.each([["zh", "Chinese"], ["en", "English"]] as const)("prefers the %s request language for the default prompt without leaking to later requests", async (language, name) => {
+    const f = await fixture();
+    f.values.prompt = DEFAULT_TITLE_PROMPT;
+    f.start("apply", language);
+    expect(await f.settle("apply")).toMatchObject({ state: "done" });
+    expect(f.run.mock.calls[0]![0]).toContain(`Prefer ${name}, the user's interface language.`);
+    expect(f.run.mock.calls[0]![0]).not.toContain("Use the language of the first user message.");
+    f.start("preview");
+    expect(await f.settle("preview")).toMatchObject({ state: "done" });
+    expect(f.run.mock.calls[1]![0].split("\n\n")[0]).toBe(DEFAULT_TITLE_PROMPT);
+  });
+
+  it("defers to custom prompt language instructions when a request language is supplied", async () => {
+    const f = await fixture();
+    f.values.prompt = "Write the title in Japanese.";
+    f.start("preview", "zh");
+    expect(await f.settle("preview")).toMatchObject({ state: "done" });
+    expect(f.run.mock.calls[0]![0].split("\n\n").slice(0, 2).join("\n\n")).toBe(
+      "Prefer Chinese, the user's interface language, unless the following custom instructions specify a language.\n\nWrite the title in Japanese.",
+    );
   });
 
   it.each(["apply", "preview"] as const)("rejects a recycled workspace before reading history or creating a helper (%s)", async (mode) => {
@@ -642,6 +664,19 @@ describe("title when the first message starts", () => {
     await start({ agent: { ...f.original.agent, id: "source", cwd: "/projects/app" }, turnId: "t1" }, { paseo: f.api });
     await expect.poll(() => f.rename.mock.calls.length, { timeout: 3000 }).toBe(1);
     expect(f.run.mock.calls[0]![0]).toBe(`${DEFAULT_TITLE_PROMPT}\n\n${JSON.stringify({ messages: [{ role: "user_message", text }] })}`);
+  });
+
+  it("keeps automatic first-message titles on the first message language even after a manual request specifies a locale", async () => {
+    const text = "Speed up 100x and halve codebase";
+    const f = await first([{ turnId: "t1", item: { type: "user_message", text } }]);
+    f.values.prompt = DEFAULT_TITLE_PROMPT;
+    f.original.agent.title = text;
+    f.service.request({ agentId: "other", action: "start", mode: "preview", language: "zh" }, f.api);
+    await expect.poll(() => f.service.request({ agentId: "other", action: "status", mode: "preview" }, f.api).state).toBe("done");
+    expect(f.run.mock.calls[0]![0]).toContain("Prefer Chinese, the user's interface language.");
+    expect(await f.started()).toBe(true);
+    expect(await f.settle()).toMatchObject({ state: "done" });
+    expect(f.run.mock.calls[1]![0]).toBe(`${DEFAULT_TITLE_PROMPT}\n\n${JSON.stringify({ messages: [{ role: "user_message", text }] })}`);
   });
 
   it("updates the workspace only when its current name matches the original task title", async () => {

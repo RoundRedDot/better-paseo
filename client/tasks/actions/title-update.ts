@@ -2,6 +2,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { useRpc } from "../../debug/use-rpc";
 import type { PaseoAgentTimelineHandle, PaseoApi } from "@getpaseo/client";
 import { titleUndoRpc, titleUpdateRpc, type TitleUpdateState } from "../../../shared/title-generation";
+import { resolveTasksLanguage } from "../i18n";
 
 const IDLE: TitleUpdateState = { state: "idle" };
 const RUNNING: TitleUpdateState = { state: "running" };
@@ -227,7 +228,7 @@ export function useTitleUpdateControl(paseo: PaseoApi, mode: "apply" | "preview"
   return useMemo(() => {
     const existing = mode === "apply" ? controls.get(paseo) : undefined;
     if (existing) return existing;
-    const control = createTitleUpdateControl((input) => call({ ...input, mode }), (helperId, onChunk) => watchReply(paseo, helperId, onChunk), mode === "apply" ? restore : undefined);
+    const control = createTitleUpdateControl((input) => call(input.action === "start" ? { ...input, mode, language: resolveTasksLanguage() } : { ...input, mode }), (helperId, onChunk) => watchReply(paseo, helperId, onChunk), mode === "apply" ? restore : undefined);
     if (mode === "apply") controls.set(paseo, control);
     return control;
   }, [paseo, call, restore, mode]);
