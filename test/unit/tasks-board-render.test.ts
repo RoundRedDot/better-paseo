@@ -239,6 +239,7 @@ import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import { NOTICE_MS } from "../../client/tasks/board/use-board";
 import { ANNOUNCE_AFTER_MS, FLASH_AFTER_ENTER_MS, FLASH_AFTER_SCROLL_MS, newCardStore, resetNewCards } from "../../client/tasks/board/new-cards";
 import { readSidebarPreference, resetSidebarPreference, writeSidebarPreference } from "../../client/tasks/board/sidebar-model";
+import { HOST_FONT, HOST_LINE } from "../../client/tasks/type-ramp";
 import { MOTION } from "../../client/tasks/board/board-style";
 import { ACTIVE_LANE_ORDER as LANE_ORDER, type TaskCard } from "../../client/tasks/model";
 import { BrandMark, DetailActionBar, PiMark, TagMark, TaskCardView, TaskDetailCards, taskTokens } from "../../client/tasks/cards";
@@ -3076,9 +3077,12 @@ describe("Tasks board, desktop", () => {
     expect(counts).toHaveLength(showArchived ? 5 : 4);
     const sizes = counts.map((node) => StyleSheet.flatten(node.props.style).fontSize);
     expect(new Set(sizes).size).toBe(1);
-    expect(sizes[0]).toBeLessThan(14);
+    expect(sizes[0]).toBeLessThan(HOST_FONT.xl);
+    expect(StyleSheet.flatten(counts[0]!.props.style).lineHeight).toBeLessThan(HOST_LINE.xl);
     layout(hostsById("sidebar-stats-row")[0]!, 400);
-    expect(StyleSheet.flatten(counts[0]!.props.style).fontSize).toBe(14);
+    expect(StyleSheet.flatten(counts[0]!.props.style)).toMatchObject({ fontSize: HOST_FONT.xl, lineHeight: HOST_LINE.xl });
+    const total = renderer!.root.findByProps({ testID: "sidebar-stats" }).findByType(RollingTotal);
+    expect(StyleSheet.flatten(total.props.style)).toMatchObject({ fontSize: HOST_FONT.lg, lineHeight: HOST_LINE.lg });
   });
 
   it.each([

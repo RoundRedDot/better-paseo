@@ -437,8 +437,9 @@ function StatsCard(props: { board: BoardController; options: ShownFilterOptions;
   // from the row's one layout: a resize then measures one node, not one per lane.
   const headingWidth = rowWidth > 0 ? available - 2 * StyleSheet.hairlineWidth : null;
   const countSize = measured?.value === largestCount && measured.scale === scale && measured.width > 0 && available > 0
-    ? Math.min(F.base, Math.floor(F.base * available / measured.width * scale) / scale)
-    : F.base;
+    ? Math.min(F.xl, Math.floor(F.xl * available / measured.width * scale) / scale)
+    : F.xl;
+  const countLine = countSize === F.xl ? HOST_LINE.xl : Math.max(HOST_LINE.sm, Math.round(HOST_LINE.xl * countSize / F.xl));
   const summary = filterSummary(board.params, board.defaults, options, board.strings);
   return (
     <DetailCard tokens={tokens} style={{
@@ -450,10 +451,10 @@ function StatsCard(props: { board: BoardController; options: ShownFilterOptions;
     }} testID="sidebar-stats">
       <View style={{ paddingHorizontal: 4, flexDirection: "row", alignItems: "baseline", gap: 8 }}>
         <View style={{ flexShrink: 0 }}>
-          <RollingTotal board={board} style={{ fontSize: F.base, fontWeight: "600", color: tokens.foreground, fontVariant: ["tabular-nums"] }} />
+          <RollingTotal board={board} style={{ fontSize: F.lg, lineHeight: HOST_LINE.lg, fontWeight: "600", color: tokens.foreground, fontVariant: ["tabular-nums"] }} />
         </View>
         {summary ? (
-          <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: F.sm, color: tokens.foregroundMuted }}>
+          <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: F.sm, lineHeight: HOST_LINE.sm, color: tokens.foregroundMuted }}>
             {summary}
           </Text>
         ) : null}
@@ -471,12 +472,13 @@ function StatsCard(props: { board: BoardController; options: ShownFilterOptions;
             animated={board.visible}
             touch={props.touch}
             countSize={countSize}
+            countLine={countLine}
             headingWidth={headingWidth}
             onPress={() => props.onLane(id)}
           />
         ))}
         <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: "absolute", opacity: 0, flexDirection: "row" }}>
-          <Text key={`${largestCount}|${scale}`} testID="sidebar-stat-count-measure" onLayout={(event) => setMeasured({ value: largestCount, scale, width: event.nativeEvent.layout.width })} style={{ fontSize: F.base, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{largestCount}</Text>
+          <Text key={`${largestCount}|${scale}`} testID="sidebar-stat-count-measure" onLayout={(event) => setMeasured({ value: largestCount, scale, width: event.nativeEvent.layout.width })} style={{ fontSize: F.xl, lineHeight: HOST_LINE.xl, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{largestCount}</Text>
         </View>
       </View>
     </DetailCard>
@@ -494,6 +496,7 @@ function StatCell(props: {
   animated: boolean;
   touch: boolean;
   countSize: number;
+  countLine: number;
   /** The width the mark and label share, from the stats row's layout; null until it is laid out. */
   headingWidth: number | null;
   onPress(): void;
@@ -506,7 +509,7 @@ function StatCell(props: {
   const { hovered, hoverProps } = useHover();
   const press = usePressCue(hovered);
   const alert = props.lane === "needs_input" && (props.count ?? 0) > 0;
-  const countStyle = { fontSize: props.countSize, lineHeight: HOST_LINE.base, fontWeight: "600" as const, color: alert ? tokens.warning : tokens.foreground, fontVariant: ["tabular-nums" as const] };
+  const countStyle = { fontSize: props.countSize, lineHeight: props.countLine, fontWeight: "600" as const, color: alert ? tokens.warning : tokens.foreground, fontVariant: ["tabular-nums" as const] };
   return (
     <Pressable
       accessibilityRole="button"
