@@ -179,8 +179,15 @@ export function compareWithOracle(
   return mismatches;
 }
 
-/** Provider failures are acknowledged per occurrence, independently of the parent lane. */
-export function providerLane(status: string, updatedAt: string, acknowledgedAt: string | undefined) {
+/** Provider subagent lane: running always runs; otherwise archive, unread, or unacknowledged failure decides. */
+export function providerLane(
+  status: string,
+  updatedAt: string,
+  acknowledgedAt: string | undefined,
+  options?: { unread?: boolean; archived?: boolean },
+) {
   if (status === "running") return "running";
+  if (options?.archived) return "archived";
+  if (options?.unread) return "review";
   return status === "failed" && updatedAt !== acknowledgedAt ? "review" : "done";
 }

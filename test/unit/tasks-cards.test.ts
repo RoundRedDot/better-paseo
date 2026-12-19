@@ -2770,8 +2770,30 @@ describe("TaskCardView actions", () => {
     expect(tree.root.findAll((node) => node.props.testID === "task-card-unread")).toHaveLength(0);
     await act(async () => tree.update(cardElement({ ...done, lane: "archived", status: "archived", archived: "agent" }, { onUnread })));
     expect(tree.root.findAll((node) => node.props.testID === "task-card-unread")).toHaveLength(0);
-    await act(async () => tree.update(cardElement({ ...done, subagent: { subtitle: "Explore" } }, { onUnread })));
-    expect(tree.root.findAll((node) => node.props.testID === "task-card-unread")).toHaveLength(0);
+    // A local provider subagent in done also offers Keep unread, Archive, and Open parent.
+    const doneSub: TaskCard = { ...done, subagent: { subtitle: "Explore" }, parent: { id: "parent", title: "Parent", missing: false, archived: false } };
+    const onSubagentArchive = vi.fn();
+    const onOpenParent = vi.fn();
+    await act(async () => tree.update(cardElement(doneSub, { onUnread, onSubagentArchive, onOpen: onOpenParent })));
+    expect(texts(hostByTestId(tree.root, "task-card-control-row"))).toEqual(["保持未读", "归档", "打开父任务"]);
+    hostByTestId(tree.root, "task-card-unread").props.onPress();
+    expect(onUnread).toHaveBeenLastCalledWith(doneSub);
+    hostByTestId(tree.root, "task-card-archive").props.onPress();
+    expect(onSubagentArchive).toHaveBeenCalledWith(doneSub);
+    // Phone action bar on a done provider subagent.
+    await act(async () => tree.update(cardElement(doneSub, { compact: true, onUnread, onSubagentArchive, onOpen: onOpenParent })));
+    expect(texts(hostByTestId(tree.root, "task-card-actions"))).toEqual(["保持未读", "归档", "打开父任务"]);
+    // An archived provider subagent offers Unarchive and Open parent.
+    const archivedSub: TaskCard = { ...doneSub, lane: "archived", status: "archived", archived: "agent" };
+    const onSubagentUnarchive = vi.fn();
+    await act(async () => tree.update(cardElement(archivedSub, { onUnread, onSubagentArchive, onSubagentUnarchive, onOpen: onOpenParent })));
+    expect(texts(hostByTestId(tree.root, "task-card-control-row"))).toEqual(["取消归档", "打开父任务"]);
+    hostByTestId(tree.root, "task-card-unarchive").props.onPress();
+    expect(onSubagentUnarchive).toHaveBeenCalledWith(archivedSub);
+    // A remote provider subagent offers neither Keep unread nor Archive/Unarchive.
+    const remoteHost = { id: "studio", label: "Studio", local: false, online: true };
+    await act(async () => tree.update(cardElement({ ...doneSub, host: remoteHost }, { onUnread, onSubagentArchive, onOpen: onOpenParent })));
+    expect(texts(hostByTestId(tree.root, "task-card-control-row"))).toEqual(["打开父任务"]);
   });
 
   it("puts Unarchive where Open was on an archived task, spinning while it runs", async () => {
@@ -4266,8 +4288,13 @@ describe("TaskDetailCards", () => {
 
     await act(async () => tree.update(details(sample("sample-running"), { onOpen: vi.fn(), markUnread })));
     expect(tree.root.findAll((node) => node.props.testID === "detail-unread")).toHaveLength(0);
-    await act(async () => tree.update(details({ ...done, subagent: { subtitle: "Explore" } }, { markUnread })));
-    expect(tree.root.findAll((node) => node.props.testID === "detail-unread")).toHaveLength(0);
+    // A local provider subagent in done also offers Keep unread in details.
+    const doneSub: TaskCard = { ...done, subagent: { subtitle: "Explore" }, parent: { id: "parent", title: "Parent", missing: false, archived: false } };
+    await act(async () => tree.update(details(doneSub, { onOpen: vi.fn(), archive, markUnread })));
+    expect(texts(hostByTestId(tree.root, "detail-unread"))).toEqual(["保持未读"]);
+    expect(texts(hostByTestId(tree.root, "detail-archive"))).toEqual(["归档"]);
+    await act(async () => hostByTestId(tree.root, "detail-unread").props.onPress());
+    expect(markUnread.press).toHaveBeenLastCalledWith(doneSub);
   });
 
   it("offers Unarchive in the header of an archived task, not of an archived workspace's", async () => {
@@ -5509,16 +5536,24 @@ describe("TaskDetailCards", () => {
     expect(onOpen).toHaveBeenLastCalledWith(parentId);
   });
 
-  it("hides Archive from a failed provider subagent's details", async () => {
+  it("offers Archive on a local failed provider subagent's details and hides it on a remote one", async () => {
     const card: TaskCard = { ...sample("sample-child-1"), lane: "review", status: "failed", subagent: { subtitle: "Explore" } };
     const archive = { pending: () => false, press: vi.fn() };
     const onOpen = vi.fn();
     const tree = await render(React.createElement(React.Fragment, null,
       details(card, { archive, onOpen }),
       React.createElement(DetailActionBar, { card, archive, onOpen, theme: LIGHT, language: "zh", strings: BOARD_STRINGS.zh.sidebar })));
+    expect(tree.root.findAll((node) => typeof node.type === "string" && ["detail-archive", "detail-bar-archive"].includes(node.props.testID))).toHaveLength(2);
+    await act(async () => hostByTestId(tree.root, "detail-archive").props.onPress());
+    expect(archive.press).toHaveBeenCalledWith(card.id);
+    // Remote provider subagent hides Archive (plugin marks live on this host only).
+    const remoteCard: TaskCard = { ...card, host: { id: "studio", label: "Studio", local: false, online: true } };
+    await act(async () => tree.update(React.createElement(React.Fragment, null,
+      details(remoteCard, { archive, onOpen }),
+      React.createElement(DetailActionBar, { card: remoteCard, archive, onOpen, theme: LIGHT, language: "zh", strings: BOARD_STRINGS.zh.sidebar }))));
     expect(tree.root.findAll((node) => typeof node.type === "string" && ["detail-archive", "detail-bar-archive"].includes(node.props.testID))).toHaveLength(0);
-    expect(archive.press).not.toHaveBeenCalled();
   });
+
 
   it.each([["light", LIGHT], ["dark", DARK]] as const)("uses the %s theme accent for detail open actions", async (_name, theme) => {
     const child = { ...sample("sample-child-1"), openTab: false };

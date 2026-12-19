@@ -5,9 +5,11 @@ import React from "react";
 import TestRenderer from "react-test-renderer";
 import { expect, it, vi } from "vitest";
 import { providerLane } from "./helpers/lane-oracle";
-import { setReadMarksLoader, setSubagentLoader, useTaskCounts, withSubagentCards } from "../../client/tasks/data";
+import { setReadMarksLoader, setSubagentArchiveMarksLoader, setSubagentLoader, setSubagentMarksLoader, setUnreadMarksLoader, useTaskCounts, withSubagentCards } from "../../client/tasks/data";
 import { tasksSubagentsRpc } from "../../shared/tasks-rpc";
 import { applySubagentUpdate, createSubagentRegistry, createSubagentWatch, type SubagentDescriptor } from "../../server/tasks/provider-subagents";
+import { createSubagentMarks } from "../../server/tasks/stop-marks";
+
 import { mountBoard, type MountedBoard } from "./helpers/mount-board";
 import { connect, createPrivateDaemon, paseoBin, type Connection } from "./helpers/real-daemon";
 
@@ -97,13 +99,39 @@ it.skipIf(!paseoBin())("tracks a later seed batch through provider completion, f
       expect(review).toBe(seen ? 1 : 2);
     }, 22_000);
     await check();
-    setReadMarksLoader(async () => [{ agentId: parentId + "/" + JSON.stringify([subagent.id, updatedAt]), readAt: updatedAt }]);
-    board.current.refreshReads();
+    const key = parentId + "/" + JSON.stringify([subagent.id, updatedAt]);
+    const marksStore = createSubagentMarks(path.join(daemon.home, "tasks-subagent-marks.json"));
+    setSubagentMarksLoader(() => marksStore.snapshot());
+    await marksStore.markRead(key);
+    expect(await board.current.refreshMarks?.("subagent")).toBe(true);
     await check(updatedAt);
+    // Keeping unread returns the subagent card to review; archiving moves it out of active lanes into archived.
+    await marksStore.markUnread(key);
+    expect(await board.current.refreshMarks?.("subagent")).toBe(true);
+    await board.until((current) => {
+      const lane = providerLane(subagent.status, updatedAt, updatedAt, { unread: true });
+      expect(withSubagentCards(current.lanes)[lane].cards.find((card) => card.id === subagent.id))
+        .toMatchObject({ readable: true, status: "failed" });
+      expect(review).toBe(2);
+    }, 10_000);
+    await marksStore.archive(key);
+    expect(await board.current.refreshMarks?.("subagent")).toBe(true);
+    await board.until((current) => {
+      const lane = providerLane(subagent.status, updatedAt, updatedAt, { archived: true });
+      expect(withSubagentCards(current.lanes, { showArchived: true })[lane].cards.find((card) => card.id === subagent.id))
+        .toMatchObject({ archived: "agent", status: "archived" });
+      const hiddenBoard = withSubagentCards(current.lanes, { showArchived: false });
+      expect(hiddenBoard.done.cards.find((card) => card.id === subagent.id)).toBeUndefined();
+      expect(hiddenBoard.archived.cards.find((card) => card.id === subagent.id)).toBeUndefined();
+      expect(review).toBe(0);
+    }, 10_000);
   } finally {
     sidebar?.unmount();
     await board?.unmount();
     setReadMarksLoader(null);
+    setUnreadMarksLoader(null);
+    setSubagentArchiveMarksLoader(null);
+    setSubagentMarksLoader(null);
     setSubagentLoader(null);
     await connection?.close();
     await daemon.dispose();

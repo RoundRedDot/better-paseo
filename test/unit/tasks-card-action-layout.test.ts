@@ -1611,6 +1611,34 @@ describe("phone card action bar under native (Yoga) layout", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it.each((["ios", "android"] as const).flatMap((os) => [300, 340].flatMap((width) => [1, 1.35].flatMap((scale) => (["zh", "en"] as const).map((language) => [os, width, scale, language] as const)))))(
+    "fits Keep unread, Archive, and Open parent on a done phone subagent card on %s at %ipt, scale %f (%s)",
+    async (os, width, textScale, language) => {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+      const doneSub: TaskCard = {
+        ...sample("sample-done"),
+        id: "sub-done",
+        subagent: { subtitle: "Explore" },
+        parent: { id: "parent", title: "Parent", missing: false, archived: false },
+      };
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(TasksTypographyScale, {
+          factor: textScale,
+          children: phoneCard(doneSub, language, { onOpen: () => {}, onUnread: () => {}, onSubagentArchive: () => {} }),
+        }));
+      });
+      const frames = await settleHostLayout(row, { width, textScale });
+      const box = frames.get(row())!;
+      const items = hostChildren(row());
+      expect(items.map((node) => node.props.testID)).toEqual(["task-card-unread", "task-card-archive", "task-card-open-parent"]);
+      for (const item of items) {
+        const frame = frames.get(item)!;
+        expect(frame.left).toBeGreaterThanOrEqual(box.left - 0.5);
+        expect(frame.left + frame.width).toBeLessThanOrEqual(box.left + box.width + 0.5);
+      }
+    },
+  );
+
   it("gives a card that mounts after another its buttons' widths at once, with no second layout pass", async () => {
     const card = sample("sample-running");
     await act(async () => { renderer = TestRenderer.create(phoneCard(card, "en", { onOpen: () => {} })); });

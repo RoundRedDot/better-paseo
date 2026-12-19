@@ -151,7 +151,11 @@ const en = {
     saveFailed: "Couldn't save the archived lane setting",
     /** A toast when an archived task is asked to open: Paseo would show another tab. */
     cannotOpen: "Unarchive this task to open it in Paseo",
+    /** Notice when an archived card is outside the active history window. */
+    outsideWindow: "Outside the current time range",
+    showAllHistory: "Show all time",
   },
+
   emptyGroups: {
     /** The round switch's name, in the filter bar and the phone and narrow board headers. */
     row: "Show all",
@@ -345,7 +349,10 @@ const zh: typeof en = {
     row: "显示已归档泳道",
     saveFailed: "已归档泳道的设置没有保存成功",
     cannotOpen: "已归档的任务需要先取消归档，才能在 Paseo 中打开",
+    outsideWindow: "不在当前时间范围内",
+    showAllHistory: "显示全部时间",
   },
+
   emptyGroups: {
     row: "显示全部",
     show: "显示空分组",

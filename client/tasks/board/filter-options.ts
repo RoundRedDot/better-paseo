@@ -48,6 +48,7 @@ export interface HostOption extends FilterOption {
   local: boolean;
   /** A host the filter leaves out, still read: its own lanes, which its count comes from. */
   offBoardLanes?: Record<LaneId, LaneModel>;
+  offBoardExtraParents?: readonly TaskCard[];
 }
 
 let lastOptions: { tasks: TasksHandle; params: BoardParams; hosts: readonly HostOption[]; options: FilterOptions } | null = null;
@@ -75,7 +76,14 @@ export function buildFilterOptions(tasks: TasksHandle, params: BoardParams, host
   const byHost = new Map<string, number>();
   // A card of the board's own host carries no host on a board of one host.
   const ownHost = hosts.find((host) => host.local)?.id;
-  const lanes = filterLanes(withSubagentCards(tasks.lanes), { ...EMPTY_FILTERS, hideSubtasks: params.hideSubtasks ?? false });
+  const lanes = filterLanes(
+    withSubagentCards(tasks.lanes, {
+      showArchived: tasks.showArchived,
+      extraParents: tasks.extraProviderParents,
+      historyWindowMs: tasks.historyWindowMs,
+    }),
+    { ...EMPTY_FILTERS, hideSubtasks: params.hideSubtasks ?? false },
+  );
   for (const lane of LANE_ORDER) {
     for (const card of lanes[lane].cards) {
       const workspaceId = card.location.workspaceId;
@@ -150,7 +158,7 @@ export function buildFilterOptions(tasks: TasksHandle, params: BoardParams, host
   // host merged first (the own host, then the others in order, as `hosts`
   // lists them): one shown by an earlier host adds no card, nor do its subtasks.
   const rank = new Map(hosts.map((host, index) => [host.id, index]));
-  const offBoardCount = (hostId: string, lanes: Record<LaneId, LaneModel>) => {
+  const offBoardCount = (hostId: string, lanes: Record<LaneId, LaneModel>, extraParents?: readonly TaskCard[]) => {
     const at = rank.get(hostId) ?? hosts.length;
     const joins = (card: TaskCard) => {
       const shown = tasks.byId.get(card.id);
@@ -159,7 +167,14 @@ export function buildFilterOptions(tasks: TasksHandle, params: BoardParams, host
       return by === undefined || by > at;
     };
     const own = Object.fromEntries(Object.entries(lanes).map(([lane, model]) => [lane, { ...model, cards: model.cards.filter(joins) }])) as Record<LaneId, LaneModel>;
-    const counted = filterLanes(withSubagentCards(own), { ...EMPTY_FILTERS, hideSubtasks: params.hideSubtasks ?? false });
+    const counted = filterLanes(
+      withSubagentCards(own, {
+        showArchived: tasks.showArchived,
+        extraParents: extraParents?.filter(joins),
+        historyWindowMs: tasks.historyWindowMs,
+      }),
+      { ...EMPTY_FILTERS, hideSubtasks: params.hideSubtasks ?? false },
+    );
     return LANE_ORDER.reduce((sum, lane) => sum + counted[lane].cards.length, 0);
   };
   return {
@@ -167,7 +182,7 @@ export function buildFilterOptions(tasks: TasksHandle, params: BoardParams, host
     agents,
     labels,
     // A host on the board counts its cards there; one the filter leaves out, the same way from its own store.
-    hosts: hosts.map((host) => ({ ...host, count: host.offBoardLanes ? offBoardCount(host.id, host.offBoardLanes) : byHost.get(host.id) ?? 0 })),
+    hosts: hosts.map((host) => ({ ...host, count: host.offBoardLanes ? offBoardCount(host.id, host.offBoardLanes, host.offBoardExtraParents) : byHost.get(host.id) ?? 0 })),
   };
 }
 

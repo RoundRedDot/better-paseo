@@ -12,12 +12,16 @@ import {
   useReadControl,
   stopDialogText,
   useStopControl,
+  useSubagentArchiveControl,
   useUnarchiveControl,
   useArchiveControl,
+  useUnreadControl,
   type ArchiveControl,
   type ReadControl,
   type StopControl,
+  type SubagentArchiveControl,
   type UnarchiveControl,
+  type UnreadControl,
 } from "../../client/tasks/actions";
 import { readKey } from "../../client/tasks/model";
 import type { TaskCard, TaskPermission, TaskPermissionAction } from "../../client/tasks/model";
@@ -30,6 +34,10 @@ const mocks = vi.hoisted(() => ({
   stopped: vi.fn(),
   unarchive: vi.fn(),
   subagentRead: vi.fn(),
+  subagentUnread: vi.fn(),
+  subagentArchive: vi.fn(),
+  subagentUnarchive: vi.fn(),
+  unread: vi.fn(),
   read: vi.fn(),
   toastError: vi.fn(),
   language: vi.fn((): "en" | "zh" => "en"),
@@ -46,6 +54,10 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useRpc(contract: { name: string }) {
     if (contract.name === "tasks.unarchive") return mocks.unarchive;
     if (contract.name === "tasks.read-subagent") return mocks.subagentRead;
+    if (contract.name === "tasks.unread-subagent") return mocks.subagentUnread;
+    if (contract.name === "tasks.archive-subagent") return mocks.subagentArchive;
+    if (contract.name === "tasks.unarchive-subagent") return mocks.subagentUnarchive;
+    if (contract.name === "tasks.unread") return mocks.unread;
     if (contract.name === "tasks.read") return mocks.read;
     return contract.name === "tasks.capabilities" ? mocks.capabilities : contract.name === "tasks.stopped" ? mocks.stopped : mocks.stop;
   },
@@ -1186,5 +1198,89 @@ describe("Tasks read control", () => {
     });
     expect(mocks.toastError).toHaveBeenLastCalledWith("标为已读失败：socket closed");
     expect(current().pending("agent-a")).toBe(false);
+  });
+});
+
+describe("provider subagent unread and archive controls", () => {
+  let renderer: ReactTestRenderer | null = null;
+  let unreadControl: UnreadControl;
+  let archiveControl: SubagentArchiveControl;
+  const onUnread = vi.fn();
+  const onChange = vi.fn();
+  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  function Harness() {
+    unreadControl = useUnreadControl({ onUnread });
+    archiveControl = useSubagentArchiveControl({ onChange });
+    return null;
+  }
+
+  beforeEach(() => {
+    mocks.subagentUnread.mockReset().mockResolvedValue({ ok: true, error: null });
+    mocks.subagentArchive.mockReset().mockResolvedValue({ ok: true, error: null });
+    mocks.subagentUnarchive.mockReset().mockResolvedValue({ ok: true, error: null });
+    mocks.unread.mockReset().mockResolvedValue({ ok: true, error: null });
+    mocks.toastError.mockReset();
+    mocks.language.mockReturnValue("en");
+    onUnread.mockReset();
+    onChange.mockReset();
+  });
+
+  afterEach(() => {
+    if (renderer) act(() => renderer!.unmount());
+    renderer = null;
+  });
+
+  it("routes provider subagent unread, archive, and unarchive to their plugin RPCs", async () => {
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Harness)); });
+    const timing = { updatedAt: "2026-10-22T09:18:55.000Z" };
+    const sub = { id: "sub-1", lane: "done", status: "done", subagent: { subtitle: null }, parent: { id: "parent-1" }, timing } as TaskCard;
+
+    await act(async () => { unreadControl.press(sub); await flush(); });
+    expect(mocks.subagentUnread).toHaveBeenCalledWith({ parentAgentId: "parent-1", id: "sub-1", updatedAt: timing.updatedAt });
+    expect(mocks.unread).not.toHaveBeenCalled();
+    expect(onUnread).toHaveBeenCalledWith("sub-1");
+
+    await act(async () => { archiveControl.archive(sub); await flush(); });
+    expect(mocks.subagentArchive).toHaveBeenCalledWith({ parentAgentId: "parent-1", id: "sub-1", updatedAt: timing.updatedAt });
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    const archived = { ...sub, lane: "archived", status: "archived", archived: "agent" } as TaskCard;
+    await act(async () => { archiveControl.unarchive(archived); await flush(); });
+    expect(mocks.subagentUnarchive).toHaveBeenCalledWith({ parentAgentId: "parent-1", id: "sub-1", updatedAt: timing.updatedAt });
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("blocks overlapping unread and archive on the same subagent occurrence and holds pending until marks refresh", async () => {
+    let releaseArchive!: (value: { ok: boolean; error: string | null }) => void;
+    let releaseRefresh!: (ok: boolean) => void;
+    mocks.subagentArchive.mockImplementationOnce(() => new Promise((resolve) => { releaseArchive = resolve; }));
+    onChange.mockImplementationOnce(() => new Promise<boolean>((resolve) => { releaseRefresh = resolve; }));
+    function BusyHarness() {
+      const isBusy = (key: string) => unreadControl?.pending(key) || archiveControl?.pending(key);
+      unreadControl = useUnreadControl({ onUnread, isBusy });
+      archiveControl = useSubagentArchiveControl({ onChange, isBusy });
+      return null;
+    }
+    await act(async () => { renderer = TestRenderer.create(React.createElement(BusyHarness)); });
+    const sub = { id: "sub-1", lane: "done", status: "done", subagent: { subtitle: null }, parent: { id: "parent-1" }, timing: { updatedAt: "2026-10-22T09:18:55.000Z" } } as TaskCard;
+    const key = readKey(sub);
+
+    await act(async () => {
+      archiveControl.archive(sub);
+      unreadControl.press(sub);
+    });
+    expect(mocks.subagentArchive).toHaveBeenCalledTimes(1);
+    expect(mocks.subagentUnread).not.toHaveBeenCalled();
+    expect(archiveControl.pending(key)).toBe(true);
+
+    // Pending stays true while marks refresh is still in flight.
+    await act(async () => { releaseArchive({ ok: true, error: null }); await flush(); });
+    expect(archiveControl.pending(key)).toBe(true);
+
+    // Refresh failure surfaces a toast and clears pending.
+    await act(async () => { releaseRefresh(false); await flush(); });
+    expect(archiveControl.pending(key)).toBe(false);
+    expect(mocks.toastError).toHaveBeenCalledWith("Could not archive: Could not refresh marks.");
   });
 });

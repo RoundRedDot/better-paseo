@@ -344,8 +344,18 @@ function OverviewTasksEntry(props: PluginSidebarItemProps & { settings: TasksSet
   if (ready) loadMark("counts.ready");
   const previousCountsRef = useRef<SidebarCounts | null>(null);
   const { lanes, hiddenSubtasks, overviewCounts } = useMemo(() => {
-    const all = withSubagentCards(tasks.lanes);
-    const baselineAll = unscopedTasks === tasks ? all : withSubagentCards(unscopedTasks.lanes);
+    const expandOpts = {
+      showArchived: settings.board.showArchived,
+      extraParents: tasks.extraProviderParents,
+      historyWindowMs: tasks.historyWindowMs,
+    };
+    const all = withSubagentCards(tasks.lanes, expandOpts);
+    const baselineAll = unscopedTasks === tasks ? all : withSubagentCards(unscopedTasks.lanes, {
+      showArchived: settings.board.showArchived,
+      extraParents: unscopedTasks.extraProviderParents,
+      historyWindowMs: unscopedTasks.historyWindowMs,
+    });
+
     const messages = new Map<string, string>();
     if (scope.firstMessage) {
       for (const lane of Object.values(all)) {

@@ -395,7 +395,12 @@ export function createSubagentWatch(
   let nextRefreshAt = Number.NEGATIVE_INFINITY;
   let retryDelay = RESEED_WITHOUT_FEED_MS;
   let hasListedParent = false;
+  /** True once at least one full seed scan has discovered parents and drained `pending` to empty. */
+  let initialScanComplete = false;
+  /** Parents whose subagent list has been fetched cleanly during the current generation. */
+  const scannedParents = new Set<string>();
   const loadedQueue = new Map<string, ReplayHint>();
+
   async function refresh(loaded: Map<string, ReplayHint>, expected: number): Promise<boolean> {
     const startedAt = now();
     const scan = seedScan ?? (feed ? null : (seedScan = { pending: null }));
@@ -441,13 +446,16 @@ export function createSubagentWatch(
         if (!current()) return false;
         registry.replaceParent(id, subagents, startedAt);
         hasListedParent = true;
+        scannedParents.add(id);
         return true;
       }, now, deadline);
       if (expected !== generation) return false;
       for (const id of completed) {
         if (loadedQueue.get(id) === loaded.get(id)) loadedQueue.delete(id);
         pending?.delete(id);
+        scannedParents.add(id);
       }
+
       for (const id of failed) {
         // Let the rest of the scan advance before retrying a failed parent.
         const scope = pending?.get(id);
@@ -461,8 +469,12 @@ export function createSubagentWatch(
           loadedQueue.set(id, hint);
         }
       }
-      if (scan && seedScan === scan && pending?.size === 0) seedScan = null;
+      if (scan && seedScan === scan && pending?.size === 0) {
+        seedScan = null;
+        initialScanComplete = true;
+      }
       return now() < deadline && (failed.length === 0 || completed.length > 0);
+
     } catch {
       return false;
     } finally {
@@ -544,8 +556,21 @@ export function createSubagentWatch(
         seedScan = { pending: null };
       }
     },
+    /**
+     * Whether `parentAgentId` is known to have been fully covered by the registry:
+     * true when an initial full seed scan has finished (even with 0 parents) or when that
+     * specific parent was already listed and is not queued for reload/retry.
+     */
+    parentSeeded(parentAgentId: string): boolean {
+      if (loadedQueue.has(parentAgentId)) return false;
+      if (seedScan?.pending?.has(parentAgentId)) return false;
+      if (scannedParents.has(parentAgentId)) return true;
+      return initialScanComplete && seedScan === null;
+    },
+
     /** The registry for a board; the first request waits for the first seed. */
     async read(paseo: PaseoApi | undefined, since?: string) {
+
       const expected = generation;
       await this.ensure(paseo);
       if (!starting || expected !== generation) return registry.read(since);
@@ -594,11 +619,14 @@ export function createSubagentWatch(
       nextRefreshAt = Number.NEGATIVE_INFINITY;
       retryDelay = RESEED_WITHOUT_FEED_MS;
       hasListedParent = false;
+      initialScanComplete = false;
+      scannedParents.clear();
       loadedQueue.clear();
       registry.clear?.();
     },
     dropParent(parentAgentId: string): void {
       loadedQueue.delete(parentAgentId);
+      scannedParents.delete(parentAgentId);
       const pending = seedScan?.pending;
       if (pending?.delete(parentAgentId) && pending.size === 0) seedScan = null;
       registry.dropParent(parentAgentId);
@@ -606,4 +634,4 @@ export function createSubagentWatch(
   };
 }
 
-export type SubagentWatch = ReturnType<typeof createSubagentWatch>;
+export type SubagentWatch = Omit<ReturnType<typeof createSubagentWatch>, "parentSeeded"> & { parentSeeded?: (parentAgentId: string) => boolean };

@@ -11,15 +11,15 @@ import { TITLE_GENERATION_SETTINGS } from "../../../shared/title-generation";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import type { PaseoApi } from "@getpaseo/client";
 import { DEFAULT_TASKS_SETTINGS, TASKS_SETTINGS, effectiveCard, type CardSettings, type LaneWidth, type TasksSettings } from "../../../shared/tasks-settings";
-import { permissionButtons, respondToPermission, useArchiveControl, useReadControl, useStopControl, useUnarchiveControl, useUnreadControl, type ArchiveControl, type PermissionButton, type ReadControl, type StopControl, type UnreadControl } from "../actions";
+import { permissionButtons, respondToPermission, useArchiveControl, useReadControl, useStopControl, useSubagentArchiveControl, useUnarchiveControl, useUnreadControl, type ArchiveControl, type PermissionButton, type ReadControl, type StopControl, type SubagentArchiveControl, type UnreadControl } from "../actions";
 import type { CardCallbacks, TaskClock } from "../cards";
-import { filterLanes, openedTask, setTasksArchivedLane, useTasks, withSubagentCards, type TasksHandle } from "../data";
+import { filterLanes, openedTask, setTasksArchivedLane, subagentCardsOf, useTasks, withSubagentCards, type TasksHandle } from "../data";
 import { cardApi, hostApi } from "../data/route-owner";
 import { cardOnHost } from "../data/all-hosts";
 import { useSearchFirstPrompts, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { LANE_ORDER, boardLaneOrder, canFocusHost, hostKeyOf, opensInPaseo, openOnHost, remoteCard, remoteUnarchiveBlocked, searchMessageKey, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
+import { LANE_ORDER, boardLaneOrder, canFocusHost, hostKeyOf, opensInPaseo, openOnHost, readKey, remoteCard, remoteUnarchiveBlocked, searchMessageKey, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
 
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { DEFAULT_CARD_TITLE_LINES, type CardTitleLineCount } from "../device-store";
@@ -115,8 +115,12 @@ export interface BoardController {
   hidden: Record<LaneId, number>;
   /** While subtasks are hidden: the waiting, running and review cards that leaves out, for the subtasks switch's badge. */
   hiddenSubtasks: number;
+  /** Whether a card is present in the unfiltered lanes for the current history window (stable callback). */
+  inUnfilteredWindow(card: TaskCard): boolean;
   /** The lanes the board draws, left to right: the four, and archived after done when `board.showArchived` is on. */
   laneOrder: readonly LaneId[];
+
+
   total: number;
   fields: CardSettings;
   titleLines: CardTitleLineCount;
@@ -141,6 +145,8 @@ export interface BoardController {
   /** Archive for a done task: its card, its menu and the details. `via`: the host of the card pressed (the all-hosts board). */
   /** `pending`: for the task drawn, on its host (`card.host`); `press`: `via`, the host of the card pressed. */
   archive: { pending(agentId: string, host: TaskHost | undefined): boolean; press(agentId: string, via?: TaskHost): void };
+  /** Archive / unarchive for a local provider subagent card (plugin-side mark). */
+  subagentArchive: SubagentArchiveControl;
   callbacks: CardCallbacks;
   questionDialog: QuestionDialogStore;
   submitQuestions(state: QuestionDialogState): Promise<void>;
@@ -450,7 +456,9 @@ export function useBoard(
   }, isActive, toast });
   // The own task, read in the own host's store on screen (`acting`), on the board or left out by the host filter since the press.
   const isReadable = useCallback((pressed: TaskCard) => {
-    const card = acting.current.own.byId.get(pressed.subagent ? pressed.parent!.id : pressed.id);
+    const own = acting.current.own;
+    const targetId = pressed.subagent ? pressed.parent!.id : pressed.id;
+    const card = own.byId.get(targetId) ?? own.extraProviderParents?.find((parent) => parent.id === targetId);
     if (!card || hostKeyOf(card) !== null) return false;
     if (pressed.subagent) {
       return card.children.some(child => child.kind === "provider" && child.id === pressed.id
@@ -460,12 +468,37 @@ export function useBoard(
     return card.readable === true && !card.children.some(child => child.kind === "provider" && child.lane === "review"
       && !pressed.children.some(old => old.kind === "provider" && old.id === child.id && old.timing?.updatedAt === child.timing?.updatedAt));
   }, []);
-  const afterMarks = useCallback(() => {
+  const afterReadCardMarks = useCallback((card: TaskCard) => {
+    const scope = card.subagent ? "subagent" : (card.children.some((child) => child.kind === "provider" && child.status === "failed") ? "all" : "agent");
+    if (latest.current.tasks.refreshMarks) return latest.current.tasks.refreshMarks(scope);
     latest.current.tasks.refreshReads();
     latest.current.tasks.refreshUnreads();
+    if (scope !== "agent") latest.current.tasks.refreshSubagentArchives?.();
+    return undefined;
   }, []);
-  const read = useReadControl({ isReadable, onRead: afterMarks, toast });
-  const unread = useUnreadControl({ onUnread: afterMarks, toast });
+  const afterUnreadCardMarks = useCallback((card: TaskCard) => {
+    const scope = card.subagent ? "subagent" : "agent";
+    if (latest.current.tasks.refreshMarks) return latest.current.tasks.refreshMarks(scope);
+    latest.current.tasks.refreshReads();
+    latest.current.tasks.refreshUnreads();
+    if (scope !== "agent") latest.current.tasks.refreshSubagentArchives?.();
+    return undefined;
+  }, []);
+  const afterSubagentMarks = useCallback(() => {
+    if (latest.current.tasks.refreshMarks) return latest.current.tasks.refreshMarks("subagent");
+    latest.current.tasks.refreshReads();
+    latest.current.tasks.refreshUnreads();
+    latest.current.tasks.refreshSubagentArchives?.();
+    return undefined;
+  }, []);
+  const subagentBusy = useCallback((key: string) => (
+    latest.current.read.pending(key) || latest.current.unread.pending(key) || latest.current.subagentArchive.pending(key)
+  ), []);
+  const read = useReadControl({ isReadable, onReadCard: afterReadCardMarks, isBusy: subagentBusy, toast });
+  const unread = useUnreadControl({ onUnreadCard: afterUnreadCardMarks, isBusy: subagentBusy, toast });
+  const subagentArchive = useSubagentArchiveControl({ onChange: afterSubagentMarks, isBusy: subagentBusy, toast });
+
+
   const reconcileRead = read.reconcile;
   // The board's own host also recovers workspace worktrees through its plugin server. Read back on that host.
   const ownTasks = useRef(ownAvailability.tasks);
@@ -481,6 +514,7 @@ export function useBoard(
   // This host's running tasks, from its own store: titles come from this plugin's server, which only knows its own host's agents,
   // and a host filter that leaves the host out does not stop the turns there.
   const ownById = ownAvailability.tasks.byId;
+  const ownExtraParents = ownAvailability.tasks.extraProviderParents;
   const ownReady = ownAvailability.tasks.ready;
   useEffect(() => {
     if (!ownReady) return;
@@ -502,7 +536,14 @@ export function useBoard(
   const { stoppedManually, noteRunning, reconcile, restored } = stop;
   const stoppedIds = useMemo(() => restoredStops(stoppedManually, restored, tasks.byId), [stoppedManually, restored, tasks.byId]);
   // Every card the board can draw: the store's, with a card for each provider subagent.
-  const unfiltered = useMemo(() => withSubagentCards(withStopReasons(titleLanes, stoppedIds, strings.stoppedManually)), [titleLanes, stoppedIds, strings.stoppedManually]);
+  const unfiltered = useMemo(
+    () => withSubagentCards(withStopReasons(titleLanes, stoppedIds, strings.stoppedManually), {
+      showArchived,
+      extraParents: tasks.extraProviderParents,
+      historyWindowMs: tasks.historyWindowMs,
+    }),
+    [titleLanes, stoppedIds, strings.stoppedManually, showArchived, tasks.extraProviderParents, tasks.historyWindowMs],
+  );
   const [fullConversationSearch, setFullConversationSearchState] = useState(false);
   const firstPrompts = useSearchFirstPrompts(boardApi, unfiltered, filters.query, !searchCancelled && !fullConversationSearch);
   const retryFirstPrompt = firstPrompts.retryCard;
@@ -546,7 +587,8 @@ export function useBoard(
     }
   }, [ownById, stoppedManually, noteRunning, reconcile]);
   // A read is done once its card has left review.
-  useEffect(() => reconcileRead(), [ownById, reconcileRead]);
+  useEffect(() => reconcileRead(), [ownById, ownExtraParents, reconcileRead]);
+
 
   const [highlighted, setHighlighted] = useState<{ id: string; host: string | null; subagentParentId?: string | null } | null>(null);
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -560,8 +602,8 @@ export function useBoard(
   }, []);
 
   // Callbacks read the latest values through a ref, so the memoized cards see stable functions.
-  const latest = useRef({ props, paseo: boardApi, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search });
-  latest.current = { props, paseo: boardApi, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search };
+  const latest = useRef({ props, paseo: boardApi, toast, stop, read, unread, subagentArchive, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search });
+  latest.current = { props, paseo: boardApi, toast, stop, read, unread, subagentArchive, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search };
   // Where an action goes, from the board on screen: a render React has not
   // committed (or drops) may already route elsewhere, as when the host
   // filter drops a host, while the screen still shows another host's cards. Written
@@ -643,7 +685,7 @@ export function useBoard(
       local,
       glyph: badge.glyph,
       color: badge.color,
-      ...(offBoard.has(id) ? { offBoardLanes: offBoard.get(id)!.lanes } : null),
+      ...(offBoard.has(id) ? { offBoardLanes: offBoard.get(id)!.lanes, offBoardExtraParents: offBoard.get(id)!.extraProviderParents } : null),
     });
     return [
       option(hostId, own?.label || props.host.label, own, true),
@@ -656,22 +698,42 @@ export function useBoard(
   }, [updateDevice]);
   // The subagents' cards indexed both by exact `searchMessageKey` (host + parent + id)
   // and by bare `id` fallback when unambiguous: the store's `byId` has only real agents.
+  // Also index archived provider rows on live parents so clicking or opening a menu from a parent
+  // row still resolves the card even while `showArchived` is false.
   const subagentCards = useMemo(() => {
     const byExact = new Map<string, TaskCard>();
     const byId = new Map<string, TaskCard>();
     const ambiguousIds = new Set<string>();
+    const index = (card: TaskCard) => {
+      const exact = searchMessageKey(card);
+      if (byExact.has(exact)) return;
+      byExact.set(exact, card);
+      if (byId.has(card.id)) ambiguousIds.add(card.id);
+      else byId.set(card.id, card);
+    };
     for (const id of LANE_ORDER) {
       for (const card of unfiltered[id].cards) {
-        if (!card.subagent) continue;
-        byExact.set(searchMessageKey(card), card);
-        if (byId.has(card.id)) ambiguousIds.add(card.id);
-        else byId.set(card.id, card);
+        if (card.subagent) index(card);
+      }
+    }
+    for (const id of LANE_ORDER) {
+      if (id === "archived") continue;
+      for (const card of titleLanes[id].cards) {
+        if (!card.children.some((child) => child.kind === "provider")) continue;
+        for (const sub of subagentCardsOf(card)) index(sub);
       }
     }
     return { byExact, byId, ambiguousIds };
-  }, [unfiltered]);
+  }, [unfiltered, titleLanes]);
+
+  const unfilteredRef = useRef(unfiltered);
+  unfilteredRef.current = unfiltered;
+  const inUnfilteredWindow = useCallback((card: TaskCard) => (
+    unfilteredRef.current[card.lane].cards.some((each) => searchMessageKey(each) === searchMessageKey(card))
+  ), []);
   const subagentCardsRef = useRef(subagentCards);
   subagentCardsRef.current = subagentCards;
+
   // Details use the same displayed rows as an archived parent on the board.
   const historicalParents = useMemo(() => {
     const out = new Map<string, TaskCard>();
@@ -811,9 +873,13 @@ export function useBoard(
   const pressRead = useCallback((card: TaskCard) => {
     if (remoteCard(card)) return;
     // A provider read only writes a plugin mark. It has no daemon agent to check.
-    if (card.subagent) return latest.current.read.press(card);
+    if (card.subagent) {
+      if (subagentBusy(readKey(card))) return;
+      return latest.current.read.press(card);
+    }
     write(card.id, "read", () => latest.current.read.press(card), card.host);
-  }, [write]);
+  }, [write, subagentBusy]);
+
   const callbacks = useMemo<CardCallbacks>(
     () => ({
       titleUpdates,
@@ -849,6 +915,8 @@ export function useBoard(
       onRead: readAvailable ? pressRead : undefined,
       // A file the plugin keeps: not gated on the daemon, and not a blocked write.
       onUnread: (card) => { if (!remoteCard(card)) latest.current.unread.press(card); },
+      onSubagentArchive: (card) => { if (!remoteCard(card) && card.subagent) latest.current.subagentArchive.archive(card); },
+      onSubagentUnarchive: (card) => { if (!remoteCard(card) && card.subagent) latest.current.subagentArchive.unarchive(card); },
       onUnarchive: unarchiveAvailable || hostFilterShown ? pressUnarchive : undefined,
       onArchive: (agentId, scope, via) => {
         const owner = pressedOwner(agentId, via);
@@ -930,7 +998,9 @@ export function useBoard(
     paseo: boardApi,
     hosts: hostsControl,
     lanes,
+    inUnfilteredWindow,
     searchStatus: search.status,
+
     searchHistoryLoading,
     searchCancelled,
     setSearchCancelled,
@@ -955,7 +1025,9 @@ export function useBoard(
     unread: guardedUnread,
     unarchive: guardedUnarchive,
     archive: guardedArchive,
+    subagentArchive,
     callbacks,
+
     questionDialog,
     submitQuestions,
     buttonsFor,

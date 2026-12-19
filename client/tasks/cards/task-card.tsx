@@ -100,6 +100,10 @@ export interface CardCallbacks {
   onRead?(card: TaskCard): void;
   /** Mark unread, for a done card: it moves to review. */
   onUnread?(card: TaskCard): void;
+  /** Archive a local provider subagent card (plugin-side mark). */
+  onSubagentArchive?(card: TaskCard): void;
+  /** Unarchive a local provider subagent card (plugin-side mark). */
+  onSubagentUnarchive?(card: TaskCard): void;
   /** Unarchive an archived task on the card's host. */
   onUnarchive?(agentId: string, via?: TaskHost): void;
   /** Archive a done task, as Paseo's own Archive does. `via`: the card's host, on the all-hosts board. */
@@ -694,14 +698,14 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const localHome = useHomeDirectory();
   const home = remoteCard(given.card) ? undefined : localHome;
   // An archived task has no Open, here or on its subtasks: Paseo would show another tab.
-  // A provider subagent's card supports Mark read but has no Stop or Archive. It
-  // shows its details as any card; Open opens its parent's tab (the board's `onOpen`).
+  // A provider subagent's card supports Mark read, Mark unread, and plugin-side Archive/Unarchive,
+  // but has no Stop, Permission, or Title updates. Open opens its parent's tab (the board's `onOpen`).
   const opened = given.card.subagent
-    ? { ...given, onStop: undefined, onUnread: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined, titleUpdates: undefined }
+    ? { ...given, onStop: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined, titleUpdates: undefined }
     : opensInPaseo(given.card) ? given : { ...given, onOpen: undefined };
   // Another host's task: Stop, the marks and titles go through this plugin's server, which only knows its own host.
   const props = remoteCard(given.card)
-    ? { ...opened, onStop: undefined, onCancelStop: undefined, onRead: undefined, onUnread: undefined, titleUpdates: undefined }
+    ? { ...opened, onStop: undefined, onCancelStop: undefined, onRead: undefined, onUnread: undefined, onSubagentArchive: undefined, onSubagentUnarchive: undefined, titleUpdates: undefined }
     : opened;
   const { card, fields, compact, theme } = props;
   const scale = useTasksFontScale();
@@ -776,16 +780,17 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // The meta row's widths while a context ring shares it: the row, its text, and the archived tag.
   const [metaFit, setMetaFit] = useState({ row: 0, text: 0, tag: 0 });
   // Right click and tablet long press keep their window point.
-  // Opened for one task (`taskKey`): a card that now shows another host's task under the id has it closed.
+  // Opened for one task occurrence (`menuKey`): a host switch or provider retry under the same id closes it.
+  const menuKey = (target: TaskCard) => target.subagent ? `${taskKey(target)}\u0000${target.parent?.id ?? ""}\u0000${target.timing.updatedAt}` : taskKey(target);
   const [menu, setMenu] = useState<{ at: { x: number; y: number; shortcut?: string } | "touch"; key: string } | null>(null);
-  const menuAt = menu && menu.key === taskKey(card) ? menu.at : null;
+  const menuAt = menu && menu.key === menuKey(card) ? menu.at : null;
   // "View plan": the plan request it was opened on, so a newer plan closes it.
   const [planOpen, setPlanOpen] = useState<string | null>(null);
   useLayoutEffect(
     () =>
       bindContextMenu(rootRef.current, (point, target, shortcut) => {
         if ((target as Element | null)?.closest?.('[data-testid="task-card-menu"]')) return;
-        setMenu({ at: shortcut ? { ...point, shortcut } : point, key: taskKey(latest.current.card) });
+        setMenu({ at: shortcut ? { ...point, shortcut } : point, key: menuKey(latest.current.card) });
       }),
     [],
   );
@@ -865,11 +870,11 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // A question answered only inline keeps its Open on hover, as before.
   const showOpen = canOpen && (questionAnswerRow || (requestSection && !questionSection) || TOUCH || hovered || showStop || showRead);
   // An archived task has Unarchive where Open tab was: Paseo opens it only once it is back.
-  const canUnarchive = card.archived === "agent" && !!props.onUnarchive;
+  const canUnarchive = card.archived === "agent" && (card.subagent ? !!props.onSubagentUnarchive : !!props.onUnarchive);
   const unarchivePending = props.unarchivePending === true;
   const showUnarchive = canUnarchive && !compact && (TOUCH || hovered || unarchivePending);
   // A task in review or done can be archived from its card, before Open tab.
-  const canArchive = archivable(card) && !!props.onArchive;
+  const canArchive = archivable(card) && (card.subagent ? !!props.onSubagentArchive : !!props.onArchive);
   const archivePending = props.archivePending === true;
   const showArchive = canArchive && !compact && (TOUCH || hovered || archivePending || archiveMenuOpen);
   const showControl = showStop || showRead || showUnread || showOpen || showUnarchive || showArchive;
@@ -1037,7 +1042,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const longPress = compact || TOUCH ? (event: GestureResponderEvent) => {
     if (props.onLongPress?.() === false) return;
     const at = compact ? "touch" as const : { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
-    setMenu({ at, key: taskKey(card) });
+    setMenu({ at, key: menuKey(card) });
+
   } : undefined;
   const copyOn = props.copyable !== false;
   const copyOf = (text: string, toast: string) => (copyOn ? { text, toast } : undefined);
@@ -1462,7 +1468,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     : remoteUnarchiveBlock === "missing_workspace"
       ? strings.details.unarchiveSwitchHostGeneric
       : null;
-  const unarchiveButton = (onPhone: boolean) => (
+  const unarchiveButton = (onPhone: boolean, hug = false) => (
     <CardButton
       label={strings.details.unarchive}
       look="plain"
@@ -1473,7 +1479,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       alwaysHint={remoteUnarchiveHint !== null}
       tokens={tokens}
       compact={onPhone}
-      onPress={() => pressOnHost(card.id, card, props.onUnarchive)}
+      hug={hug}
+      onPress={() => card.subagent ? props.onSubagentUnarchive?.(card) : pressOnHost(card.id, card, props.onUnarchive)}
       testID="task-card-unarchive"
     />
   );
@@ -1510,7 +1517,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       tokens={tokens}
       compact={onPhone}
       hug={hug}
-      onPress={() => archiveOnHost(card, props.onArchive)}
+      onPress={() => card.subagent ? props.onSubagentArchive?.(card) : archiveOnHost(card, props.onArchive)}
       testID="task-card-archive"
     />
   );
@@ -1532,6 +1539,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       {footStop ? <StopControl {...stop} compact={false} line={buttonHeight} menuLeft={canOpen} /> : canRead ? <ReadControl {...read} compact={false} line={buttonHeight} /> : null}
       {canUnread ? unreadButton(false) : null}
       {canArchive ? archiveButton(false) : null}
+      {canUnarchive ? unarchiveButton(false) : null}
       {canOpen && parentOpens ? openParentButton(false) : null}
       {canOpen && ownTab ? (
         <CardButton
@@ -1545,7 +1553,6 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           testID="task-card-open-tab"
         />
       ) : null}
-      {canUnarchive ? unarchiveButton(false) : null}
     </ActionRow>
   );
   if (parentStop) hint("stop-options", () => strings.stopOptions);
@@ -1813,6 +1820,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         {canRead ? <ReadControl {...read} compact hug={openTab} line={buttonHeight} /> : null}
         {canUnread ? unreadButton(true, openTab) : null}
         {canArchive ? archiveButton(true, openTab) : null}
+        {canUnarchive ? unarchiveButton(true, openTab) : null}
         {openTab && parentOpens ? openParentButton(true) : null}
         {openTab && ownTab ? (
           <CardButton
@@ -1826,9 +1834,9 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             testID="task-card-open-tab"
           />
         ) : null}
-        {canUnarchive ? unarchiveButton(true) : null}
       </ActionRow>
     ) : null;
+
 
   const pressBody = props.onSelect
     ? (event?: GestureResponderEvent) => {
@@ -1991,8 +1999,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             stopAllLeading: <StopTreeGlyph tokens={tokens} color={tokens.danger} />,
             read: canRead && !readPending ? () => props.onRead?.(card) : undefined,
             unread: canUnread && !unreadPending ? () => props.onUnread?.(card) : undefined,
-            unarchive: canUnarchive && remoteUnarchiveBlock === null && !unarchivePending ? () => pressOnHost(card.id, card, props.onUnarchive) : undefined,
-            archive: canArchive && !archivePending ? () => archiveOnHost(card, props.onArchive) : undefined,
+            unarchive: canUnarchive && remoteUnarchiveBlock === null && !unarchivePending ? () => card.subagent ? props.onSubagentUnarchive?.(card) : pressOnHost(card.id, card, props.onUnarchive) : undefined,
+            archive: canArchive && !archivePending ? () => card.subagent ? props.onSubagentArchive?.(card) : archiveOnHost(card, props.onArchive) : undefined,
             filters: props.onFilter && props.filterState ? { state: props.filterState(card), select: (by) => props.onFilter?.(card, by) } : undefined,
           }}
           onClose={() => setMenu(null)}

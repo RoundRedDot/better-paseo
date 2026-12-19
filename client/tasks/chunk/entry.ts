@@ -1,7 +1,8 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { lastTurnsRpc } from "../../../shared/turn-usage-rpc";
-import { tasksLabelsRpc, tasksParentOriginsRpc, tasksProjectIconsRpc, tasksReadsRpc, tasksSessionTokensRpc, tasksSubagentTimelineRpc, tasksSubagentsRpc, tasksUnreadClearRpc, tasksUnreadsRpc } from "../../../shared/tasks-rpc";
-import { setLabelDefinitionsLoader, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentLoader, setUnreadClearer, setUnreadMarksLoader } from "../data";
+import { tasksLabelsRpc, tasksParentOriginsRpc, tasksProjectIconsRpc, tasksReadsRpc, tasksSessionTokensRpc, tasksSubagentArchivesRpc, tasksSubagentMarksRpc, tasksSubagentTimelineRpc, tasksSubagentsRpc, tasksUnreadClearRpc, tasksUnreadsRpc } from "../../../shared/tasks-rpc";
+import { setLabelDefinitionsLoader, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentArchiveMarksLoader, setSubagentLoader, setSubagentMarksLoader, setUnreadClearer, setUnreadMarksLoader } from "../data";
+
 import { sessionTokensWatcher, setSessionTokensLoader, setSessionTokensWatcher } from "../data/session-tokens";
 import { setSubagentTimelineLoader } from "../data/subagent-timeline";
 import { conversationSearchRpc } from "../../../shared/conversation-search";
@@ -37,6 +38,11 @@ export function startTasksData(client: PluginClientContext): () => void {
   setReadMarksLoader(() => client.rpc(tasksReadsRpc, {}).then((result) => result.reads));
   // Cards marked unread from a board: the server keeps the marks, and a done card moves back to review.
   setUnreadMarksLoader(() => client.rpc(tasksUnreadsRpc, {}).then((result) => result.unreads));
+  // Provider subagents archived from a board: the server keeps the marks, and their cards move to archived.
+  setSubagentArchiveMarksLoader(() => client.rpc(tasksSubagentArchivesRpc, {}).then((result) => result.archives));
+  // Unified atomic snapshot of provider subagent marks (read / unread / archive).
+  setSubagentMarksLoader(() => client.rpc(tasksSubagentMarksRpc, {}));
+
   // A task opened from the board was seen: its unread mark goes.
   setUnreadClearer((agentIds) => client.rpc(tasksUnreadClearRpc, { agentIds }).then((result) => {
     if (!result.ok) throw new Error(result.error ?? "tasks.unread-clear failed");
@@ -61,6 +67,9 @@ export function startTasksData(client: PluginClientContext): () => void {
     setSubagentLoader(null);
     setReadMarksLoader(null);
     setUnreadMarksLoader(null);
+    setSubagentArchiveMarksLoader(null);
+    setSubagentMarksLoader(null);
+
     setUnreadClearer(null);
     setParentOriginsLoader(null);
     setLabelDefinitionsLoader(null);

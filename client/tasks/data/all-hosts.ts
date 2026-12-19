@@ -142,6 +142,8 @@ export type HostCalls = Pick<
   | "refreshParent"
   | "refreshReads"
   | "refreshUnreads"
+  | "refreshSubagentArchives"
+  | "refreshMarks"
   | "requestProjectIcon"
 >;
 
@@ -174,6 +176,9 @@ export function hostCalls(current: () => readonly HostPart[]): HostCalls {
     // Marks live on this plugin's server, which only the board's own host has.
     refreshReads: () => own().tasks.refreshReads(),
     refreshUnreads: () => own().tasks.refreshUnreads(),
+    refreshSubagentArchives: () => own().tasks.refreshSubagentArchives?.(),
+    refreshMarks: (scope) => own().tasks.refreshMarks ? own().tasks.refreshMarks!(scope) : Promise.resolve(true),
+
     requestProjectIcon: (projectId, card) => {
       const parts = shownParts(current());
       if (card) {
@@ -206,6 +211,15 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
   const lanes = mergeLanes(parts, shown);
   const byId = new Map<string, TaskCard>();
   for (const [id, part] of shown) byId.set(id, tagHost(part.tasks.byId.get(id)!, part.host));
+  const extraProviderParents: TaskCard[] = [];
+  const seenExtra = new Set<string>(byId.keys());
+  for (const part of visible) {
+    for (const parent of part.tasks.extraProviderParents ?? []) {
+      if (seenExtra.has(parent.id)) continue;
+      seenExtra.add(parent.id);
+      extraProviderParents.push(tagHost(parent, part.host));
+    }
+  }
   const counts: BoardCounts = {
     needsInput: lanes.needs_input.cards.length,
     running: lanes.running.cards.length,
@@ -232,7 +246,11 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
     lanes,
     counts,
     byId,
+    ...(extraProviderParents.length > 0 ? { extraProviderParents } : null),
+    historyWindowMs: own.tasks.historyWindowMs,
+    showArchived: own.tasks.showArchived,
     workspaces: [...workspaces.values()],
+
     providers: [...providers].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)),
     labels: [...labels.values()].sort((a, b) => a.name.localeCompare(b.name)),
     ready: boardReady(parts),

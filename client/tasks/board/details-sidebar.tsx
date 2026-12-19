@@ -107,10 +107,19 @@ function detailActions(board: BoardController, card: TaskCard) {
     submitQuestions: board.submitQuestions,
     questionDialog: board.questionDialog,
     onPermission: (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button),
-    unarchive: board.unarchive.availableOn(card.host) ? board.unarchive : null,
-    archive: board.archive,
-    markRead: local && board.read.available ? board.read : null,
-    markUnread: local ? board.unread ?? null : null,
+    unarchive: card.subagent
+      ? (local ? { pending: () => board.subagentArchive.pending(readKey(card)), press: () => board.subagentArchive.unarchive(card) } : null)
+      : (board.unarchive.availableOn(card.host) ? board.unarchive : null),
+    archive: card.subagent
+      ? (local ? { pending: () => board.subagentArchive.pending(readKey(card)) || board.read.pending(readKey(card)) || (board.unread?.pending(readKey(card)) ?? false), press: () => board.subagentArchive.archive(card) } : null)
+      : board.archive,
+    markRead: local && board.read.available
+      ? (card.subagent ? { pending: (key: string) => board.read.pending(key) || board.subagentArchive.pending(key), press: board.read.press } : board.read)
+      : null,
+    markUnread: local
+      ? (card.subagent && board.unread ? { pending: (key: string) => board.unread.pending(key) || board.subagentArchive.pending(key), press: board.unread.press } : board.unread ?? null)
+      : null,
+
   };
 }
 
@@ -120,12 +129,14 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
   // Pixel-by-pixel resizes only change the browser's layout, not this subtree.
   const [layout, setLayout] = useState({ short: false, wide: false });
   // A menu is for a task on the host of the card shown (it, or one of its subtasks): another host's or parent's same-id card is not it.
-  const [menu, setMenu] = useState<{ id: string; host: string | null; subagentParentId: string | null; point: { x: number; y: number } } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; host: string | null; subagentParentId: string | null; updatedAt?: string; point: { x: number; y: number } } | null>(null);
   const shownHost = selection.host ?? null;
   const openMenu = useCallback(
-    (id: string, point: { x: number; y: number }, subagentParentId: string | null = null) =>
-      setMenu({ id, host: shownHost, subagentParentId, point }),
-    [shownHost],
+    (id: string, point: { x: number; y: number }, subagentParentId: string | null = null) => {
+      const target = board.cardOn(id, shownHost, subagentParentId);
+      setMenu({ id, host: shownHost, subagentParentId, updatedAt: target?.subagent ? target.timing.updatedAt : undefined, point });
+    },
+    [board.cardOn, shownHost],
   );
   const card = selectedCard(board, selection);
   useParentTitle(board, card);
@@ -133,7 +144,8 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
   const back = selection.back[selection.back.length - 1];
   const backId = back?.id;
   const backCard = back ? board.cardOn(back.id, back.host ?? null, back.subagentParentId ?? null) : undefined;
-  const menuCard = menu ? board.cardOn(menu.id, menu.host, menu.subagentParentId) : undefined;
+  const rawMenuCard = menu ? board.cardOn(menu.id, menu.host, menu.subagentParentId) : undefined;
+  const menuCard = rawMenuCard && (!menu?.updatedAt || rawMenuCard.timing.updatedAt === menu.updatedAt) ? rawMenuCard : undefined;
 
   const showStats = props.stats !== false;
   // The counts' summary and the groups read the same options: built once here, and only while one of them is shown.
@@ -284,9 +296,20 @@ export function useDetailChat(board: BoardController, card: TaskCard | undefined
 function SidebarDetailsView(props: SidebarDetailsProps) {
   const { board, card, dispatch } = props;
   const strings = board.strings.sidebar;
+  const archivedLaneHidden = !props.shown && card.lane === "archived" && !board.showArchived;
+  const outsideHistoryWindow = !props.shown
+    && (card.lane === "archived" || card.lane === "done")
+    && board.params.doneWindow !== "all"
+    && (card.lane !== "archived" || board.showArchived)
+    && !board.inUnfilteredWindow(card);
+
   const notice: DetailNotice | null = props.shown
     ? null
-    : { icon: "EyeOff", text: strings.hidden, action: { label: board.strings.clearFilters, onPress: () => board.setParams((params) => ({ ...clearedParams(params), hideSubtasks: false })) } };
+    : archivedLaneHidden
+      ? { icon: "Archive", text: board.strings.archivedLane.hint, action: { label: board.strings.archivedLane.row, onPress: () => board.setShowArchived(true) } }
+      : outsideHistoryWindow
+        ? { icon: "Clock", text: board.strings.archivedLane.outsideWindow, action: { label: board.strings.archivedLane.showAllHistory, onPress: () => board.setParams((params) => ({ ...params, doneWindow: "all" })) } }
+        : { icon: "EyeOff", text: strings.hidden, action: { label: board.strings.clearFilters, onPress: () => board.setParams((params) => ({ ...clearedParams(params), hideSubtasks: false })) } };
   const chat = useDetailChat(board, card, props.tabs);
   const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card, chat.preview);
   return (<>
@@ -352,10 +375,15 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
     stop: canStop && board.stop.phase(card.id) !== "stopping" ? (withChildren) => callbacks.onStop?.(card, { withChildren, dialog: true }) : undefined,
     children: canStop && card.stoppable ? children : 0,
     childrenOnly: !card.stoppable,
-    read: !canStop && card.readable && !remoteCard(card) && callbacks.onRead && !board.read.pending(readKey(card)) ? () => callbacks.onRead?.(card) : undefined,
-    unread: localReal && card.lane === "done" && !card.archived && callbacks.onUnread && !board.unread?.pending(card.id) ? () => callbacks.onUnread?.(card) : undefined,
-    unarchive: !card.subagent && card.archived === "agent" && remoteUnarchiveBlocked(card) === null && callbacks.onUnarchive && board.unarchive.availableOn(card.host) && !board.unarchive.pending(card.id, card.host) ? () => pressOnHost(card.id, card, callbacks.onUnarchive) : undefined,
-    archive: archivable(card) && callbacks.onArchive && !board.archive.pending(card.id, card.host) ? () => archiveOnHost(card, callbacks.onArchive) : undefined,
+    read: !canStop && card.readable && !remoteCard(card) && callbacks.onRead && !board.read.pending(readKey(card)) && !(card.subagent && board.subagentArchive.pending(readKey(card))) ? () => callbacks.onRead?.(card) : undefined,
+    unread: !remoteCard(card) && card.lane === "done" && !card.archived && callbacks.onUnread && !board.unread?.pending(readKey(card)) && !(card.subagent && board.subagentArchive.pending(readKey(card))) ? () => callbacks.onUnread?.(card) : undefined,
+    unarchive: card.subagent
+      ? (!remoteCard(card) && card.archived === "agent" && callbacks.onSubagentUnarchive && !board.subagentArchive.pending(readKey(card)) ? () => callbacks.onSubagentUnarchive?.(card) : undefined)
+      : (card.archived === "agent" && remoteUnarchiveBlocked(card) === null && callbacks.onUnarchive && board.unarchive.availableOn(card.host) && !board.unarchive.pending(card.id, card.host) ? () => pressOnHost(card.id, card, callbacks.onUnarchive) : undefined),
+    archive: card.subagent
+      ? (archivable(card) && callbacks.onSubagentArchive && !board.subagentArchive.pending(readKey(card)) && !board.read.pending(readKey(card)) && !board.unread?.pending(readKey(card)) ? () => callbacks.onSubagentArchive?.(card) : undefined)
+      : (archivable(card) && callbacks.onArchive && !board.archive.pending(card.id, card.host) ? () => archiveOnHost(card, callbacks.onArchive) : undefined),
+
     filters: callbacks.onFilter && callbacks.filterState ? { state: callbacks.filterState(card), select: (by) => callbacks.onFilter?.(card, by) } : undefined,
   }} />;
 }
