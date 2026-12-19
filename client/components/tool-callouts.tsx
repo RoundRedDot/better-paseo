@@ -702,8 +702,10 @@ function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager,
   const translating = Boolean(group && inlineTranslationPending(group)) && Object.keys(values).length === 0;
   const questions = useMemo(() => readUserQuestions(data), [data]);
   if (questions) {
+    const rawQuestionText = !data.questionData && data.tool === "plain_text" ? data.text : undefined;
     return <UserQuestions key={data.callId ?? data.id} questions={questions} tokens={tokens} translationAgentId={translationAgentId}
-      rawBody={<ToolBody data={data} {...rest} preview raw />}
+      rawText={rawQuestionText}
+      rawBody={(translatedText) => <ToolBody data={translatedText !== undefined ? { ...data, text: translatedText } : data} {...rest} preview raw />}
       renderHeader={(controls, toggle, translate) => <ToolPreviewActions call={data} resolvePath={resolvePath} tokens={tokens}
         title={data.name ?? "Questions"} streaming={streaming} pager={controls} toggle={toggle} translate={translate} fitControls />}>
       {data.error ? <PreviewError text={data.error} tokens={tokens} /> : null}
@@ -1157,8 +1159,10 @@ function ToolBodyInner({ data, tokens: given, compact, imageFile, revealFile, di
   if (data.tool === "sub_agent" && data.subAgent) return <SubAgentView data={data} tokens={tokens} compact={compact} raw={raw} />;
   if (data.agentStatus) return <AgentStatusView data={data.agentStatus} tokens={tokens} compact={compact} raw={raw} />;
   if (questions) {
+    const rawQuestionText = !data.questionData && data.tool === "plain_text" ? data.text : undefined;
     return <UserQuestions key={data.callId ?? data.id} questions={questions} tokens={tokens} translationAgentId={questionTranslationAgentId}
-      rawBody={<ToolBody data={data} tokens={tokens} compact={compact} preview={preview} raw />} />;
+      rawText={rawQuestionText}
+      rawBody={(translatedText) => <ToolBody data={translatedText !== undefined ? { ...data, text: translatedText } : data} tokens={tokens} compact={compact} preview={preview} raw />} />;
   }
   const steps = raw ? undefined : readStepList(data);
   if (steps) {

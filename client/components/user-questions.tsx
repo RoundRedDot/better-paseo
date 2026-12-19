@@ -12,7 +12,7 @@ import { useEnhancerPreferences } from "../preferences";
 import { TextZoomContext, zoomBlockMetrics } from "../ui/text-zoom";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { TranslationGroup, translatedField, translationGroupState, type TranslationField } from "../translation/group";
-import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens } from "../translation/inline";
+import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, inlineTranslationText, useInlineTranslation } from "../translation/inline";
 
 function selectedAnswerOptions(question: UserQuestion): string[] {
   const selected = question.selected ?? (question.answer !== undefined ? question.options.filter((option) =>
@@ -21,17 +21,28 @@ function selectedAnswerOptions(question: UserQuestion): string[] {
 }
 
 /** A read-only question transcript; submitting answers belongs to the host. */
-export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, children, translationAgentId }: {
+export function UserQuestions({ questions: data, tokens, rawBody, rawText, renderHeader, children, translationAgentId }: {
   translationAgentId?: string;
   questions: UserQuestionData;
   tokens: ExtendedThemeTokens;
-  rawBody: ReactNode;
+  /** The call's raw view, or a builder receiving the translated raw text when plain text is translated. */
+  rawBody: ReactNode | ((translatedText?: string) => ReactNode);
+  /** Plain-text raw payload when the underlying call is prose rather than structured JSON. */
+  rawText?: string;
   /** In a preview the pager stays at the left; the raw toggle and translate button join the copies on the right. */
   renderHeader?(controls: ReactNode, toggle: ReactNode, translate: ReactNode): ReactNode;
   children?: ReactNode;
 }) {
   const [raw, setRaw] = useState(false);
   const [page, setPage] = useState(0);
+  const rawSource = rawText?.trim() ? rawText : "";
+  const rawTranslationState = useInlineTranslation({
+    agentId: rawSource ? translationAgentId : undefined,
+    kind: "tool_output",
+    text: rawSource,
+    streaming: data.running,
+  });
+  const rawTranslation = translationAgentId && rawSource ? rawTranslationState : undefined;
   const index = Math.min(page, data.questions.length - 1);
   const question = data.questions[index]!;
   const { language } = useEnhancerPreferences();
@@ -60,7 +71,9 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
         const optionIndex = question.options.findIndex((item) => item.label === option);
         return optionIndex < 0 ? option : translated(`option-${optionIndex}`, option);
       }).join(", ") : question.answer !== undefined ? translated("answer", question.answer) : undefined;
-      const translate = !raw && group ? <InlineTranslateButtonWithTokens state={group} tokens={tokens} timeline testID="question-translate" /> : null;
+      const activeTranslation = raw ? rawTranslation : group;
+      const translatedRawText = raw ? inlineTranslationText(rawTranslation) ?? undefined : undefined;
+      const translate = activeTranslation ? <InlineTranslateButtonWithTokens state={activeTranslation} tokens={tokens} timeline testID="question-translate" /> : null;
       const toggle = <ToolbarFoldButton icon={raw ? "MessagesSquare" : "FileJson"} label={raw ? "Show questions" : "Show raw data"}
         checked={raw} onPress={() => setRaw((value) => !value)} tokens={tokens} />;
       const pager = !raw && data.questions.length > 1 ? <ToolPager subject="question" index={index}
@@ -73,9 +86,10 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
           <ToolbarGroup style={styles.controls}>{toggle}{translate}</ToolbarGroup>
         </TimelineToolbarContext.Provider></TooltipAlignContext.Provider>
       </View>;
+      const renderedRawBody = typeof rawBody === "function" ? rawBody(translatedRawText) : rawBody;
       const body = <>
-        {!raw && group ? <InlineTranslationNoticeWithTokens state={group} tokens={tokens} /> : null}
-        {raw ? rawBody : <View testID="user-question" style={styles.question}>
+        {activeTranslation ? <InlineTranslationNoticeWithTokens state={activeTranslation} tokens={tokens} /> : null}
+        {raw ? renderedRawBody : <View testID="user-question" style={styles.question}>
           <View style={styles.heading}>
             {question.header ? <Text style={[meta, styles.header]}>{translated("header", question.header)}</Text> : null}
             <Text style={meta}>{label(question.options.length === 0 ? "Free text" : question.multiSelect ? "Select multiple" : "Select one")}</Text>
