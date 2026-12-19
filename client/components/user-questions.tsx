@@ -26,8 +26,8 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
   questions: UserQuestionData;
   tokens: ExtendedThemeTokens;
   rawBody: ReactNode;
-  /** In a preview the controls sit in the panel's toolbar; the translate button joins its copies. */
-  renderHeader?(controls: ReactNode, translate: ReactNode): ReactNode;
+  /** In a preview the pager stays at the left; the raw toggle and translate button join the copies on the right. */
+  renderHeader?(controls: ReactNode, toggle: ReactNode, translate: ReactNode): ReactNode;
   children?: ReactNode;
 }) {
   const [raw, setRaw] = useState(false);
@@ -61,13 +61,18 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
         return optionIndex < 0 ? option : translated(`option-${optionIndex}`, option);
       }).join(", ") : question.answer !== undefined ? translated("answer", question.answer) : undefined;
       const translate = !raw && group ? <InlineTranslateButtonWithTokens state={group} tokens={tokens} timeline testID="question-translate" /> : null;
-      const controls = <ToolbarGroup style={styles.controls}>
-        <ToolbarFoldButton icon={raw ? "MessagesSquare" : "FileJson"} label={raw ? "Show questions" : "Show raw data"}
-          checked={raw} onPress={() => setRaw((value) => !value)} tokens={tokens} />
-        {renderHeader ? null : translate}
-        {!raw && data.questions.length > 1 ? <ToolPager subject="question" index={index}
-          count={data.questions.length} onChange={setPage} tokens={tokens} /> : null}
-      </ToolbarGroup>;
+      const toggle = <ToolbarFoldButton icon={raw ? "MessagesSquare" : "FileJson"} label={raw ? "Show questions" : "Show raw data"}
+        checked={raw} onPress={() => setRaw((value) => !value)} tokens={tokens} />;
+      const pager = !raw && data.questions.length > 1 ? <ToolPager subject="question" index={index}
+        count={data.questions.length} onChange={setPage} tokens={tokens} /> : null;
+      const inlineControls = <View style={styles.inlineRow}>
+        {pager ? <TooltipAlignContext.Provider value="start"><TimelineToolbarContext.Provider value>
+          <ToolbarGroup style={styles.controls}>{pager}</ToolbarGroup>
+        </TimelineToolbarContext.Provider></TooltipAlignContext.Provider> : <View />}
+        <TooltipAlignContext.Provider value="end"><TimelineToolbarContext.Provider value>
+          <ToolbarGroup style={styles.controls}>{toggle}{translate}</ToolbarGroup>
+        </TimelineToolbarContext.Provider></TooltipAlignContext.Provider>
+      </View>;
       const body = <>
         {!raw && group ? <InlineTranslationNoticeWithTokens state={group} tokens={tokens} /> : null}
         {raw ? rawBody : <View testID="user-question" style={styles.question}>
@@ -105,7 +110,7 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
         {children}
       </>;
       return <AlwaysWrapPreview>
-        {renderHeader ? renderHeader(controls, translate) : <TooltipAlignContext.Provider value="start"><TimelineToolbarContext.Provider value>{controls}</TimelineToolbarContext.Provider></TooltipAlignContext.Provider>}
+        {renderHeader ? renderHeader(pager, toggle, translate) : inlineControls}
         {renderHeader ? <HoverPreviewBody streaming={data.running}>{body}</HoverPreviewBody> : body}
       </AlwaysWrapPreview>;
   }}
@@ -113,8 +118,10 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
 }
 
 const styles = StyleSheet.create({
+  inlineRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm, zIndex: 1 },
   // Raised over the question below, so a button's name can hang down across it.
   controls: { zIndex: 1 },
+
   question: { gap: space.md, minWidth: 0 },
   heading: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
   header: { fontWeight: "600", flexShrink: 1 },

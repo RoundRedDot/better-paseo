@@ -153,7 +153,14 @@ describe("HtmlFrame code fences (html / svg)", () => {
     expect(openId).toMatch(/^frame-agent:2:mermaid:/);
     const entry = getBlock("frame-agent", openId!)!;
     expect(entry.title).toBe("Mermaid");
+    act(() => { renderer!.update(React.createElement(React.Fragment, null, entry.render())); });
+    const start = renderer!.root.findByProps({ testID: "hover-preview-start" });
+    const end = renderer!.root.findByProps({ testID: "hover-preview-end" });
+    expect(start.findAll((n) => String(n.type) === "Pressable").map((n) => n.props.accessibilityLabel)).toEqual([]);
+    expect(end.findAll((n) => String(n.type) === "Pressable").map((n) => n.props.accessibilityLabel))
+      .toEqual(["View source", "Copy code"]);
   });
+
 });
 
 describe("DocumentFrame PDF file panel registration", () => {

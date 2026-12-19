@@ -97,12 +97,16 @@ function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumb
   const [unfolded, setUnfolded] = useState(false);
   const renderContent = () => (
     <>
-      <HoverPreviewHeader tokens={tokens} icon="FileText" streaming={!closed} left={
-        <ToolbarFoldButton timelineAction icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
-          onPress={() => setRaw((value) => !value)} tokens={tokens} />
-      } translate={closed && inline ? <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="markdown-code-preview-translate" timeline /> : null}>
-        <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
+      <HoverPreviewHeader tokens={tokens} icon="FileText" streaming={!closed}
+        translate={closed && inline ? <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="markdown-code-preview-translate" timeline /> : null}>
+        {/* One child: the header takes only its first child as the toolbar's right-hand group. */}
+        <>
+          <ToolbarFoldButton timelineAction icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
+            onPress={() => setRaw((value) => !value)} tokens={tokens} />
+          <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
+        </>
       </HoverPreviewHeader>
+
       <HoverPreviewBody key={raw ? "raw" : "markdown"}>
         {inline ? <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /> : null}
         {raw ? (

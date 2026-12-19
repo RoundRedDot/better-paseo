@@ -698,8 +698,8 @@ function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager,
   if (questions) {
     return <UserQuestions key={data.callId ?? data.id} questions={questions} tokens={tokens} translationAgentId={translationAgentId}
       rawBody={<ToolBody data={data} {...rest} preview raw />}
-      renderHeader={(controls, translate) => <ToolPreviewActions call={data} resolvePath={resolvePath} tokens={tokens}
-        title={data.name ?? "Questions"} streaming={streaming} pager={controls} translate={translate} fitControls />}>
+      renderHeader={(controls, toggle, translate) => <ToolPreviewActions call={data} resolvePath={resolvePath} tokens={tokens}
+        title={data.name ?? "Questions"} streaming={streaming} pager={controls} toggle={toggle} translate={translate} fitControls />}>
       {data.error ? <PreviewError text={data.error} tokens={tokens} /> : null}
     </UserQuestions>;
   }
@@ -708,21 +708,22 @@ function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager,
     return <RawToggleView key={data.callId ?? data.id} tokens={tokens} running={streaming}
       body={<>{<ToolBody data={data} {...rest} preview inToggle />}{error}</>}
       rawBody={<>{<ToolBody data={data} {...rest} preview inToggle raw />}{error}</>}
-      renderHeader={(controls) => <ToolPreviewActions call={data} resolvePath={resolvePath} tokens={tokens}
-        streaming={streaming} pager={<>{pager}{controls}</>} fitControls />} />;
+      renderHeader={(toggle) => <ToolPreviewActions call={data} resolvePath={resolvePath} tokens={tokens}
+        streaming={streaming} pager={pager} toggle={toggle} fitControls />} />;
   }
   const steps = readStepList(data);
   if (steps) {
     return <StepListView key={data.callId ?? data.id} steps={steps} tokens={tokens} compact={rest.compact} running={streaming}
       translationAgentId={translationAgentId} rawBody={<ToolBody data={data} {...rest} preview raw />}
-      renderHeader={(controls) => <ToolPreviewActions call={data} resolvePath={resolvePath} tokens={tokens}
-        title={data.name ?? "Steps"} streaming={streaming} pager={controls} fitControls />} />;
+      renderHeader={(toggle) => <ToolPreviewActions call={data} resolvePath={resolvePath} tokens={tokens}
+        title={data.name ?? "Steps"} streaming={streaming} toggle={toggle} fitControls />} />;
   }
   const content = (
     <>
       <ToolPreviewActions call={data} resolvePath={resolvePath} tokens={tokens} translations={raw ? {} : translations} streaming={streaming} fitControls={agentTool || subAgent || Boolean(data.agentStatus)}
-        pager={<>{pager}{markdown ? <ToolbarFoldButton icon={raw ? "FileText" : "Code"}
-          label={raw ? "Render Markdown" : "Show raw text"} onPress={() => setRaw((value) => !value)} tokens={tokens} /> : null}</>}
+        pager={pager}
+        toggle={markdown ? <ToolbarFoldButton icon={raw ? "FileText" : "Code"}
+          label={raw ? "Render Markdown" : "Show raw text"} onPress={() => setRaw((value) => !value)} tokens={tokens} /> : null}
         meta={drawsImage ? <ImageMeta file={imageFile ?? null} tokens={tokens} /> : undefined} />
       <HoverPreviewBody key={markdown && !raw ? "markdown" : "raw"} streaming={streaming}>
         {!raw && Object.entries(translations).map(([id, state]) => state ? <InlineTranslationNoticeWithTokens key={id} state={state} tokens={tokens} /> : null)}
@@ -914,9 +915,10 @@ function CopyButtons({ actions, tokens }: { actions: CopyAction[]; tokens: Exten
 
 /**
  * The preview's toolbar: a merged row's pager at the left, the tool's icon
- * and name or picture size in the middle, and copies at the right.
+ * and name or picture size in the middle, and the render / raw toggle and
+ * copies at the right.
  */
-function ToolPreviewActions({ call, resolvePath, tokens, title, pager, translate, meta, translations, streaming = false, fitControls = false }: {
+function ToolPreviewActions({ call, resolvePath, tokens, title, pager, toggle, translate, meta, translations, streaming = false, fitControls = false }: {
   translations?: PreviewTranslations;
   call: ToolCallView;
   resolvePath: ResolvePath;
@@ -925,6 +927,8 @@ function ToolPreviewActions({ call, resolvePath, tokens, title, pager, translate
   title?: string;
   /** A merged row's pager, after the line-wrap button at the left. */
   pager?: React.ReactNode;
+  /** The body's render / raw toggle, at the right ahead of the copies. */
+  toggle?: React.ReactNode;
   /** The body's own translate button, at the right after the copies. */
   translate?: React.ReactNode;
   /** A picture's size and weight, centred in the toolbar. */
@@ -951,6 +955,7 @@ function ToolPreviewActions({ call, resolvePath, tokens, title, pager, translate
       translate={group ? <InlineTranslateButtonWithTokens state={group} tokens={tokens} timeline
         testID={call.paseo?.createAgent ? "create-agent-prompt-translate" : "detail-translate"} /> : translate}>
       <ToolbarGroup style={styles.previewActions}>
+        {toggle}
         {call.paseo?.sendAgentPrompt ? <>
           <ToolbarCopyButton text={call.paseo.sendAgentPrompt.prompt} icon={COPY_ICON.prompt} label="Copy prompt" tokens={tokens} />
           <ToolCopyButtons call={call} resolvePath={resolvePath} tokens={tokens} />
@@ -961,6 +966,7 @@ function ToolPreviewActions({ call, resolvePath, tokens, title, pager, translate
     </HoverPreviewHeader>
   );
 }
+
 
 /** A path among the header's meta (a shell's cwd, a worktree's directory).
  * Shown only for a directory inside a known root: the root itself says

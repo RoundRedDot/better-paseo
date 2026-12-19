@@ -111,8 +111,13 @@ describe("update_steps", () => {
     })); });
     try {
       expect(view.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "step-list")).toHaveLength(1);
+      expect(view.root.findByProps({ testID: "hover-preview-start" }).findAll((node) =>
+        (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Show raw data")).toHaveLength(0);
+      expect(view.root.findByProps({ testID: "hover-preview-end" }).findAll((node) =>
+        (node.type as unknown) === "Pressable").map((node) => node.props.accessibilityLabel)[0]).toBe("Show raw data");
       act(() => button(view.root, "Show raw data").props.onPress());
       expect(view.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "step-list")).toHaveLength(0);
+
     } finally { act(() => view.unmount()); resetEnhancerPreferences(); }
   });
 });

@@ -737,8 +737,11 @@ describe("whole detail translations", () => {
     configured();
     await act(async () => { renderer = TestRenderer.create(draw(agentTool("send_agent_prompt", { success: true }))); });
     expect(renderer!.root.findByProps({ testID: "hover-preview-start" }).findAllByProps({ testID: "detail-translate" })).toHaveLength(0);
-    // The translate button sits at the right, just after the copy buttons.
+    expect(renderer!.root.findByProps({ testID: "hover-preview-start" }).findAll((node) =>
+      String(node.type) === "Pressable" && node.props.accessibilityLabel === "Show raw text")).toHaveLength(0);
+    // The raw toggle leads the right-hand actions, followed by the copies and the translate button.
     const end = renderer!.root.findByProps({ testID: "hover-preview-end" });
+    expect(end.findAll((node) => String(node.type) === "Pressable")[0]!.props.accessibilityLabel).toBe("Show raw text");
     const order = end.findAll((node) => String(node.type) === "Pressable" && typeof node.props.testID === "string").map((node) => node.props.testID as string);
     expect(order.indexOf("detail-translate")).toBeGreaterThan(-1);
     expect(order.findIndex((id) => id !== "detail-translate")).toBeLessThan(order.indexOf("detail-translate"));

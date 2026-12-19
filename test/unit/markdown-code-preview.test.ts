@@ -168,8 +168,11 @@ describe("Markdown code window", () => {
       expect(StyleSheet.flatten(hosts("hover-preview")[0]!.props.style)).toMatchObject({ width: 374, height: os === "ios" ? 660 : 644 });
     }
     const header = hosts("hover-preview-start")[0]!;
+    const end = () => hosts("hover-preview-end")[0]!;
     expect(header.findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel))
-      .toEqual(["Do not wrap lines", "Show raw text"]);
+      .toEqual(["Do not wrap lines"]);
+    expect(end().findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel).slice(0, 2))
+      .toEqual(["Show raw text", "Copy code"]);
     const wrapButton = previewWrap();
     expect(wrapButton.props.disabled).toBe(true);
     expect(StyleSheet.flatten(wrapButton.props.style).opacity).toBeLessThan(1);
@@ -193,14 +196,19 @@ describe("Markdown code window", () => {
     press("Render Markdown");
     expect(previewWrap().props.disabled).toBe(true);
     expect(header.findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel))
-      .toEqual(["Do not wrap lines", "Show raw text"]);
+      .toEqual(["Do not wrap lines"]);
+    expect(end().findAll((node) => String(node.type) === "Pressable")[0]!.props.accessibilityLabel)
+      .toBe("Show raw text");
     expect(body.findByType(MarkdownView).props.text).toBe(source);
     expect(buttons("Render Markdown")).toHaveLength(0);
     expect(buttons("Show raw text")).toHaveLength(1);
     press("Show raw text");
     expect(header.find((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Wrap lines").props.disabled).toBe(false);
     expect(header.findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel))
-      .toEqual(["Wrap lines", "Render Markdown"]);
+      .toEqual(["Wrap lines"]);
+    expect(end().findAll((node) => String(node.type) === "Pressable")[0]!.props.accessibilityLabel)
+      .toBe("Render Markdown");
+
     press("Close preview");
     expect(hosts("hover-preview")).toHaveLength(0);
   });

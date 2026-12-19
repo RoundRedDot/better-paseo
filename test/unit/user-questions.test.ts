@@ -297,7 +297,9 @@ describe("AskUserQuestion presentation", () => {
     act(() => { view = TestRenderer.create(React.createElement(ToolPreviewContent, { data, tokens, compact: false, resolvePath: (p) => p })); });
     try {
       const start = view.root.findByProps({ testID: "hover-preview-start" });
-      expect(button(start, "Show raw data")).toBeDefined();
+      const end = view.root.findByProps({ testID: "hover-preview-end" });
+      expect(start.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Show raw data")).toHaveLength(0);
+      expect(button(end, "Show raw data")).toBeDefined();
       expect(button(start, "Previous question").props.disabled).toBe(true);
       expect(text(view.root)).toContain(questions[0]!.question);
       expect(text(view.root)).not.toContain(questions[1]!.question);
@@ -311,15 +313,16 @@ describe("AskUserQuestion presentation", () => {
         .toEqual([true, true, false]);
       // Transcript options never submit answers.
       expect(options.every((node) => node.props.onPress === undefined)).toBe(true);
-      act(() => button(start, "Show raw data").props.onPress());
+      act(() => button(end, "Show raw data").props.onPress());
       expect(view.root.findAllByProps({ testID: "user-question" })).toHaveLength(0);
       expect(view.root.findByType(SyntaxHighlightBlock).props.code).toBe(JSON.stringify(data.input, null, 2));
       expect(text(view.root)).toContain(data.output!);
-      act(() => button(start, "Show questions").props.onPress());
+      act(() => button(end, "Show questions").props.onPress());
       expect(text(view.root)).toContain("2 / 2");
       expect(text(view.root)).toContain(questions[1]!.question);
       act(() => button(start, "Previous question").props.onPress());
       expect(text(view.root)).toContain(questions[0]!.question);
+
     } finally {
       act(() => view.unmount());
       delete (globalThis as { __rnMockOS?: string }).__rnMockOS;

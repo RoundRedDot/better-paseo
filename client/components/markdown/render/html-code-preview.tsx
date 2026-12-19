@@ -237,7 +237,9 @@ export function MermaidDiagramBlock({ raw, code, context }: { raw: string; code:
       <HoverPreviewHeader
         tokens={tokens}
         icon="GitBranch"
-        left={
+      >
+        {/* One child: the header takes only its first child as the toolbar's right-hand group. */}
+        <>
           <ToolbarFoldButton
             timelineAction
             icon={panelRaw ? "Eye" : "Code"}
@@ -245,10 +247,10 @@ export function MermaidDiagramBlock({ raw, code, context }: { raw: string; code:
             onPress={() => setPanelRaw((value) => !value)}
             tokens={tokens}
           />
-        }
-      >
-        <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
+          <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
+        </>
       </HoverPreviewHeader>
+
       <HoverPreviewBody key={panelRaw ? "raw" : "rendered"}>
         {panelRaw ? (
           <PreviewLines text={code} lines={lines} tokens={tokens} style={monoStyle} />

@@ -88,12 +88,17 @@ describe("a Paseo tool row's raw text", () => {
     })); });
     try {
       expect(text(view.root)).not.toContain('"workspaceId"');
+      expect(view.root.findByProps({ testID: "hover-preview-start" }).findAll((node) =>
+        (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Show raw text")).toHaveLength(0);
+      expect(view.root.findByProps({ testID: "hover-preview-end" }).findAll((node) =>
+        (node.type as unknown) === "Pressable").map((node) => node.props.accessibilityLabel)[0]).toBe("Show raw text");
       act(() => button(view.root, "Show raw text").props.onPress());
       expect(text(view.root)).toContain('"workspaceId"');
       expect(text(view.root)).toContain("Input");
       // One toggle only: the body inside does not add its own.
       expect(view.root.findAll((node) => (node.type as unknown) === "Pressable" &&
         node.props.accessibilityLabel === "Show formatted view")).toHaveLength(1);
+
     } finally { act(() => view.unmount()); resetEnhancerPreferences(); }
   });
 

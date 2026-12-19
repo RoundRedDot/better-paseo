@@ -1,10 +1,10 @@
 /**
  * The details panel's toolbar (https://github.com/RoundRedDot/better-paseo/blob/f2ab453297c4ccb88a08e2129af0cb3528c4e628/docs/prototypes/block-details-sheet.md,
- * "工具栏"; tables 5.2 and 5.8): line wrap and the content's own controls
- * (pager, render / raw, a question's raw toggle) at the left; its copy
- * buttons, its translate button and full screen at the right. When the row
- * cannot hold them all, or a phone's row carries a pager, the render / raw
- * toggle, the copies and the translate button go into one "⋯" (`foldsAll`). 44 tall on touch, 36 with a pointer. Only presses: it does not drag the panel.
+ * "工具栏"; tables 5.2 and 5.8): line wrap, text size and the content's pager
+ * at the left; its render / raw toggle, copy buttons, translate button and
+ * full screen at the right. When the row cannot hold them all, or a phone's
+ * row carries a pager, the render / raw toggle, the copies and the translate
+ * button go into one "⋯" (`foldsAll`). 36 tall on touch, 34 with a pointer. Only presses: it does not drag the panel.
  *
  * The title the hover bar carries in its middle is not repeated here; the
  * header above names the block.
@@ -94,10 +94,9 @@ export function foldsAll({ width, left, counts, button, gap, translate, fullscre
   if (pagedDrawer) return true;
   if (width === null) return false;
   const unit = button + gap;
-  const views = counts.views * unit;
-  // The right group's buttons, each after a gap but the first.
-  const right = (counts.copies + counts.translate) * unit + (translate ? translate + gap : 0) + fullscreen;
-  return insets + left + views + SPLIT + Math.max(0, right - gap) > width;
+  // The right group's buttons (render / raw toggles, copies, translate, full screen), each after a gap but the first.
+  const right = (counts.views + counts.copies + counts.translate) * unit + (translate ? translate + gap : 0) + fullscreen;
+  return insets + left + SPLIT + Math.max(0, right - gap) > width;
 }
 
 export interface DetailsWrap {
@@ -126,8 +125,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
   const metrics = HEADER_BUTTONS[shell.pointer ? "pointer" : "touch"];
   const desktopSide = Platform.OS === "web" && shell.pointer && shell.form === "side";
   const [width, setWidth] = useState<number | null>(null);
-  // The left group's width with the number of render / raw toggles it drew then.
-  const [leftLayout, setLeftLayout] = useState({ width: 0, views: 0 });
+  const [leftWidth, setLeftWidth] = useState(0);
   const [measuredZoomWidth, setZoomWidth] = useState(0);
   // Null until measured; 0 when translation is off and the button draws nothing.
   const [translateWidth, setTranslateWidth] = useState<number | null>(null);
@@ -157,15 +155,14 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
   const { counts } = registry;
   // A translate button that registers folds with the copies and is counted with them.
   const freeTranslate = translate && counts.translate === 0 && translateWidth ? translateWidth : 0;
-  // The left group without its toggles and text size controls.
-  const others = Math.max(0, leftLayout.width - leftLayout.views * unit - (zoomWidth ? zoomWidth + gap : 0));
+  // The left group without its text size controls.
+  const others = Math.max(0, leftWidth - (zoomWidth ? zoomWidth + gap : 0));
   const zoomFull = controls ? 3 * metrics.button + 3 * gap + extraWidth : 0;
   const all = foldsAll({ width, left: others + zoomFull, counts, button: metrics.button, gap,
     translate: freeTranslate, fullscreen: fullscreenWidth, insets, pagedDrawer: drawer && pagers > 0 });
   const { overflow, folded } = registry.resolve(all);
-  const views = all ? 0 : counts.views;
-  // − / size / + fold into one button when even "⋯" (or the one copy) would find no room beside them.
-  const zoomMode = zoomGroupMode({ width, others: others + views * unit + extraWidth, button: metrics.button, gap,
+  // − / size / + fold into one button when even "⋯" (or the one action) would find no room beside them.
+  const zoomMode = zoomGroupMode({ width, others: others + extraWidth, button: metrics.button, gap,
     fullscreen: fullscreenWidth + (freeTranslate ? freeTranslate + gap : 0) + (!all && counts.translate ? unit : 0),
     insets, startGap: gap });
   return (
@@ -179,7 +176,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
           shadow && { boxShadow: scrollEdgeShadow(tokens.isDark) }]}
       >
 
-        <View testID="details-toolbar-start" onLayout={(event: LayoutChangeEvent) => setLeftLayout({ width: event.nativeEvent.layout.width, views })}
+        <View testID="details-toolbar-start" onLayout={(event: LayoutChangeEvent) => setLeftWidth(event.nativeEvent.layout.width)}
           style={[styles.start, { gap }]}>
           {/* At the panel's left edge: its name opens rightwards. */}
           <TooltipAlignContext.Provider value="start">

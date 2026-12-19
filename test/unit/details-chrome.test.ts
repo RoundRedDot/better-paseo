@@ -448,7 +448,7 @@ describe("details toolbar", () => {
     expect(textOf(byId(root, "details-header-title"))).toBe("Read 6 files");
   });
 
-  it("gives a question its raw toggle and pager, with wrap shown on and disabled", () => {
+  it("gives a question its pager at the left and its raw toggle on the right, with wrap shown on and disabled", () => {
     const questions = [
       { header: "Scope", question: "Which platforms?", multiSelect: true, options: [{ label: "iOS" }, { label: "Web" }] },
       { header: "Height", question: "How tall?", multiSelect: false, options: [{ label: "Fit" }, { label: "Full" }] },
@@ -456,10 +456,12 @@ describe("details toolbar", () => {
     const data = classifyTool({ name: "AskUserQuestion", callId: "ask", status: "completed", detail: { type: "unknown", input: { questions } } });
     const root = mount(details(rowPreview(callout(data)),
       shell({ entry: entry({ title: "Questions", titleMono: false, subtitle: ["Answered"], tone: "success" }) })));
-    expect(labels(byId(root, "details-toolbar-start"))).toEqual(["Do not wrap lines", "Show raw data", "Previous question", "Next question"]);
+    expect(labels(byId(root, "details-toolbar-start"))).toEqual(["Do not wrap lines", "Previous question", "Next question"]);
+    expect(labels(byId(root, "details-toolbar-end"))[0]).toBe("Show raw data");
     expect(wrapButton(root)!.props).toMatchObject({ checked: true, disabled: true });
     act(() => find(root, "Show raw data").props.onPress());
-    expect(labels(byId(root, "details-toolbar-start"))).toEqual(["Do not wrap lines", "Show questions"]);
+    expect(labels(byId(root, "details-toolbar-start"))).toEqual(["Do not wrap lines"]);
+    expect(labels(byId(root, "details-toolbar-end"))[0]).toBe("Show questions");
     expect(copyLabels(root)).toEqual(expect.arrayContaining(["Copy arguments"]));
   });
 
@@ -476,18 +478,21 @@ describe("details toolbar", () => {
     expect(labels(byId(root, "details-toolbar-end")).at(-1)).toBe("Full screen");
   });
 
-  it("draws a Markdown code block: render / raw at the left, copy code, wrap disabled while rendered", () => {
+  it("draws a Markdown code block: render / raw on the right ahead of copy code, wrap disabled while rendered", () => {
     function CodeBlock() {
       const [raw, setRaw] = React.useState(false);
       return h(React.Fragment, null,
-        h(HoverPreviewHeader, { tokens, icon: "FileText", left: h(ToolbarButton, { icon: raw ? "FileText" : "Code",
-          label: raw ? "Render Markdown" : "Show raw text", onPress: () => setRaw((value) => !value), tokens }) },
-        h(ToolbarCopyButton, { text: "const a = 1;", label: "Copy code", tokens })),
+        h(HoverPreviewHeader, { tokens, icon: "FileText" },
+          h(React.Fragment, null,
+            h(ToolbarFoldButton, { icon: raw ? "FileText" : "Code",
+              label: raw ? "Render Markdown" : "Show raw text", onPress: () => setRaw((value) => !value), tokens }),
+            h(ToolbarCopyButton, { text: "const a = 1;", label: "Copy code", tokens }))),
         h(HoverPreviewBody, null, raw ? "raw" : "rendered"));
     }
     const root = mount(details(h(AlwaysWrapPreview, { keepControl: true, children: h(CodeBlock) }),
       shell({ index: 0, entry: entry({ kind: "code", navigable: false, title: "Code block · tsx", titleMono: false, subtitle: ["22 lines"] }) })));
-    expect(labels(byId(root, "details-toolbar-start"))).toEqual(["Do not wrap lines", "Show raw text"]);
+    expect(labels(byId(root, "details-toolbar-start"))).toEqual(["Do not wrap lines"]);
+    expect(labels(byId(root, "details-toolbar-end")).slice(0, 2)).toEqual(["Show raw text", "Copy code"]);
     expect(wrapButton(root)!.props.disabled).toBe(true);
     expect(copyLabels(root)).toEqual(["Copy code"]);
     expect(textOf(byId(root, "details-header-title"))).toBe("Code block · tsx");
@@ -642,22 +647,19 @@ describe("copy overflow", () => {
     const toggles: string[] = [];
     const state = { view: null, active: false, toggle: () => toggles.push("translate") };
     const left = h(ToolbarGroup, null,
-      h(ToolbarFoldButton, { icon: "FileJson", label: "Show raw data", onPress: () => toggles.push("raw"), tokens }),
       h(ToolPager, { index: 0, count: 2, onChange() {}, tokens }));
     const root = mount(details(h(HoverPreviewHeader, { tokens, left,
       translate: h(InlineTranslateButtonWithTokens, { state, tokens, timeline: true, testID: "question-translate" }) },
     // The floating panel folds by width alone; a phone's drawer with a pager always folds (below).
-    h(ToolbarCopyButton, { text: "question", label: "Copy questions", tokens })), shell({ form: "floating", toggleFullscreen: undefined })),
+    h(ToolbarGroup, null,
+      h(ToolbarFoldButton, { icon: "FileJson", label: "Show raw data", onPress: () => toggles.push("raw"), tokens }),
+      h(ToolbarCopyButton, { text: "question", label: "Copy questions", tokens }))), shell({ form: "floating", toggleFullscreen: undefined })),
     // The native menu hangs from the button's place in the window.
     { createNodeMock: () => ({ measureInWindow: (done: (...box: number[]) => void) => done(256, 100, 44, 44) }) });
-    expect(labels(byId(root, "details-toolbar-start"))).toContain("Show raw data");
-    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Copy questions", "Translate"]);
-    // Wrap, the raw toggle and a three-slot pager: about five 44 buttons; the copy and translate leave no room.
-    layout(root, 300, 5 * 44);
     expect(labels(byId(root, "details-toolbar-start"))).not.toContain("Show raw data");
-    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["More"]);
-    // Measured again without the toggle, the row still folds: no flip back.
-    layout(root, 300, 4 * 44);
+    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Show raw data", "Copy questions", "Translate"]);
+    // Wrap and a three-slot pager on the left; the raw toggle, copy and translate on the right leave no room.
+    layout(root, 260, 4 * 36);
     expect(labels(byId(root, "details-toolbar-end"))).toEqual(["More"]);
     act(() => find(root, "More").props.onPress());
     const menu = root.findAll((node) => node.props.testID === "details-copy-menu")[0];
@@ -667,10 +669,9 @@ describe("copy overflow", () => {
     act(() => find(root, "More").props.onPress());
     act(() => find(root.findAll((node) => node.props.testID === "details-copy-menu")[0]!, "Translate").props.onPress());
     expect(toggles).toEqual(["raw", "translate"]);
-    // With room again everything draws in place.
-    layout(root, 600, 4 * 44);
-    expect(labels(byId(root, "details-toolbar-start"))).toContain("Show raw data");
-    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Copy questions", "Translate"]);
+    // With room again everything draws in place on the right.
+    layout(root, 600, 4 * 36);
+    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Show raw data", "Copy questions", "Translate"]);
   });
 
   it.each([
@@ -681,16 +682,18 @@ describe("copy overflow", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
     screen.width = 390;
     screen.height = 844;
-    const left = h(ToolbarGroup, null,
-      h(ToolbarFoldButton, { icon: "FileJson", label: "Show raw data", onPress() {}, tokens }),
-      paged ? h(ToolPager, { subject: "question", index: 0, count: 3, onChange() {}, tokens }) : null);
+    const left = paged ? h(ToolbarGroup, null,
+      h(ToolPager, { subject: "question", index: 0, count: 3, onChange() {}, tokens })) : undefined;
     const root = mount(details(h(HoverPreviewHeader, { tokens, left },
-      h(ToolbarCopyButton, { text: "question", label: "Copy questions", tokens })), shell({ form, toggleFullscreen: undefined })));
-    layout(root, 600, 5 * 44);
-    expect(labels(byId(root, "details-toolbar-start")).includes("Show raw data")).toBe(!folds);
-    expect(labels(byId(root, "details-toolbar-end"))).toEqual(folds ? ["More"] : ["Copy questions"]);
+      h(ToolbarGroup, null,
+        h(ToolbarFoldButton, { icon: "FileJson", label: "Show raw data", onPress() {}, tokens }),
+        h(ToolbarCopyButton, { text: "question", label: "Copy questions", tokens }))), shell({ form, toggleFullscreen: undefined })));
+    layout(root, 600, 4 * 36);
+    expect(labels(byId(root, "details-toolbar-start")).includes("Show raw data")).toBe(false);
+    expect(labels(byId(root, "details-toolbar-end"))).toEqual(folds ? ["More"] : ["Show raw data", "Copy questions"]);
     if (folds) expect(labels(byId(root, "details-toolbar-start"))).toContain("Next question");
   });
+
 
   it("drops empty and repeated copies", () => {
     const root = mount(details(

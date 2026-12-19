@@ -18,30 +18,28 @@ export function StepListView({ steps, tokens, compact = false, rawBody, renderHe
   compact?: boolean;
   /** The call as the generic body draws it: its input JSON and output. */
   rawBody: ReactNode;
-  /** In a preview the controls sit in the panel's toolbar. */
-  renderHeader?(controls: ReactNode): ReactNode;
+  /** In a preview the toggle sits in the panel's toolbar. */
+  renderHeader?(toggle: ReactNode): ReactNode;
   running?: boolean;
   translationAgentId?: string;
   /** The switch lives in the opened card's header; draw the list alone. */
   bare?: boolean;
 }) {
   const [raw, setRaw] = useState(false);
-  const controls = <ToolbarGroup style={styles.controls}>
-    <ToolbarFoldButton icon={raw ? "ListChecks" : "FileJson"} label={raw ? "Show steps" : "Show raw data"}
-      checked={raw} onPress={() => setRaw((value) => !value)} tokens={tokens} />
-  </ToolbarGroup>;
+  const toggle = <ToolbarFoldButton icon={raw ? "ListChecks" : "FileJson"} label={raw ? "Show steps" : "Show raw data"}
+    checked={raw} onPress={() => setRaw((value) => !value)} tokens={tokens} />;
   const list = <View testID="step-list">
     <TaskList data={steps} tokens={tokens} compact={compact} full translationAgentId={translationAgentId} />
   </View>;
   if (bare) return list;
   const body = raw ? rawBody : list;
   return <AlwaysWrapPreview>
-    {renderHeader ? renderHeader(controls) : <TooltipAlignContext.Provider value="start"><TimelineToolbarContext.Provider value>{controls}</TimelineToolbarContext.Provider></TooltipAlignContext.Provider>}
+    {renderHeader ? renderHeader(toggle) : <TooltipAlignContext.Provider value="end"><TimelineToolbarContext.Provider value><ToolbarGroup style={styles.controls}>{toggle}</ToolbarGroup></TimelineToolbarContext.Provider></TooltipAlignContext.Provider>}
     {renderHeader ? <HoverPreviewBody streaming={running}>{body}</HoverPreviewBody> : body}
   </AlwaysWrapPreview>;
 }
 
 const styles = StyleSheet.create({
   // Raised over the list below, so a button's name can hang down across it.
-  controls: { zIndex: 1 },
+  controls: { justifyContent: "flex-end", zIndex: 1 },
 });

@@ -12,23 +12,21 @@ export function RawToggleView({ body, rawBody, tokens, renderHeader, running = f
   body: ReactNode;
   rawBody: ReactNode;
   tokens: ExtendedThemeTokens;
-  /** In a preview the control sits in the panel's toolbar. */
-  renderHeader?(controls: ReactNode): ReactNode;
+  /** In a preview the toggle sits in the panel's toolbar. */
+  renderHeader?(toggle: ReactNode): ReactNode;
   running?: boolean;
 }) {
   const [raw, setRaw] = useState(false);
-  const controls = <ToolbarGroup style={styles.controls}>
-    <ToolbarFoldButton icon={raw ? "LayoutList" : "Code"} label={raw ? "Show formatted view" : "Show raw text"}
-      checked={raw} onPress={() => setRaw((value) => !value)} tokens={tokens} />
-  </ToolbarGroup>;
+  const toggle = <ToolbarFoldButton icon={raw ? "LayoutList" : "Code"} label={raw ? "Show formatted view" : "Show raw text"}
+    checked={raw} onPress={() => setRaw((value) => !value)} tokens={tokens} />;
   const shown = raw ? rawBody : body;
   return <AlwaysWrapPreview>
-    {renderHeader ? renderHeader(controls) : <TooltipAlignContext.Provider value="start"><TimelineToolbarContext.Provider value>{controls}</TimelineToolbarContext.Provider></TooltipAlignContext.Provider>}
+    {renderHeader ? renderHeader(toggle) : <TooltipAlignContext.Provider value="end"><TimelineToolbarContext.Provider value><ToolbarGroup style={styles.controls}>{toggle}</ToolbarGroup></TimelineToolbarContext.Provider></TooltipAlignContext.Provider>}
     {renderHeader ? <HoverPreviewBody key={raw ? "raw" : "formatted"} streaming={running}>{shown}</HoverPreviewBody> : shown}
   </AlwaysWrapPreview>;
 }
 
 const styles = StyleSheet.create({
   // Raised over the body below, so a button's name can hang down across it.
-  controls: { zIndex: 1 },
+  controls: { justifyContent: "flex-end", zIndex: 1 },
 });
