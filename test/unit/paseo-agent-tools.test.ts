@@ -15,12 +15,18 @@ function tool(name: string, output: unknown, status = "completed", args: Record<
 describe("Paseo agent dispatch cards", () => {
   it.each(["send_agent_prompt", "paseo.send_agent_prompt", "mcp__paseo__send_agent_prompt", "paseo / send_agent_prompt"])(
     "keeps the typed prompt and returned dispatch state for %s", (name) => {
-      const view = tool(name, { content: [], structuredContent: result });
+      const output = { content: [], structuredContent: result };
+      const view = tool(name, output);
       expect(view.tool).toBe("paseo");
       expect(view.paseo?.sendAgentPrompt).toMatchObject({ agentId, prompt: input.prompt, state: "sent",
         success: true, disposition: "turn_started", agentStatus: "running", guidance: result.guidance });
       expect(toolHasDetail(view, 72)).toBe(true);
-      expect(toolCopyPlan(view, (path) => path).menu[0]?.text).toBe(JSON.stringify(input, null, 2));
+      const copies = toolCopyPlan(view, (path) => path);
+      expect(copies.primary).toEqual({ id: "prompt", label: "Copy prompt", text: input.prompt });
+      expect(copies.menu.map((item) => [item.id, item.text])).toEqual([
+        ["result", JSON.stringify(output, null, 2)],
+        ["args", JSON.stringify(input, null, 2)],
+      ]);
     });
 
   it.each([result, JSON.stringify(result), { content: [{ type: "text", text: JSON.stringify(result) }] },
@@ -88,8 +94,14 @@ describe("agent operation inventory", () => {
     expect(tool("paseo.update_agent", null).paseo?.agentOperation?.label).toBe("No result reported");
   });
 
-  it("extracts a successful creation ID from the structured MCP result", () => {
-    expect(tool("paseo.create_agent", { content: [], structuredContent: { agentId, status: "running" } }).paseo?.createAgent?.agentId).toBe(agentId);
+  it("extracts a successful creation ID from the structured MCP result and copies only its initial prompt", () => {
+    const created = tool("paseo.create_agent", { content: [], structuredContent: { agentId, status: "running" } },
+      "completed", { title: "Reviewer", provider: "codex/gpt-5", initialPrompt: "Review the changes" });
+    expect(created.paseo?.createAgent?.agentId).toBe(agentId);
+    expect(toolCopyPlan(created, (path) => path)).toEqual({
+      primary: { id: "prompt", label: "Copy prompt", text: "Review the changes" },
+      menu: [],
+    });
   });
 });
 

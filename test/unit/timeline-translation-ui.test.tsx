@@ -991,7 +991,7 @@ describe("timeline translation", () => {
     const errorFrame = frames.get(error)!;
     expect(actions.left + actions.width).toBe(375);
     expect(slot.findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel)).toEqual([
-      "Copy command", "Copy output", "Copy command and output",
+      "Copy command",
     ]);
     expect(StyleSheet.flatten(slot.props.style).opacity).toBe(0);
     expect(slot.findAllByProps({ testID: "row-action-fade" })).toHaveLength(0);
@@ -1007,43 +1007,61 @@ describe("timeline translation", () => {
     expect(focused.get(error)).toEqual(errorFrame);
   });
 
-  it("folds extra copies into a three-button row and keeps translation at the right edge", async () => {
+  it("keeps only the primary copy and translate buttons on timeline tool cards", async () => {
     vi.mocked(copyText).mockClear();
-    const data = classifyTool({ name: "Task", status: "completed", detail: {
-      type: "sub_agent", description: "Review files", prompt: "Read the open files", log: "Notes from the review",
-    } });
-    await act(async () => {
-      renderer = TestRenderer.create(<SelectionTranslationScope agentId="agent-1" kind="tool_output" streaming={false}>
-        <ToolCallout timelineCard tokens={makeTokens()} data={data} />
-      </SelectionTranslationScope>, {
-        createNodeMock: (node) => (node.props as { testID?: string }).testID === "timeline-copy-overflow"
-          ? { measureInWindow: (measure: (x: number, y: number, width: number, height: number) => void) => measure(323, 0, 24, 24) }
-          : null,
+    const cases = [
+      {
+        data: classifyTool({ name: "paseo.create_agent", status: "completed", detail: {
+          type: "unknown",
+          input: { title: "Review Tasks paging", provider: "codex/gpt-5", initialPrompt: "Check the paging invariants" },
+          output: { content: [], structuredContent: { agentId: "12345678-1234-1234-1234-1234567890ab", status: "running" } },
+        } }),
+        labels: ["Copy prompt", "Translate"],
+        copied: "Check the paging invariants",
+        menuCopies: ["Copy prompt"],
+      },
+      {
+        data: classifyTool({ name: "paseo.send_agent_prompt", status: "completed", detail: {
+          type: "unknown",
+          input: { agentId: "12345678-1234-1234-1234-1234567890ab", prompt: "Follow up on the findings" },
+          output: { content: [], structuredContent: { success: true, disposition: "turn_started", status: "running" } },
+        } }),
+        labels: ["Copy prompt", "Translate"],
+        copied: "Follow up on the findings",
+        menuCopies: ["Copy prompt", "Copy result", "Copy arguments"],
+      },
+      {
+        data: classifyTool({ name: "Task", status: "completed", detail: {
+          type: "sub_agent", description: "Review files", prompt: "Read the open files", log: "Notes from the review",
+        } }),
+        labels: ["Copy description", "Translate"],
+        copied: "Review files",
+        menuCopies: ["Copy description", "Copy prompt", "Copy log"],
+      },
+    ];
+    for (const { data, labels, copied, menuCopies } of cases) {
+      await act(async () => {
+        renderer = TestRenderer.create(<SelectionTranslationScope agentId="agent-1" kind="tool_output" streaming={false}>
+          <ToolCallout timelineCard tokens={makeTokens()} data={data} />
+        </SelectionTranslationScope>);
       });
-    });
-    const root = renderer!.root;
-    const slot = root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
-    const buttons = slot.findAll((node) => String(node.type) === "Pressable");
-    expect(buttons.map((button) => button.props.accessibilityLabel)).toEqual([
-      "Copy description", "More", "Translate",
-    ]);
-    const frames = measureHostTree(root, { width: 375 });
-    expect(frames.get(slot)?.width).toBe(80);
-    const translate = frames.get(buttons[2]!)!;
-    expect(translate.left + translate.width).toBe(375);
-    const frame = root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-action-frame");
-    await act(async () => frame.props.onPointerEnter());
-    await act(async () => buttons[1]!.props.onPress({ stopPropagation() {} }));
-    await act(async () => frame.props.onPointerLeave());
-    expect(slot.props.pointerEvents).toBe("auto");
-    const menu = root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-copy-menu");
-    const items = menu.findAll((node) => String(node.type) === "Pressable");
-    expect(items.map((item) => item.props.accessibilityLabel)).toEqual(["Copy prompt", "Copy log"]);
-    await act(async () => items[1]!.props.onPress());
-    expect(copyText).toHaveBeenCalledWith("Notes from the review");
-    expect(root.findAllByProps({ testID: "timeline-copy-menu" })).toHaveLength(0);
-    expect(slot.props.pointerEvents).toBe("none");
-    expect(measureHostTree(root, { width: 375 }).get(slot)).toEqual(frames.get(slot));
+      const root = renderer!.root;
+      const header = root.findByType(DisclosureHeader);
+      expect(header.props.copyItems().map((item: { label: string }) => item.label)).toEqual(menuCopies);
+      const slot = root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
+      const buttons = slot.findAll((node) => String(node.type) === "Pressable");
+      expect(buttons.map((button) => button.props.accessibilityLabel)).toEqual(labels);
+      expect(buttons[0]!.findAll((node) => String(node.type) === "Icon").map((icon) => icon.props.name)).toEqual(["Copy"]);
+      expect(root.findAllByProps({ testID: "timeline-copy-overflow" })).toHaveLength(0);
+      const frames = measureHostTree(root, { width: 375 });
+      expect(frames.get(slot)?.width).toBe(52);
+      const translate = frames.get(buttons[1]!)!;
+      expect(translate.left + translate.width).toBe(375);
+      await act(async () => buttons[0]!.props.onPress({ stopPropagation() {} }));
+      expect(copyText).toHaveBeenLastCalledWith(copied);
+      await act(async () => renderer!.unmount());
+      renderer = undefined;
+    }
   });
 
   it.each([

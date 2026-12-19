@@ -26,8 +26,7 @@ import type { ImageFile } from "../image-file";
 import { selectableSurface, unselectable } from "./selection";
 import { selectionCodeText, selectionSurface } from "./selection-actions";
 import { useToast } from "@getpaseo/plugin/client/ui";
-import { DISCLOSURE_HEADER, DisclosureHeader, RowIcon, RowPaletteContext, RowText, TIMELINE_CARD_ACTION_SLOTS } from "../ui/disclosure-header";
-import { CopyOverflowMenu, foldCopies } from "../details/chrome/copy-overflow";
+import { DISCLOSURE_HEADER, DisclosureHeader, RowIcon, RowPaletteContext, RowText } from "../ui/disclosure-header";
 import { STICKY_SUPPORTED, StickyCard } from "../ui/sticky-header";
 import { DetailsStickyCard, DetailsStickySourceContext, StickyStepContext, type StickyStepHandle } from "../details/sticky-step";
 import { useScrollAnchor } from "../ui/scroll-anchor";
@@ -364,6 +363,7 @@ function ToolCalloutContent({
     result: translatedToolField(translations.result),
   }) : data;
   const copies = useMemo(() => previewCopyActions(toolCopyPlan(data, resolvePath)), [data, resolvePath]);
+  const rowCopies = timelineCard ? copies.slice(0, 1) : copies;
   // A laid-out Paseo row or a step list swaps for the call as it came; the
   // switch sits in the opened card's header, as it does in a preview's toolbar.
   const stepList = useMemo(() => groupCalls ? undefined : readStepList(data), [data, groupCalls]);
@@ -374,18 +374,13 @@ function ToolCalloutContent({
   const rawButton = rawToggle ? <ToolbarButton timelineAction checked={showsRaw} onPress={toggleRaw} tokens={tokens}
     icon={stepList ? (showsRaw ? "ListChecks" : "FileJson") : showsRaw ? "LayoutList" : "Code"}
     label={stepList ? (showsRaw ? "Show steps" : "Show raw data") : showsRaw ? "Show formatted view" : "Show raw text"} /> : null;
-  const actionCount = copies.length + Number(Boolean(translationAction)) + Number(rawToggle);
-  const [copyMenuOpen, setCopyMenuOpen] = useState(false);
-  const { shown, folded } = timelineCard && actionCount > TIMELINE_CARD_ACTION_SLOTS
-    ? foldCopies(copies, TIMELINE_CARD_ACTION_SLOTS - Number(Boolean(translationAction)) - Number(rawToggle)) : { shown: copies, folded: [] };
-  const overflowItems = folded.map(({ id, label, text }) => ({
-    label, icon: COPY_ICON[id], text, copy: () => void copy(text, { feedback: "toast", label }),
-  }));
+  const actionCount = rowCopies.length + Number(Boolean(translationAction)) + Number(rawToggle);
   const actionsOnTouch = Boolean(translationAction);
   const actions = actionCount ? <>
     {rawButton}
-    <CopyButtons actions={shown} tokens={tokens} />
-    {overflowItems.length ? <CopyOverflowMenu timeline items={overflowItems} tokens={tokens} onOpenChange={setCopyMenuOpen} /> : null}
+    {timelineCard
+      ? rowCopies.map((action) => <ToolbarCopyButton key={action.id} text={action.text} label={action.label} tokens={tokens} />)
+      : <CopyButtons actions={rowCopies} tokens={tokens} />}
     {translationAction ? <InlineTranslateButtonWithTokens state={translationAction} tokens={tokens} testID="tool-card-translate" timeline /> : null}
   </> : undefined;
 
@@ -492,7 +487,7 @@ function ToolCalloutContent({
       metaTrail={metaTrail}
       actions={actions}
       actionsOnTouch={actionsOnTouch}
-      actionsActive={inlineTranslationLoading(translationAction) || copyMenuOpen || rawToggle}
+      actionsActive={inlineTranslationLoading(translationAction) || rawToggle}
       onLongPress={viewsImage ? openViewer : capabilities.touch ? onLongPress : undefined}
       accessibilityLabel={[verb, displayTarget, ...summaryMeta].filter(Boolean).join(" ")}
       onPreviewOpen={requestImage}
@@ -876,19 +871,9 @@ export function previewCopyActions(plan: CopyPlan): CopyAction[] {
 
 /** The row menu uses the preview's copy order, including Paseo's prompt-only card. */
 export function toolRowCopyItems(call: ToolCallView, resolvePath: ResolvePath): CopyItem[] {
-  const plan = toolCopyPlan(call, resolvePath);
-  const prompt = call.paseo?.sendAgentPrompt?.prompt;
-  const create = call.tool === "paseo" ? call.paseo?.createAgent : undefined;
-  const actions: CopyAction[] = prompt
-    ? [{ id: "prompt", label: "Copy prompt", text: prompt }, ...previewCopyActions(plan)]
-    : create ? [{ id: "prompt", label: "Copy prompt", text: create.initialPrompt }]
-    : previewCopyActions(plan);
-  const seen = new Set<string>();
-  return actions.filter((action) => {
-    if (!action.text || seen.has(action.text)) return false;
-    seen.add(action.text);
-    return true;
-  }).map((action) => ({ ...action, icon: COPY_ICON[action.id] }));
+  return previewCopyActions(toolCopyPlan(call, resolvePath))
+    .filter((action) => Boolean(action.text))
+    .map((action) => ({ ...action, icon: COPY_ICON[action.id] }));
 }
 
 function imageMenuSubtitle(file: ImageFile | null | undefined, path: string | undefined): string[] {
@@ -967,12 +952,7 @@ function ToolPreviewActions({ call, resolvePath, tokens, title, pager, toggle, t
         testID={call.paseo?.createAgent ? "create-agent-prompt-translate" : "detail-translate"} /> : translate}>
       <ToolbarGroup style={styles.previewActions}>
         {toggle}
-        {call.paseo?.sendAgentPrompt ? <>
-          <ToolbarCopyButton text={call.paseo.sendAgentPrompt.prompt} icon={COPY_ICON.prompt} label="Copy prompt" tokens={tokens} />
-          <ToolCopyButtons call={call} resolvePath={resolvePath} tokens={tokens} />
-        </> : call.tool === "paseo" && call.paseo?.createAgent ?
-          <ToolbarCopyButton text={call.paseo.createAgent.initialPrompt} icon={COPY_ICON.prompt} label="Copy prompt" tokens={tokens} /> :
-          <ToolCopyButtons call={call} resolvePath={resolvePath} tokens={tokens} />}
+        <ToolCopyButtons call={call} resolvePath={resolvePath} tokens={tokens} />
       </ToolbarGroup>
     </HoverPreviewHeader>
   );

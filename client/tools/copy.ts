@@ -16,7 +16,8 @@ export function toolCopyPlan(view: ToolCallView, resolve: ResolvePath): CopyPlan
     result: stringifyValue(view.paseo.agentOperation.result), args: view.paseo.agentOperation.arguments });
   if (view.paseo?.catalog) return copyPlan({ kind: "mcp",
     result: stringifyValue(view.paseo.catalog.result), args: view.paseo.catalog.arguments });
-  if (view.paseo?.sendAgentPrompt) return copyPlan({ kind: "mcp",
+  if (view.paseo?.createAgent) return copyPlan({ kind: "agent-prompt", prompt: view.paseo.createAgent.initialPrompt });
+  if (view.paseo?.sendAgentPrompt) return copyPlan({ kind: "agent-prompt", prompt: view.paseo.sendAgentPrompt.prompt,
     result: stringifyValue(view.paseo.sendAgentPrompt.result), args: view.paseo.sendAgentPrompt.arguments });
   if (view.questionData) {
     return copyPlan({ kind: "mcp", args: { questions: view.questionData.questions },

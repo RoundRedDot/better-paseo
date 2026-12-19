@@ -142,8 +142,6 @@ export function RowText({ part, style, ...props }: TextProps & { part: keyof Row
 
 const ACTION_GAP = space.xs;
 
-export const TIMELINE_CARD_ACTION_SLOTS = 3;
-
 export interface DisclosureHeaderProps {
   expanded: boolean;
   onToggle(): void;

@@ -16,6 +16,8 @@ export type CopySource =
   | { kind: "search"; query: string; summary?: string; files?: readonly string[] }
   /** MCP and Paseo calls. */
   | { kind: "mcp"; result?: string; args?: unknown }
+  /** Paseo's agent creation and prompt dispatch: the prompt first, then any dispatch receipt and raw arguments. */
+  | { kind: "agent-prompt"; prompt: string; result?: string; args?: unknown }
   /** One reasoning section, or the whole thought. */
   | { kind: "reasoning"; text: string }
   | { kind: "code"; code: string }
@@ -170,6 +172,12 @@ export function copyPlan(source: CopySource): CopyPlan {
       );
     case "mcp":
       return plan(
+        action("result", "Copy result", source.result),
+        action("args", "Copy arguments", stringifyArgs(source.args)),
+      );
+    case "agent-prompt":
+      return plan(
+        action("prompt", "Copy prompt", source.prompt),
         action("result", "Copy result", source.result),
         action("args", "Copy arguments", stringifyArgs(source.args)),
       );
