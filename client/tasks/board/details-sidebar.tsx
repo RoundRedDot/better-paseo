@@ -17,7 +17,8 @@ import { liftStyle, scaleStyle, surfaceLift } from "../cards/surface-lift";
 import { usePressCue } from "../cards/action-pressable";
 import { hoverFill } from "../hover-fill";
 import { HoverControl } from "../hover-control";
-import { BrandMark, DETAIL_CARD, DetailActionBar, DetailCard, detailGutter, detailScrollProps, outsideIndicator, ProjectIcon, requestInSection, StatusIcon, TagMark, TaskDetailCards, taskTokens, tildePath, type DetailNotice, type TaskTokens } from "../cards";
+import { BrandMark, DETAIL_CARD, DetailActionBar, DetailCard, detailGutter, detailScrollProps, outsideIndicator, ProjectIcon, requestInSection, RoundIcon, StatusIcon, TagMark, TaskDetailCards, taskTokens, tildePath, type DetailNotice, type TaskTokens } from "../cards";
+import { TASK_TOOLBAR_METRICS } from "../toolbar-metrics";
 import { LANE_STATUS, searchMessageKey, taskKey, turnRunning, type LaneId, type TaskCard } from "../model";
 
 import { activeStopChildren } from "../actions/stop-targets";
@@ -151,7 +152,7 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
   const content = (
     <>
       {menu && menuCard ? <SidebarCardMenu board={board} card={menuCard} theme={theme} point={menu.point} onClose={() => setMenu(null)} /> : null}
-      {showStats ? <StatsCard board={board} options={options!} theme={theme} tokens={tokens} onLane={props.onLane} touch={props.touch} tabletSheet={tabletSheet} /> : null}
+      {showStats ? <StatsCard board={board} options={options!} theme={theme} tokens={tokens} onLane={props.onLane} onClose={card === undefined ? props.onSheetClose : undefined} touch={props.touch} tabletSheet={tabletSheet} /> : null}
       {card ? (
         <SidebarDetails
           board={board}
@@ -426,9 +427,10 @@ const SHORT_COLUMN = 640;
 const SHEET_SECTION = { borderWidth: 0, borderRadius: 0, boxShadow: "none" } as const;
 
 /** The board's lanes' counts after the filters, each with its lane's mark; a press shows the lane. */
-function StatsCard(props: { board: BoardController; options: ShownFilterOptions; theme: PluginTheme; tokens: TaskTokens; onLane(lane: LaneId): void; touch: boolean; tabletSheet: boolean }) {
+function StatsCard(props: { board: BoardController; options: ShownFilterOptions; theme: PluginTheme; tokens: TaskTokens; onLane(lane: LaneId): void; onClose?(): void; touch: boolean; tabletSheet: boolean }) {
   const { board, options, tokens } = props;
   const scale = useTasksFontScale();
+  const controls = props.touch ? TASK_TOOLBAR_METRICS.touch : TASK_TOOLBAR_METRICS.desktop;
   const [rowWidth, setRowWidth] = useState(0);
   const [measured, setMeasured] = useState<{ value: number; scale: number; width: number } | null>(null);
   const largestCount = Math.max(0, ...board.laneOrder.map((id) => board.lanes[id].cards.length));
@@ -449,14 +451,27 @@ function StatsCard(props: { board: BoardController; options: ShownFilterOptions;
       gap: 6,
       ...(props.tabletSheet ? { ...SHEET_SECTION, borderBottomWidth: StyleSheet.hairlineWidth } : null),
     }} testID="sidebar-stats">
-      <View style={{ paddingHorizontal: 4, flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-        <View style={{ flexShrink: 0 }}>
-          <RollingTotal board={board} style={{ fontSize: F.lg, lineHeight: HOST_LINE.lg, fontWeight: "600", color: tokens.foreground, fontVariant: ["tabular-nums"] }} />
+      <View style={{ paddingHorizontal: 4, flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "baseline", gap: 8 }}>
+          <View style={{ flexShrink: 0 }}>
+            <RollingTotal board={board} style={{ fontSize: F.lg, lineHeight: HOST_LINE.lg, fontWeight: "600", color: tokens.foreground, fontVariant: ["tabular-nums"] }} />
+          </View>
+          {summary ? (
+            <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: F.sm, lineHeight: HOST_LINE.sm, color: tokens.foregroundMuted }}>
+              {summary}
+            </Text>
+          ) : null}
         </View>
-        {summary ? (
-          <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: F.sm, lineHeight: HOST_LINE.sm, color: tokens.foregroundMuted }}>
-            {summary}
-          </Text>
+        {props.onClose ? (
+          <RoundIcon
+            icon="X"
+            label={board.strings.sidebar.close}
+            size={taskControlHeight(controls.button, scale)}
+            iconSize={props.touch ? controls.icon : taskControlHeight(controls.icon, scale)}
+            tokens={tokens}
+            onPress={props.onClose}
+            testID="sidebar-stats-close"
+          />
         ) : null}
       </View>
       <View testID="sidebar-stats-row" onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)} style={{ flexDirection: "row", gap: 4 }}>

@@ -271,6 +271,7 @@ export function DesktopBoard(props: {
   const inSheet = floating && mode === "sheet";
   const [boardInsets, boardInsetProbe] = useSafeInsets("view");
   const boardArea = useRef<View>(null);
+  const [boardTop, setBoardTop] = useState(0);
   const [bottomClearance, setBottomClearance] = useState(0);
   const hostBottomInset = Math.max(0, (props.screen as PluginScreenProps & { readonly safeAreaInsets?: { readonly bottom: number } }).safeAreaInsets?.bottom ?? 0);
   const safeBottom = Platform.OS === "ios" ? Math.max(hostBottomInset, boardInsets?.bottom ?? 0) : Math.max(hostBottomInset, androidContentBottomPad(0) - bottomClearance);
@@ -879,6 +880,7 @@ export function DesktopBoard(props: {
         testID="tasks-board-area"
         style={{ flex: 1, minHeight: 0, flexDirection: "row", overflow: "hidden" }}
         onLayout={(event) => {
+          setBoardTop(Math.floor(event.nativeEvent.layout.y));
           setBoardWidth(Math.floor(event.nativeEvent.layout.width));
           setBoardHeight(Math.floor(event.nativeEvent.layout.height));
           if (Platform.OS === "android") {
@@ -946,23 +948,7 @@ export function DesktopBoard(props: {
             {sidebar}
           </SidebarColumn>
         ) : null}
-        {mode === "sheet" ? (
-          <BoardSheet
-            ref={sheetRef}
-            area={sheetArea}
-            bottomInset={sheetBottom}
-            fit={sheetFit}
-            open={inSheet}
-            detent={detent}
-            onDetent={setDetent}
-            onShown={setSheetShown}
-            onClose={closeSheet}
-            theme={theme}
-            labels={{ grow: strings.sidebar.sheetGrow, shrink: strings.sidebar.sheetShrink }}
-          >
-            {sidebar}
-          </BoardSheet>
-        ) : !touch ? (
+        {mode === "sheet" ? null : !touch ? (
           <SidebarColumn open={floating} floating width={panelWidth} theme={theme} label={strings.sidebar.resize} fit={fitFloating} onDrag={dragSidebar} onResize={(width) => setPreference((current) => ({ ...current, width }))}>
             {sidebar}
           </SidebarColumn>
@@ -983,6 +969,24 @@ export function DesktopBoard(props: {
           </FloatingSidebar>
         ) : null}
       </View>
+      {mode === "sheet" ? (
+        <BoardSheet
+          ref={sheetRef}
+          area={sheetArea}
+          bottomInset={sheetBottom}
+          fit={sheetFit}
+          open={inSheet}
+          detent={detent}
+          onDetent={setDetent}
+          onShown={setSheetShown}
+          onClose={closeSheet}
+          theme={theme}
+          labels={{ grow: strings.sidebar.sheetGrow, shrink: strings.sidebar.sheetShrink }}
+          clipTop={boardTop}
+        >
+          {sidebar}
+        </BoardSheet>
+      ) : null}
       {menu ? (
         <Pressable
           accessibilityLabel={strings.closeMenu}

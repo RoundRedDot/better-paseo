@@ -56,9 +56,13 @@ describe("board sheet bottom spacing", () => {
       expect(body.shadowOpacity).toBeUndefined();
       expect(clip!.props.pointerEvents).toBe("box-none");
       expect(StyleSheet.flatten(clip!.props.style)).toMatchObject({
-        left: 8, right: 8, bottom: bottomInset, borderBottomLeftRadius: 16, borderBottomRightRadius: 16, overflow: "hidden",
+        top: 0, left: 8, right: 8, bottom: bottomInset, borderBottomLeftRadius: 16, borderBottomRightRadius: 16, overflow: "hidden",
       });
     }
+    const scrim = node("board-sheet-scrim");
+    expect(scrim).toBeDefined();
+    expect(scrim!.props.pointerEvents).toBe("none");
+    expect(StyleSheet.flatten(scrim!.props.style)).toMatchObject({ top: 0, bottom: 0, left: 0, right: 0, zIndex: 18 });
     expect(body).toMatchObject({ height: 592, borderTopLeftRadius: 16, borderTopRightRadius: 16 });
     expect(StyleSheet.flatten(node("board-sheet-grabber")!.props.style)).toMatchObject({ width: 30, height: 4 });
     expect(StyleSheet.flatten(node("board-sheet-content")!.props.style).paddingBottom).toBe(4);

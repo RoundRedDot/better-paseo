@@ -3816,10 +3816,10 @@ describe("Tasks board, desktop", () => {
       const height = () => style("board-sheet-body").height - (timings.sheetValue() as unknown as { __value: number }).__value;
       expect(hostsById("board-sheet-clip")[0]!.props.nativeID).toBe("tasks-board-sheet-clip");
       expect(style("board-sheet-clip")).toMatchObject({ left: 8, right: 8, bottom: inset - clearance + 4 });
-      if (os === "android") {
-        expect(hostsById("board-sheet-scrim")[0]?.props.pointerEvents).toBe("none");
-        expect(style("board-sheet-scrim").zIndex).toBeLessThan(style("board-sheet-shadow").zIndex);
-      }
+      expect(hostsById("board-sheet-scrim")[0]?.props.pointerEvents).toBe("none");
+      expect(style("board-sheet-scrim")).toMatchObject({ top: 0, bottom: 0, left: 0, right: 0 });
+      expect(style("board-sheet-scrim").zIndex).toBeLessThan(style("board-sheet-shadow").zIndex);
+      expect(hostsById("sidebar-stats-close")).toHaveLength(1);
       expect(height()).toBe(Math.round(usable * 0.58));
       expect(style("sidebar-stats")).toMatchObject({ borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth });
       expect(style("sidebar-groups")).toMatchObject({ borderRadius: 0, borderWidth: 0 });
@@ -3840,6 +3840,28 @@ describe("Tasks board, desktop", () => {
       }
     } finally {
       safeArea.mockRestore();
+      timings.restore();
+    }
+  });
+
+  it.each(["ios", "android", "web"] as const)("on %s closes the overview sheet from its top-right button and keeps the scrim across the board", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const timings = holdTimings();
+    try {
+      act(() => { renderer = TestRenderer.create(screen(false)); });
+      layOut(600, 760);
+      act(() => hostsById("tasks-board-area")[0]!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 40, width: 600, height: 760 } } }));
+      toggleSidebarControl();
+      mountFrames();
+      timings.finish(timings.slide().at(-1)!);
+      expect(hostsById("board-sheet-scrim")).toHaveLength(1);
+      expect(StyleSheet.flatten(hostsById("board-sheet-scrim")[0]!.props.style)).toMatchObject({ top: 0, bottom: 0, left: 0, right: 0 });
+      if (os !== "web") expect(StyleSheet.flatten(hostsById("board-sheet-clip")[0]!.props.style).top).toBe(40);
+      const close = hostsById("sidebar-stats-close")[0]!;
+      act(() => close.props.onPress());
+      timings.finish(timings.slide().at(-1)!);
+      expect(hostsById("board-sheet")).toHaveLength(0);
+    } finally {
       timings.restore();
     }
   });

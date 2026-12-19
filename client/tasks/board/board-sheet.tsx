@@ -1,5 +1,5 @@
 import { SidebarFileBleed } from "../../details/file-preview";
-import { SHEET_CORNER, SHEET_HANDLE, SHEET_SURFACE_INSET, TABLET_SHEET, panelShadow } from "../../ui/tokens/sheet";
+import { FLOATING_SCRIM, SHEET_CORNER, SHEET_HANDLE, SHEET_SURFACE_INSET, TABLET_SHEET, panelShadow } from "../../ui/tokens/sheet";
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { Animated, PanResponder, Platform, Pressable, View, type GestureResponderEvent } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -59,6 +59,8 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
   onClose(): void;
   theme: PluginTheme;
   labels: { grow: string; shrink: string };
+  /** Distance from the board root's top to the lanes area, keeping the sheet clip below the toolbar while the scrim covers the whole pane. */
+  clipTop?: number;
   children: React.ReactNode;
 }>(function BoardSheet(props, ref) {
   const reduced = useReducedMotion();
@@ -436,24 +438,38 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
       </Animated.View>
     </Animated.View>
   );
-  if (!tokens) return panel;
+  const scrim = (
+    <Animated.View
+      testID="board-sheet-scrim"
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        top: 0,
+        bottom: 0,
+        left: 0,
+        right: 0,
+        zIndex: 18,
+        backgroundColor: FLOATING_SCRIM,
+        opacity: Animated.add(shift, slide).interpolate({
+          inputRange: [0, Math.max(1, full * 0.5), Math.max(2, full)],
+          outputRange: [1, 1, 0],
+          extrapolate: "clamp",
+        }),
+      }}
+    />
+  );
+  if (!tokens) {
+    return (
+      <>
+        {scrim}
+        {panel}
+      </>
+    );
+  }
+  const clipTop = props.clipTop ?? 0;
   return (
     <>
-      {Platform.OS === "android" ? (
-        <Animated.View
-          testID="board-sheet-scrim"
-          pointerEvents="none"
-          style={{
-            position: "absolute", top: 0, bottom: 0, left: 0, right: 0, zIndex: 18,
-            backgroundColor: "black",
-            opacity: Animated.add(shift, slide).interpolate({
-              inputRange: [0, Math.max(1, full * 0.5), Math.max(2, full)],
-              outputRange: [0.2, 0.2, 0],
-              extrapolate: "clamp",
-            }),
-          }}
-        />
-      ) : null}
+      {scrim}
       {/* Match the exposed height with the same native values that slide the body under the clip. */}
       <Animated.View
         testID="board-sheet-shadow"
@@ -477,7 +493,7 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
         pointerEvents="box-none"
         style={{
           position: "absolute",
-          top: 0,
+          top: clipTop,
           left: TABLET_SHEET.sideGap,
           right: TABLET_SHEET.sideGap,
           bottom: props.bottomInset,
