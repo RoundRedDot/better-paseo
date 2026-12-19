@@ -979,7 +979,7 @@ export function CornerBadge(props: { count: number; theme: PluginTheme; ringColo
       pointerEvents="none"
       style={{ position: "absolute", ...props.style, minWidth: size, height: size, paddingHorizontal: 2, borderRadius: size / 2, backgroundColor: colors.foregroundMuted, borderWidth: 1, borderColor: props.ringColor ?? colors.surface0, alignItems: "center", justifyContent: "center" }}
     >
-      <Text testID={props.testID} style={{ fontSize: 8, lineHeight: 10, includeFontPadding: false, fontWeight: "600", fontVariant: ["tabular-nums"], color: colors.surface0 }}>
+      <Text testID={props.testID} numberOfLines={1} style={{ fontSize: 8, lineHeight: 10, includeFontPadding: false, fontWeight: "600", fontVariant: ["tabular-nums"], color: colors.surface0 }}>
         {props.count > 99 ? "99+" : props.count}
       </Text>
     </View>

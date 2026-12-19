@@ -8,7 +8,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import "./helpers/quiet-renderer";
-import { hostChildren, measureHostTree } from "./helpers/yoga-host-layout";
+import { estimateTextWidth, hostChildren, measureHostTree } from "./helpers/yoga-host-layout";
 import * as todoSummary from "../../client/tasks/data/todo-summary";
 
 vi.mock("react-native", async () => {
@@ -1654,6 +1654,50 @@ describe("F1: Web switch Space activation", () => {
     expect(StyleSheet.flatten(hostParentOf(hostsById("subtasks-toggle-count")[0]!)!.props.style).borderColor).toBe("#ffffff");
     act(() => hostsById("subtasks-toggle")[0]!.props.onPress());
     expect(hostsById("subtasks-toggle-count")).toHaveLength(0);
+  });
+
+  it.each(["ios", "android"].flatMap((os) => [14, 15, 21].map((base) => ({ os, base }))))("fits the 99+ corner badge on tablet toolbar buttons without clipping on $os at UI $base", ({ os, base }) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const handle = (data as unknown as { __handle: { lanes: Record<string, { cards: TaskCard[] }>; byId: Map<string, TaskCard> } }).__handle;
+    const saved = handle.lanes.running!.cards;
+    const parent = saved[0]!;
+    const subtasks = Array.from({ length: 101 }, (_, index) => ({
+      ...parent,
+      id: `hidden-subtask-${index}`,
+      title: `Subtask ${index}`,
+      children: [],
+      parent: { id: parent.id, title: parent.title, missing: false, archived: false },
+    }));
+    const parentWithChildren = {
+      ...parent,
+      children: [
+        ...parent.children,
+        ...subtasks.map((card) => ({ id: card.id, title: card.title, status: "running" as const, provider: card.provider, lane: "running" as const, timing: card.timing })),
+      ],
+    };
+    handle.lanes.running!.cards = [parentWithChildren, ...saved.slice(1), ...subtasks];
+    handle.byId.set(parent.id, parentWithChildren);
+    for (const card of subtasks) handle.byId.set(card.id, card);
+    try {
+      act(() => { renderer = TestRenderer.create(screen(false, undefined, { ...(theme as object), typography: { fontSize: { ui: base } } })); });
+      layOut(800);
+      act(() => hostsById("subtasks-toggle")[0]!.props.onPress());
+      const button = hostsById("subtasks-toggle")[0]!;
+      const countText = hostsById("subtasks-toggle-count")[0]!;
+      expect(textOf(countText)).toBe("99+");
+      expect(countText.props.numberOfLines).toBe(1);
+      const frames = measureHostTree(button, { width: 80, wrapText: true });
+      const countFrame = frames.get(countText)!;
+      const badgeFrame = frames.get(hostParentOf(countText)!)!;
+      const style = StyleSheet.flatten(countText.props.style);
+      const fontSize = typeof style.fontSize === "number" ? style.fontSize : 8;
+      expect(countFrame.width).toBeGreaterThanOrEqual(estimateTextWidth("99+", fontSize));
+      expect(badgeFrame.width).toBeGreaterThanOrEqual(countFrame.width + 6);
+    } finally {
+      handle.lanes.running!.cards = saved;
+      handle.byId.set(parent.id, parent);
+      for (const card of subtasks) handle.byId.delete(card.id);
+    }
   });
 
   it.each(["selected", "virtual"])("gives a focused BarSwitch Space while a card is %s", (mode) => {
