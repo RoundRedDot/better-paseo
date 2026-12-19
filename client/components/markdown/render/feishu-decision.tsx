@@ -10,6 +10,7 @@ import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens } fr
 import { SelectionTranslationContext } from "../../../translation/selection";
 import { translationOffered, useTranslationSettingsState } from "../../../translation/settings-store";
 import { ChatComposerContext, NoComposerContext, composerQuoteText } from "../../../ui/chat-composer";
+import { contentTextProps, contentTextStyle } from "../../../ui/content-text";
 import { SelectableText } from "../../../ui/prose-text";
 import { TimelineCardToolbar } from "../../../ui/timeline-card";
 import { TYPE } from "../../../ui/tokens/typography";
@@ -87,11 +88,14 @@ export function parseFeishuDecision(token: Tokens.Code): Decision | null {
   return { question, options, ownerOnly };
 }
 
-function FeishuDecisionOption({ label, selected, touch, tokens, language, onPress }: {
+function FeishuDecisionOption({ label, selected, touch, tokens, fontFamily, fontSize, lineHeight, language, onPress }: {
   label: string;
   selected: boolean;
   touch: boolean;
   tokens: ExtendedThemeTokens;
+  fontFamily: string | undefined;
+  fontSize: number;
+  lineHeight: number;
   language: SettingsLanguagePreference;
   onPress(): void;
 }) {
@@ -104,8 +108,6 @@ function FeishuDecisionOption({ label, selected, touch, tokens, language, onPres
   const hoverBorder = mixBorder(tokens.v2.border, tokens.foregroundMuted, 0.35);
   const accentText = readableOn(tokens.accent, [selectedBg, restBg, tokens.v2.surface1], tokens.foreground);
   const showCue = selected || (!touch && hovered);
-  const fontSize = touch ? 15 : 14;
-  const lineHeight = touch ? 21 : 20;
 
   return (
     <Pressable
@@ -130,15 +132,15 @@ function FeishuDecisionOption({ label, selected, touch, tokens, language, onPres
     >
       <QuestionSelectionMark multiSelect={false} selected={selected} size={16}
         accent={tokens.accent} accentForeground={tokens.accentForeground} muted={tokens.foregroundMuted} />
-      <Text selectable={false} style={{
+      <Text selectable={false} {...contentTextProps()} style={[{
         flex: 1,
         minWidth: 0,
-        fontFamily: tokens.fontUi,
+        fontFamily,
         fontSize,
         lineHeight,
         fontWeight: selected ? "600" : "400",
         color: tokens.foreground,
-      }}>{label}</Text>
+      }, contentTextStyle()]}>{label}</Text>
       {showCue ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
           <HostIcon name={selected ? "Check" : "CornerDownRight"} size={13} color={selected ? accentText : tokens.foregroundMuted} />
@@ -162,8 +164,13 @@ export function FeishuDecisionCard({ decision, source, context }: {
   source: string;
   context: RenderContext;
 }) {
-  const { tokens } = context;
+  const { tokens, metrics } = context;
   const { language } = useEnhancerPreferences();
+  const bodyFont = metrics.mono ? tokens.fontMono : tokens.fontUi;
+  const promptSize = metrics.bodySize;
+  const promptLineHeight = metrics.bodyLineHeight;
+  const secondarySize = metrics.cellSize;
+  const secondaryLineHeight = metrics.cellLineHeight;
   const [raw, setRaw] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const cardRef = useRef<View>(null);
@@ -249,20 +256,20 @@ export function FeishuDecisionCard({ decision, source, context }: {
                   {group ? <InlineTranslationNoticeWithTokens state={group} tokens={tokens} /> : null}
                   <View style={{ gap: 4 }}>
                     {split.context ? (
-                      <SelectableText style={{
-                        fontFamily: tokens.fontUi,
-                        fontSize: touch ? 15 : 14,
-                        lineHeight: touch ? 22 : 20,
+                      <SelectableText {...contentTextProps()} style={[{
+                        fontFamily: bodyFont,
+                        fontSize: secondarySize,
+                        lineHeight: secondaryLineHeight,
                         color: tokens.foregroundMuted,
-                      }}>{split.context}</SelectableText>
+                      }, contentTextStyle()]}>{split.context}</SelectableText>
                     ) : null}
-                    <SelectableText style={{
-                      fontFamily: tokens.fontUi,
-                      fontSize: touch ? 16 : 15,
-                      lineHeight: touch ? 23 : 22,
+                    <SelectableText {...contentTextProps()} style={[{
+                      fontFamily: bodyFont,
+                      fontSize: promptSize,
+                      lineHeight: promptLineHeight,
                       fontWeight: "600",
                       color: tokens.foreground,
-                    }}>{split.prompt}</SelectableText>
+                    }, contentTextStyle()]}>{split.prompt}</SelectableText>
                   </View>
                   <View accessibilityRole="radiogroup" accessibilityLabel={split.prompt} style={{ gap: 6 }}>
                     {decision.options.map((option, index) => {
@@ -274,6 +281,9 @@ export function FeishuDecisionCard({ decision, source, context }: {
                           selected={selectedIndex === index}
                           touch={touch}
                           tokens={tokens}
+                          fontFamily={bodyFont}
+                          fontSize={secondarySize}
+                          lineHeight={secondaryLineHeight}
                           language={language}
                           onPress={() => chooseOption(index, option)}
                         />

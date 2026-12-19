@@ -26,6 +26,7 @@ import { resetTranslationStoreForTests } from "../../client/translation/store";
 import { ChatComposerContext, NoComposerContext } from "../../client/ui/chat-composer";
 import { splitFeishuQuestion } from "../../client/components/markdown/render/feishu-decision";
 import { firstLinePosition } from "../../client/components/markdown/render/first-line";
+import { StyleSheet } from "react-native";
 import { variantMetrics } from "../../client/components/markdown/render/styles";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
@@ -217,6 +218,80 @@ describe("Feishu decision in a reply", () => {
     expect(opening(fence(JSON.stringify({ question: "长".repeat(1000), options })))).toBe("card");
     expect(opening(fence("{"))).toBeNull();
     expect(opening(fence(source).slice(0, -4))).toBeNull();
+  });
+
+  it("derives question, context, and choice text sizes from host typography instead of hardcoded pixels", () => {
+    const renderWithContentSize = (contentSize: number, variant: "document" | "compact" | "terminal" = "document") => {
+      const scaledTokens = buildThemeTokens(
+        {
+          surface0: "#fff", surface1: "#f5f5f5", surface2: "#eee", border: "#ddd",
+          foreground: "#111", foregroundMuted: "#666", accent: "#00f", accentForeground: "#fff",
+          statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20",
+        },
+        undefined,
+        { platform: "ios", theme: { fontSize: { base: 14, content: contentSize, code: 12 } } },
+      );
+      act(() => {
+        renderer = TestRenderer.create(
+          React.createElement(MarkdownView, {
+            text: fence(source),
+            tokens: scaledTokens,
+            variant,
+            replyGutter: 28,
+          }),
+        );
+      });
+      const styleOf = (text: string) => {
+        const node = renderer.root.find((candidate) => String(candidate.type) === "Text" && candidate.props.children === text);
+        return StyleSheet.flatten(node.props.style);
+      };
+      const result = {
+        context: styleOf(questionContext),
+        prompt: styleOf(questionPrompt),
+        option: styleOf(options[0]!),
+      };
+      act(() => renderer.unmount());
+      return result;
+    };
+
+    platform.__rnMockOS = "ios";
+    const small = renderWithContentSize(12);
+    const smallMetrics = variantMetrics("document", 12);
+    expect(small.prompt).toMatchObject({ fontSize: smallMetrics.bodySize, lineHeight: smallMetrics.bodyLineHeight });
+    expect(small.context).toMatchObject({ fontSize: smallMetrics.cellSize, lineHeight: smallMetrics.cellLineHeight });
+    expect(small.option).toMatchObject({ fontSize: smallMetrics.cellSize, lineHeight: smallMetrics.cellLineHeight });
+
+    const large = renderWithContentSize(18);
+    const largeMetrics = variantMetrics("document", 18);
+    expect(large.prompt).toMatchObject({ fontSize: largeMetrics.bodySize, lineHeight: largeMetrics.bodyLineHeight });
+    expect(large.context).toMatchObject({ fontSize: largeMetrics.cellSize, lineHeight: largeMetrics.cellLineHeight });
+    expect(large.option).toMatchObject({ fontSize: largeMetrics.cellSize, lineHeight: largeMetrics.cellLineHeight });
+    expect(large.prompt.fontSize).toBeGreaterThan(small.prompt.fontSize!);
+    expect(large.option.fontSize).toBeGreaterThan(small.option.fontSize!);
+
+    const terminal = renderWithContentSize(14, "terminal");
+    const terminalMetrics = variantMetrics("terminal", 14);
+    expect(terminal.prompt).toMatchObject({ fontSize: terminalMetrics.bodySize, lineHeight: terminalMetrics.bodyLineHeight });
+    expect(terminal.option).toMatchObject({ fontSize: terminalMetrics.cellSize, lineHeight: terminalMetrics.cellLineHeight });
+
+    // Android content text disables OS double-scaling just like prose blocks.
+    platform.__rnMockOS = "android";
+    const androidTokens = buildThemeTokens(
+      {
+        surface0: "#fff", surface1: "#f5f5f5", surface2: "#eee", border: "#ddd",
+        foreground: "#111", foregroundMuted: "#666", accent: "#00f", accentForeground: "#fff",
+        statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20",
+      },
+      undefined,
+      { platform: "android", theme: { fontSize: { base: 14, content: 14, code: 12 } } },
+    );
+    act(() => {
+      renderer = TestRenderer.create(
+        React.createElement(MarkdownView, { text: fence(source), tokens: androidTokens, variant: "document", replyGutter: 28 }),
+      );
+    });
+    const androidOption = renderer.root.find((candidate) => String(candidate.type) === "Text" && candidate.props.children === options[0]!);
+    expect(androidOption.props.allowFontScaling).toBe(false);
   });
 
   it("waits for the closing fence and defaults to owner-only badge", () => {
