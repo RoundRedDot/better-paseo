@@ -1514,7 +1514,14 @@ describe("TaskCardView hover hints", () => {
       expect(await show("status", { left: 112, top: 80, width: 16, height: 20 })).toBe("状态：运行中");
       expect(await show("title", { left: 134, top: 80, width: 260, height: 40 })).toBe(props("sample-running").card.title);
       expect(openDetailsLayer).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ isConnected: true }), "below");
+      const titleHint = hint()[0]!;
+      expect(titleHint.props.pointerEvents).toBe("auto");
+      const titleScroll = root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-hint-scroll");
+      expect(titleScroll.props.showsVerticalScrollIndicator).toBe(true);
+      expect(titleScroll.props.dataSet).toEqual({ bcdetails: "visible" });
+      expect((titleScroll.props.style as { maxHeight?: number }).maxHeight).toBeLessThanOrEqual(280);
       expect(await show("timer", { left: 180, top: 230, width: 60, height: 18 })).toBe("本轮已运行：12m 30s");
+      expect(root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-hint-scroll")).toHaveLength(0);
       expect(await show("subtasks", { left: 112, top: 166, width: 80, height: 20 })).toBe("3 个子任务：2 运行中 · 1 已完成");
 
       // Touch has no hover, and leaving the card closes the hint.
@@ -1531,6 +1538,71 @@ describe("TaskCardView hover hints", () => {
       const waiting = { ...separate.card, waitingOnSubtasks: true, waitingOn: 2, stoppable: false };
       await act(async () => renderer.update(React.createElement(TaskCardView, { ...separate, card: waiting })));
       expect(await show("status", { left: 112, top: 80, width: 16, height: 20 })).toBe("状态：运行中\n等待 2 项完成");
+      await act(async () => renderer.unmount());
+      expect(listeners.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a scrollable card title hover popover open while moving into it and closes after leaving", async () => {
+    vi.useFakeTimers();
+    try {
+      const { card: host, listeners } = fakeCard("task-card-sample-running");
+      const layerListeners = new Map<string, (event: unknown) => void>();
+      const docListeners = new Map<string, (event: unknown) => void>();
+      const layerInner = {};
+      const layerNode = {
+        contains: (target: unknown) => target === layerNode || target === layerInner,
+        addEventListener: (type: string, handler: (event: unknown) => void) => layerListeners.set(type, handler),
+        removeEventListener: (type: string) => layerListeners.delete(type),
+        ownerDocument: {
+          addEventListener: (type: string, handler: (event: unknown) => void) => docListeners.set(type, handler),
+          removeEventListener: (type: string) => docListeners.delete(type),
+        },
+      };
+      const base = props("sample-running");
+      const longTitle = "Long card title ".repeat(60);
+      let renderer!: TestRenderer.ReactTestRenderer;
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(TaskCardView, { ...base, card: { ...base.card, title: longTitle } }), {
+          createNodeMock: (node) => {
+            const nodeProps = node.props as Record<string, unknown>;
+            if (nodeProps.testID === "task-card-sample-running") return host;
+            if (nodeProps.pointerEvents === "auto" && !nodeProps.testID) return layerNode;
+            return { props: nodeProps };
+          },
+        });
+      });
+      const hint = () => renderer.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-hint");
+      const titleMark = mark("title", { left: 134, top: 80, width: 260, height: 40 });
+      await act(async () => listeners.get("pointerover")!({ pointerType: "mouse", target: titleMark }));
+      await act(async () => { vi.advanceTimersByTime(400); });
+      expect(hint()).toHaveLength(1);
+
+      // Moving from the title into the popover keeps it open and allows wheel scrolling inside.
+      await act(async () => listeners.get("pointerleave")!({ relatedTarget: layerInner }));
+      await act(async () => layerListeners.get("pointerenter")!({}));
+      const stopPropagation = vi.fn();
+      await act(async () => layerListeners.get("wheel")!({ target: layerInner, stopPropagation }));
+      expect(stopPropagation).toHaveBeenCalledOnce();
+      await act(async () => listeners.get("wheel")!({ target: layerInner }));
+      await act(async () => docListeners.get("scroll")!({ target: layerInner }));
+      await act(async () => { vi.advanceTimersByTime(200); });
+      expect(hint()).toHaveLength(1);
+
+      // Scrolling outside the popover closes it immediately.
+      await act(async () => docListeners.get("scroll")!({ target: {} }));
+      expect(hint()).toHaveLength(0);
+
+      // Re-opening after outside close works when hovering the title again, and leaving closes after grace period.
+      await act(async () => listeners.get("pointerover")!({ pointerType: "mouse", target: titleMark }));
+      await act(async () => { vi.advanceTimersByTime(400); });
+      expect(hint()).toHaveLength(1);
+      await act(async () => layerListeners.get("pointerleave")!({ relatedTarget: {} }));
+      await act(async () => { vi.advanceTimersByTime(140); });
+      expect(hint()).toHaveLength(0);
+
       await act(async () => renderer.unmount());
       expect(listeners.size).toBe(0);
     } finally {

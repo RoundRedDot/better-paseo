@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, Platform, View } from "react-native";
+import { Animated, Platform, ScrollView, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { fadeGradientStyle } from "../../ui/fade-gradient";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
@@ -8,6 +8,7 @@ import { MOTION } from "../board/board-style";
 import type { TasksLanguage } from "../i18n";
 import { TaskText as Text, HOST_FONT as F } from "../typography";
 import { tipProps } from "./card-hints";
+import { detailScrollProps } from "./detail-scrollbar";
 import { foldStrings } from "./fold-strings";
 import type { TaskTokens } from "./tokens";
 
@@ -52,6 +53,12 @@ export function FoldedText(props: {
    * under the text; such a caller opens and closes the fold at once.
    */
   animate?: boolean;
+  /**
+   * Maximum height once expanded. When measured content exceeds this cap, the
+   * expanded body scrolls vertically inside the cap instead of pushing fixed
+   * chrome (such as detail tabs) off screen.
+   */
+  expandedMaxHeight?: number;
   onToggle(): void;
   children: React.ReactNode;
 }) {
@@ -103,18 +110,35 @@ export function FoldedText(props: {
   }, [props.expanded, long, reduced, progress, measured]);
   const folded = long && !props.expanded;
   const overflow = clipOverflow();
-  const style = !long || (props.expanded && (restsOpen || reduced || height === null)) ? null
+  const expandedCap = props.expandedMaxHeight !== undefined && props.expandedMaxHeight > 0 ? Math.max(limit, props.expandedMaxHeight) : undefined;
+  const scrollable = long && props.expanded && expandedCap !== undefined && height !== null && height > expandedCap;
+  const expandedTarget = height === null ? limit : expandedCap !== undefined ? Math.min(height, expandedCap) : height;
+  const style = !long || (props.expanded && !scrollable && (restsOpen || reduced || height === null)) ? null
+    : scrollable && (restsOpen || reduced) ? { maxHeight: expandedCap, overflow: "hidden" as const }
     : reduced || height === null ? { maxHeight: limit, overflow }
-    : { maxHeight: progress.interpolate({ inputRange: [0, 1], outputRange: [Math.min(limit, height), height] }), overflow };
+    : { maxHeight: progress.interpolate({ inputRange: [0, 1], outputRange: [Math.min(limit, height), expandedTarget] }), overflow };
   const exactTotal = props.total !== undefined && props.total > 0 ? props.total : undefined;
   const showRow = long && (exactTotal !== undefined || (height !== null && height > 0));
   const toggleLabel = props.expanded ? words.showLess : words.showAll(exactTotal);
+  const measuredBody = (
+    <View testID={`${props.id}-measure`} onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
+      {props.children}
+    </View>
+  );
   return (
     <View>
       <Animated.View style={style} testID={`${props.id}-text`}>
-        <View testID={`${props.id}-measure`} onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
-          {props.children}
-        </View>
+        {scrollable ? (
+          <ScrollView
+            nestedScrollEnabled
+            style={{ maxHeight: expandedCap }}
+            contentContainerStyle={Platform.OS === "web" ? { paddingRight: 4 } : undefined}
+            {...detailScrollProps("visible")}
+            testID={`${props.id}-scroll`}
+          >
+            {measuredBody}
+          </ScrollView>
+        ) : measuredBody}
         {folded ? (
           // A heading, image, or code block cuts the bottom anywhere: fade it out smoothly.
           <View

@@ -882,6 +882,10 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
   const [foldedTitle, setFoldedTitle] = useState<{ id: string; open: boolean }>({ id: card.id, open: false });
   const titleOpen = foldedTitle.id === card.id && foldedTitle.open;
   const titleLine = Math.round(HOST_LINE.base * useTasksFontScale());
+  const windowHeight = useWindowDimensions().height;
+  // Fixed headers outside a scroller must cap an expanded title so tabs and messages stay reachable and the title itself scrolls.
+  const fixedHeader = (props.tabs === true && !props.scrollHeader) || props.scrollBody === true;
+  const titleExpandedMaxHeight = fixedHeader ? Math.max(TITLE_LINES * titleLine, Math.min(TITLE_EXPANDED_MAX_HEIGHT, Math.round((windowHeight > 0 ? windowHeight : 900) * TITLE_EXPANDED_VIEWPORT_RATIO))) : undefined;
   useEffect(() => {
     if (titleUpdate.state === "done" && shownTitle === titleUpdate.title) effectiveTitleUpdates?.showUndo(card.id);
   }, [titleUpdate, shownTitle, card.id, effectiveTitleUpdates]);
@@ -1048,6 +1052,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
                 line={titleLine}
                 limit={TITLE_LINES}
                 expanded={titleOpen}
+                expandedMaxHeight={titleExpandedMaxHeight}
                 fadeColor={tokens.card.background}
                 touch={touch}
                 onToggle={() => setFoldedTitle({ id: card.id, open: !titleOpen })}
@@ -2102,6 +2107,9 @@ function repeatsFirstPrompt(human: LastHumanMessage | undefined, first: FirstPro
 const PROMPT_LINES = 10;
 /** A card's title folds after five lines; anything shorter stays whole. */
 const TITLE_LINES = 5;
+/** Maximum height for an expanded title inside a fixed detail header before it scrolls internally. */
+const TITLE_EXPANDED_MAX_HEIGHT = 240;
+const TITLE_EXPANDED_VIEWPORT_RATIO = 0.35;
 
 /**
  * Text read from the task's timeline: the first prompt in full (the title

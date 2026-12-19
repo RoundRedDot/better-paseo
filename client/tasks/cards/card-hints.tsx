@@ -1,9 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { Platform, StyleSheet, View, type ViewProps, type ViewStyle } from "react-native";
+import { Platform, ScrollView, StyleSheet, View, useWindowDimensions, type ViewProps, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_LINE, HOST_FONT as F, TASK_MONO } from "../typography";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { DESKTOP_OVERLAY } from "../../ui/tokens/motion";
+import { detailScrollProps } from "./detail-scrollbar";
 import { tipChrome } from "./panel";
 import { openToolbarDetailsLayer } from "../../web";
 
@@ -20,6 +21,11 @@ import { openToolbarDetailsLayer } from "../../web";
 
 /** How long a pointer rests on a mark before its hint shows, as the toolbars' names. */
 export const HINT_DELAY_MS = 400;
+/** Grace period when moving from a title mark into its scrollable hover popover. */
+const LEAVE_GRACE_MS = 140;
+/** Maximum height of a lifted card title hover popover before it scrolls internally. */
+export const TITLE_HINT_MAX_HEIGHT = 280;
+const TITLE_HINT_VIEWPORT_RATIO = 0.45;
 /** The hint's distance from the card's edges and from its mark. */
 const EDGE = 6;
 const GAP = 4;
@@ -95,6 +101,7 @@ interface Shown {
   text: string;
   place: HintPlace;
   titleAnchor: Element | null;
+  scrollable?: boolean;
 }
 
 /** The card's hint layer: render it last in the card, with the card's root and its texts. */
@@ -146,7 +153,11 @@ function HintLayer(props: {
   popover?: boolean;
 }) {
   const [shown, setShown] = useState<Shown | null>(null);
+  const shownRef = useRef<Shown | null>(null);
+  shownRef.current = shown;
+  const targetRef = useRef<Element | null>(null);
   const titleLayer = useRef<View>(null);
+  const windowHeight = useWindowDimensions().height;
   useLayoutEffect(() => {
     if (!shown?.titleAnchor) return;
     return openToolbarDetailsLayer(titleLayer.current, shown.titleAnchor, "below");
@@ -156,20 +167,49 @@ function HintLayer(props: {
   read.current = props.read;
   const reducedMotion = useReducedMotion();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const clearCloseTimer = () => {
+    clearTimeout(closeTimer.current);
+    closeTimer.current = undefined;
+  };
   useEffect(() => {
     const card = root.current as unknown as HTMLElement | null;
     if (Platform.OS !== "web" || !card?.addEventListener) return;
-    let target: Element | null = null;
+    targetRef.current = null;
+    const insideTitleLayer = (eventTarget: EventTarget | null) => {
+      const layer = titleLayer.current as unknown as HTMLElement | null;
+      return Boolean(layer && eventTarget && typeof layer.contains === "function" && layer.contains(eventTarget as Node));
+    };
     const close = () => {
       clearTimeout(timer.current);
+      clearCloseTimer();
       setShown(null);
+    };
+    const scheduleClose = () => {
+      clearTimeout(timer.current);
+      clearCloseTimer();
+      closeTimer.current = setTimeout(() => {
+        targetRef.current = null;
+        setShown(null);
+      }, LEAVE_GRACE_MS);
     };
     const over = (event: PointerEvent) => {
       if (event.pointerType === "touch") return;
+      if (shownRef.current?.scrollable && insideTitleLayer(event.target)) {
+        clearCloseTimer();
+        return;
+      }
       const found = (event.target as Element | null)?.closest?.(`[data-${attribute}]`) ?? null;
       const next = found && card.contains(found) ? found : null;
-      if (next === target) return;
-      target = next;
+      if (next === targetRef.current) {
+        if (next) clearCloseTimer();
+        return;
+      }
+      if (!next && shownRef.current?.scrollable) {
+        scheduleClose();
+        return;
+      }
+      targetRef.current = next;
       close();
       if (!next) return;
       timer.current = setTimeout(() => {
@@ -179,41 +219,113 @@ function HintLayer(props: {
         const mark = next.getBoundingClientRect();
         // Absolute children sit inside the card's border.
         const anchor = { left: mark.left - box.left - card.clientLeft, top: mark.top - box.top - card.clientTop, width: mark.width, height: mark.height };
-        const lift = popover || (attribute === "bchint" && ["title", "permission-question"].includes(next.getAttribute("data-bchint") ?? ""));
+        const key = next.getAttribute("data-bchint") ?? "";
+        const scrollable = attribute === "bchint" && key === "title";
+        const lift = popover || (attribute === "bchint" && ["title", "permission-question"].includes(key));
         const placed = place(anchor, { width: card.clientWidth, height: card.clientHeight });
         // A lifted popover aligns to its anchor and clamps to the viewport rather than the card.
         const clamped = popover ? { ...placed, maxWidth: Math.max(placed.maxWidth, 240) } : placed;
-        setShown({ text, place: clamped, titleAnchor: lift ? next : null });
+        setShown({ text, place: clamped, titleAnchor: lift ? next : null, scrollable });
       }, HINT_DELAY_MS);
     };
-    const leave = () => {
-      target = null;
+    const leave = (event?: PointerEvent) => {
+      if (shownRef.current?.scrollable) {
+        if (event && insideTitleLayer(event.relatedTarget)) {
+          clearCloseTimer();
+          return;
+        }
+        scheduleClose();
+        return;
+      }
+      targetRef.current = null;
+      close();
+    };
+    const onPointerDown = (event: Event) => {
+      if (shownRef.current?.scrollable && insideTitleLayer(event.target)) return;
+      close();
+    };
+    const onClick = (event: Event) => {
+      if (shownRef.current?.scrollable && insideTitleLayer(event.target)) return;
+      close();
+    };
+    const onWheel = (event: Event) => {
+      if (shownRef.current?.scrollable && insideTitleLayer(event.target)) return;
+      close();
+    };
+    const onScroll = (event: Event) => {
+      if (shownRef.current?.scrollable && insideTitleLayer(event.target)) return;
       close();
     };
     // A press or a scroll ends the hint; the same mark shows it again only once the pointer leaves it.
     card.addEventListener("pointerover", over);
     card.addEventListener("pointerleave", leave);
-    card.addEventListener("pointerdown", close);
-    card.addEventListener("click", close);
-    card.addEventListener("wheel", close, { passive: true });
-    card.addEventListener("scroll", close, true);
+    card.addEventListener("pointerdown", onPointerDown);
+    card.addEventListener("click", onClick);
+    card.addEventListener("wheel", onWheel, { passive: true });
+    card.addEventListener("scroll", onScroll, true);
     return () => {
       clearTimeout(timer.current);
+      clearCloseTimer();
       card.removeEventListener("pointerover", over);
       card.removeEventListener("pointerleave", leave);
-      card.removeEventListener("pointerdown", close);
-      card.removeEventListener("click", close);
-      card.removeEventListener("wheel", close);
-      card.removeEventListener("scroll", close, true);
+      card.removeEventListener("pointerdown", onPointerDown);
+      card.removeEventListener("click", onClick);
+      card.removeEventListener("wheel", onWheel);
+      card.removeEventListener("scroll", onScroll, true);
     };
   }, [root, attribute, place, popover]);
+  useEffect(() => {
+    if (Platform.OS !== "web" || !shown?.scrollable) return;
+    const layer = titleLayer.current as unknown as HTMLElement | null;
+    if (!layer?.addEventListener) return;
+    const onEnter = () => clearCloseTimer();
+    const onLeave = (event: PointerEvent) => {
+      if (shown.titleAnchor && event.relatedTarget && typeof shown.titleAnchor.contains === "function" && shown.titleAnchor.contains(event.relatedTarget as Node)) return;
+      clearCloseTimer();
+      closeTimer.current = setTimeout(() => {
+        targetRef.current = null;
+        setShown(null);
+      }, LEAVE_GRACE_MS);
+    };
+    const stopPropagation = (event: Event) => event.stopPropagation();
+    const doc = layer.ownerDocument;
+    const onOutsideScroll = (event: Event) => {
+      if (event.target && typeof layer.contains === "function" && layer.contains(event.target as Node)) return;
+      clearTimeout(timer.current);
+      clearCloseTimer();
+      targetRef.current = null;
+      setShown(null);
+    };
+    layer.addEventListener("pointerenter", onEnter);
+    layer.addEventListener("pointerleave", onLeave);
+    layer.addEventListener("wheel", stopPropagation, { passive: true });
+    layer.addEventListener("pointerdown", stopPropagation);
+    layer.addEventListener("click", stopPropagation);
+    doc?.addEventListener?.("scroll", onOutsideScroll, true);
+    return () => {
+      layer.removeEventListener("pointerenter", onEnter);
+      layer.removeEventListener("pointerleave", onLeave);
+      layer.removeEventListener("wheel", stopPropagation);
+      layer.removeEventListener("pointerdown", stopPropagation);
+      layer.removeEventListener("click", stopPropagation);
+      doc?.removeEventListener?.("scroll", onOutsideScroll, true);
+    };
+  }, [shown]);
   if (!shown) return null;
   const { place: at } = shown;
+  const maxHintHeight = shown.scrollable
+    ? Math.max(120, Math.min(TITLE_HINT_MAX_HEIGHT, Math.round((windowHeight > 0 ? windowHeight : 900) * TITLE_HINT_VIEWPORT_RATIO)))
+    : undefined;
   // Board controls append their keyboard shortcut in parentheses; card hints remain prose.
   const shortcut = attribute === "bctip" ? /^([\s\S]* \()(\u21e7?[A-Z]|[/,\]]|(?:Backspace \/ )?Esc|Space|\u7a7a\u683c)(\))$/.exec(shown.text) : null;
+  const textNode = (
+    <Text style={{ fontSize: F.sm, lineHeight: HOST_LINE.sm, color: props.color, ...(Platform.OS === "web" ? { overflowWrap: "anywhere" } : null) }}>
+      {shortcut ? <>{shortcut[1]}<Text style={{ fontFamily: TASK_MONO }}>{shortcut[2]}</Text>{shortcut[3]}</> : shown.text}
+    </Text>
+  );
   const content = (
     <View
-      pointerEvents="none"
+      pointerEvents={shown.scrollable ? "auto" : "none"}
       style={[
         {
           position: shown.titleAnchor ? "relative" : "absolute",
@@ -223,21 +335,27 @@ function HintLayer(props: {
           top: shown.titleAnchor ? undefined : at.top,
           bottom: shown.titleAnchor ? undefined : at.bottom,
           maxWidth: at.maxWidth,
-          paddingHorizontal: 8,
-          paddingVertical: 4,
+          ...(shown.scrollable ? { maxHeight: maxHintHeight, overflow: "hidden" as const } : { paddingHorizontal: 8, paddingVertical: 4 }),
           ...tipChrome(props.theme),
         } as ViewStyle,
         reducedMotion ? null : at.bottom !== undefined ? motion?.above : motion?.below,
       ]}
       testID={props.testID}
     >
-      <Text style={{ fontSize: F.sm, lineHeight: HOST_LINE.sm, color: props.color, ...(Platform.OS === "web" ? { overflowWrap: "anywhere" } : null) }}>
-        {shortcut ? <>{shortcut[1]}<Text style={{ fontFamily: TASK_MONO }}>{shortcut[2]}</Text>{shortcut[3]}</> : shown.text}
-      </Text>
+      {shown.scrollable ? (
+        <ScrollView
+          style={{ maxHeight: maxHintHeight }}
+          contentContainerStyle={{ paddingHorizontal: 8, paddingVertical: 6 }}
+          {...detailScrollProps("visible")}
+          testID={`${props.testID}-scroll`}
+        >
+          {textNode}
+        </ScrollView>
+      ) : textNode}
     </View>
   );
   if (!shown.titleAnchor) return content;
-  return <View ref={titleLayer} pointerEvents="none" style={{ position: "absolute", left: at.left, right: at.right, top: at.top, bottom: at.bottom, maxWidth: at.maxWidth, ...(popover ? { paddingTop: GAP, paddingBottom: GAP } : null) }}>{content}</View>;
+  return <View ref={titleLayer} pointerEvents={shown.scrollable ? "auto" : "none"} style={{ position: "absolute", left: at.left, right: at.right, top: at.top, bottom: at.bottom, maxWidth: at.maxWidth, ...(popover || shown.scrollable ? { paddingTop: GAP, paddingBottom: GAP } : null) }}>{content}</View>;
 }
 
 /** The toolbars' preview entrance: a fade with a short drift away from the mark. RNW compiles keyframes only through `StyleSheet.create`. */

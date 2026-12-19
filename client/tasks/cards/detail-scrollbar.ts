@@ -15,6 +15,7 @@ import { Platform, type ScrollViewProps } from "react-native";
 export const DETAIL_SCROLLBAR = {
   inset: { gutter: 6, left: 1, right: 1 },
   column: { gutter: 12, left: 6, right: 2 },
+  visible: { gutter: 6, left: 1, right: 1 },
 } as const;
 
 export type DetailScrollbarKind = keyof typeof DETAIL_SCROLLBAR;
@@ -41,5 +42,5 @@ export function outsideIndicator(active: boolean, room: number = OUTSIDE_INDICAT
  */
 export function detailScrollProps(kind: DetailScrollbarKind): ScrollViewProps {
   if (Platform.OS === "web") return { showsVerticalScrollIndicator: true, dataSet: { bcdetails: kind } } as ScrollViewProps;
-  return { showsVerticalScrollIndicator: true, scrollIndicatorInsets: kind === "inset" ? { bottom: 8 } : undefined };
+  return { showsVerticalScrollIndicator: true, scrollIndicatorInsets: kind === "inset" || kind === "visible" ? { bottom: 8 } : undefined };
 }

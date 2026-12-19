@@ -79,6 +79,7 @@ function rules(theme: PluginTheme): string {
 }
 ${detailRules("inset", theme)}
 ${detailRules("column", theme)}
+${detailRules("visible", theme)}
 ${chatPreviewRules()}
 `;
 }
@@ -114,12 +115,13 @@ function detailRules(kind: DetailScrollbarKind, theme: PluginTheme): string {
   const selector = `[data-bcdetails="${kind}"]`;
   const { thumb, pressed } = thumbColors(theme);
   const round = (gutter - left - right) / 2;
+  const alwaysVisible = kind === "visible";
   return `
 ${selector} {
   scrollbar-width: auto;
   scrollbar-color: auto;
-  scrollbar-gutter: stable;
-  ${THUMB_VAR}: transparent;
+  scrollbar-gutter: ${alwaysVisible ? "auto" : "stable"};
+  ${THUMB_VAR}: ${alwaysVisible ? thumb : "transparent"};
   transition: ${THUMB_VAR} 400ms ease-out;
 }
 ${selector}[${SCROLLING_ATTR}] {
@@ -132,7 +134,7 @@ ${selector}::-webkit-scrollbar {
 }
 ${selector}::-webkit-scrollbar-track {
   background: transparent;
-  margin: 2px 0 ${kind === "inset" ? 8 : 2}px;
+  margin: 2px 0 ${kind === "inset" ? 8 : kind === "visible" ? 4 : 2}px;
 }
 ${selector}::-webkit-scrollbar-thumb {
   border: solid transparent;
@@ -141,8 +143,7 @@ ${selector}::-webkit-scrollbar-thumb {
   background: var(${THUMB_VAR});
   background-clip: padding-box;
 }
-${selector}[${SCROLLING_ATTR}]::-webkit-scrollbar-thumb:hover,
-${selector}[${SCROLLING_ATTR}]::-webkit-scrollbar-thumb:active {
+${alwaysVisible ? `${selector}::-webkit-scrollbar-thumb:hover,\n${selector}::-webkit-scrollbar-thumb:active` : `${selector}[${SCROLLING_ATTR}]::-webkit-scrollbar-thumb:hover,\n${selector}[${SCROLLING_ATTR}]::-webkit-scrollbar-thumb:active`} {
   background: ${pressed};
   background-clip: padding-box;
 }`;

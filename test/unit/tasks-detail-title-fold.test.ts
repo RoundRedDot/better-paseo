@@ -91,10 +91,10 @@ function textOf(node: ReactTestInstance): string {
   return node.children.map((child) => (typeof child === "string" ? child : textOf(child))).join("");
 }
 
-async function mount(title: string): Promise<ReactTestRenderer> {
+async function mount(title: string, extra: Partial<React.ComponentProps<typeof TaskDetailCards>> = {}): Promise<ReactTestRenderer> {
   await act(async () => {
     renderer = TestRenderer.create(
-      React.createElement(TaskDetailCards, { card: card(title), theme: THEME, now: NOW, language: "en", strings: BOARD_STRINGS.en.sidebar }),
+      React.createElement(TaskDetailCards, { card: card(title), theme: THEME, now: NOW, language: "en", strings: BOARD_STRINGS.en.sidebar, ...extra }),
     );
   });
   // Reduced motion arrives from AccessibilityInfo after the subscription.
@@ -157,5 +157,36 @@ describe("detail title fold", () => {
     expect(measured.height).toBeLessThanOrEqual(5 * TITLE_LINE);
     expect(frames.get(host(tree.root, "detail-title-text"))!.height).toBe(measured.height);
     expect(tree.root.findAll((node) => node.props.testID === "detail-title-more")).toHaveLength(0);
+  });
+
+  it("caps and scrolls an expanded very long title inside a fixed tabbed detail header", async () => {
+    const sentence = "A very long prompt title that keeps going well past twenty lines when expanded inside a fixed desktop detail header so it must scroll instead of pushing tabs off screen.";
+    const tree = await mount(`${sentence} `.repeat(10), { tabs: true, scrollHeader: false });
+    const frames = await settle(tree);
+    const measured = frames.get(host(tree.root, "detail-title-measure"))!;
+    expect(measured.height).toBeGreaterThan(240);
+    expect(tree.root.findAll((node) => node.props.testID === "detail-title-scroll")).toHaveLength(0);
+
+    await act(async () => host(tree.root, "detail-title-more").props.onPress());
+    const expanded = await settle(tree);
+    const scroller = host(tree.root, "detail-title-scroll");
+    expect(scroller.props.showsVerticalScrollIndicator).toBe(true);
+    expect(scroller.props.nestedScrollEnabled).toBe(true);
+    expect(expanded.get(host(tree.root, "detail-title-text"))!.height).toBeLessThanOrEqual(240);
+    expect(expanded.get(host(tree.root, "detail-title-text"))!.height).toBeGreaterThanOrEqual(5 * TITLE_LINE);
+    expect(textOf(host(tree.root, "detail-title-more"))).toBe("Show less");
+
+    await act(async () => host(tree.root, "detail-title-more").props.onPress());
+    expect(tree.root.findAll((node) => node.props.testID === "detail-title-scroll")).toHaveLength(0);
+    expect(textOf(host(tree.root, "detail-title-more"))).toBe("Show all");
+  });
+
+  it("leaves a scrollHeader detail title unrolled without an inner scroller", async () => {
+    const sentence = "A very long prompt title inside a single-scroller mobile or short header card where the entire card already scrolls vertically.";
+    const tree = await mount(`${sentence} `.repeat(10), { tabs: true, scrollHeader: true });
+    await act(async () => host(tree.root, "detail-title-measure").props.onLayout({ nativeEvent: { layout: { height: 20 * TITLE_LINE } } }));
+    await act(async () => host(tree.root, "detail-title-more").props.onPress());
+    expect(tree.root.findAll((node) => node.props.testID === "detail-title-scroll")).toHaveLength(0);
+    expect(textOf(host(tree.root, "detail-title-more"))).toBe("Show less");
   });
 });
