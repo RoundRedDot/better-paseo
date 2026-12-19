@@ -338,7 +338,17 @@ function fakeElement(testID?: string): unknown {
     setAttribute() {}, ownerDocument: doc,
     closest: (selector: string) => {
       if (!web.preview) return null;
-      if (selector === '[data-bcdetailchat]') return { getBoundingClientRect: () => ({ top: 56 }) };
+      if (selector === '[data-bcdetailchat]') return {
+        getBoundingClientRect: () => ({ top: 56 }),
+        closest: (inner: string) => {
+          if (!inner.includes("sidebar-inline")) return null;
+          const left = web.pane!.right - (web.previewWidth || web.pane!.right - web.pane!.left);
+          const width = web.previewWidth || web.pane!.right - web.pane!.left;
+          return {
+            getBoundingClientRect: () => ({ left: left - 12, top: 0, width: width + 28, height: screen.height }),
+          };
+        },
+      };
       if (selector === '[data-bckeyowner]') return column;
       if (selector === '[data-testid="detail-chat"]') return {
         getBoundingClientRect: () => ({ top: 100, left: web.pane!.right - (web.previewWidth || web.pane!.right - web.pane!.left), right: web.pane!.right }),
@@ -749,21 +759,21 @@ describe("form", () => {
     expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 1440 - width, width });
     const panelWidth = Math.min(width - 32, 760);
     expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ width: panelWidth, left: (width - panelWidth) / 2 });
-    expect(flat(byTestId(renderer, "details-outside")!.props.style).top).toBe(56);
-    // A popup inside the sidebar leaves the chat undimmed and sits on its bottom edge.
-    expect(byTestId(renderer, "details-floating-scrim")).toBeNull();
+    // The sidebar popup dims the whole sidebar surface, padding included, and sits on its bottom edge.
+    expect(flat(byTestId(renderer, "details-outside")!.props.style)).toMatchObject({ left: -12, top: 0, width: width + 28, height: screen.height });
+    expect(flat(byTestId(renderer, "details-floating-scrim")!.props.style).backgroundColor).toBe("rgba(0, 0, 0, 0.2)");
     expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ bottom: 0 });
     expect(keys.press("Backspace").defaultPrevented).toBe(true);
   });
 
-  it("closes the undimmed sidebar popup from its outside catcher", async () => {
+  it("closes the sidebar popup from its outside catcher", async () => {
     webDesktop();
     web.preview = true;
     web.pane = { left: 1080, right: 1440, contentRight: 1440 };
     const renderer = render(slot());
     await act(async () => fake.api.open(AGENT, "a"));
     layOut(renderer, "details-floating", 220);
-    expect(byTestId(renderer, "details-floating-scrim")).toBeNull();
+    expect(byTestId(renderer, "details-floating-scrim")).not.toBeNull();
     act(() => byTestId(renderer, "details-outside")!.props.onPress());
     expect(fake.api.close).toHaveBeenCalledWith(AGENT);
   });

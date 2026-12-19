@@ -1,5 +1,16 @@
 import type { DetailsForm, LayoutInput } from "./contracts";
 
+/** The board's detail sidebar surfaces, as their DOM test ids name them. */
+export const SIDEBAR_SURFACE_SELECTOR = '[data-testid="sidebar-inline"], [data-testid="sidebar-floating"]';
+
+/** A rectangle in the stage's coordinates. */
+export interface StageRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 export const DETAILS_BREAKPOINTS = {
   drawerEnter: 600,
   drawerLeave: 584,

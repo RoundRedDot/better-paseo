@@ -7,6 +7,7 @@ import { isHtmlPath, revealPathRpc } from "../../shared/file-rpc";
 import { TEXT_PREVIEW_MIB, isMarkdownPath, isPdfPath, isSvgPath, pdfFileRpc, previewsAsText, textFileRpc, workspacePanelOnly, type TextFileErrorKind } from "../../shared/text-file-rpc";
 import { copyOpenerFallback, fileOpenError } from "../i18n/file-open-error";
 import { BlockPlacementContext, DetailsShellContext, type BlockEntry, type Detent, type DetailsShellValue, type DetailsZoom } from "./contracts";
+import { SIDEBAR_SURFACE_SELECTOR, type StageRect } from "./layout-model";
 import { FloatingPanel } from "./shell/floating-panel";
 import { BottomDrawer } from "./shell/bottom-drawer";
 import { createBodyScroll, DetailsBodyContext } from "./shell/body-handover";
@@ -156,7 +157,7 @@ function SidebarFileDrawer({ file, close, bleed, panelRef }: {
   bleed: { left: number; right: number };
   panelRef: React.RefObject<View | null>;
 }) {
-  const [stage, setStage] = useState({ width: 0, height: 0 });
+  const [stage, setStage] = useState<{ width: number; height: number; scrimFrame?: StageRect }>({ width: 0, height: 0 });
   const Panel = Platform.OS === "web" ? FloatingPanel : BottomDrawer;
   const [detent, setDetent] = useState<Detent>("fit");
   const [leaving, setLeaving] = useState(false);
@@ -168,10 +169,19 @@ function SidebarFileDrawer({ file, close, bleed, panelRef }: {
     <View
       ref={panelRef}
       testID="sidebar-file-panel"
-      style={[StyleSheet.absoluteFill, { left: -bleed.left, right: -bleed.right, zIndex: 2, overflow: "hidden" }]}
+      style={[StyleSheet.absoluteFill, { left: -bleed.left, right: -bleed.right, zIndex: 2, overflow: Platform.OS === "web" ? "visible" : "hidden" }]}
       onLayout={(event) => {
         const { width, height } = event.nativeEvent.layout;
-        setStage({ width, height });
+        const root = Platform.OS === "web" ? panelRef.current as unknown as HTMLElement | null : null;
+        const rect = root?.getBoundingClientRect?.();
+        const surface = root?.closest?.(SIDEBAR_SURFACE_SELECTOR)?.getBoundingClientRect?.();
+        const scrimFrame = rect && surface
+          ? { left: surface.left - rect.left, top: surface.top - rect.top, width: surface.width, height: surface.height }
+          : undefined;
+        setStage((current) => current.width === width && current.height === height
+          && current.scrimFrame?.left === scrimFrame?.left && current.scrimFrame?.top === scrimFrame?.top
+          && current.scrimFrame?.width === scrimFrame?.width && current.scrimFrame?.height === scrimFrame?.height
+          ? current : { width, height, scrimFrame });
       }}
     >
       {stage.width > 0 && stage.height > 0 && (

@@ -38,15 +38,27 @@ export function Scrim({ tokens, opacity, onPress }: {
 }
 
 /** Only floating panels supply an animated scrim. */
-export function OutsideCatcher({ onPress, opacity, top = 0 }: { onPress(): void; opacity?: Animated.Value; top?: number }) {
+export function OutsideCatcher({ onPress, opacity, top = 0, frame }: {
+  onPress(): void;
+  opacity?: Animated.Value;
+  top?: number;
+  /** A rectangle from the stage's origin; defaults to the stage below `top`. */
+  frame?: { left: number; top: number; width: number; height: number };
+}) {
   return (
     <Pressable
       testID="details-outside"
       accessible={false}
       onPress={onPress}
-      style={[StyleSheet.absoluteFill, { top }]}
+      style={frame
+        ? [styles.frame, frame]
+        : [StyleSheet.absoluteFill, { top }]}
     >
       {opacity && <Animated.View testID="details-floating-scrim" pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: FLOATING_SCRIM, opacity }]} />}
     </Pressable>
   );
 }
+
+const styles = StyleSheet.create({
+  frame: { position: "absolute" },
+});

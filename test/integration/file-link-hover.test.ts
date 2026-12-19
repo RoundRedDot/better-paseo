@@ -209,7 +209,9 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await panel.waitFor({ state: "hidden", timeout: 3000 });
     await reply.getByRole("link", { name: path.join(directory, "notes.md"), exact: true }).click();
     await floating.waitFor();
-    expect(await panel.getByTestId("details-floating-scrim").count()).toBe(0);
+    const scrim = panel.getByTestId("details-floating-scrim");
+    expect(await scrim.count()).toBe(1);
+    await expect.poll(() => scrim.evaluate((node) => getComputedStyle(node).opacity)).toBe("1");
     await expect.poll(async () => {
       const box = (await floating.boundingBox())!;
       return Math.round(box.y + box.height);

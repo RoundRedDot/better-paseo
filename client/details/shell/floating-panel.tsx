@@ -3,7 +3,7 @@
  * handle. It is centred in its pane and sits above the bottom safe area.
  * The scrim stays within the pane and consumes the dismissing press.
  * Inside the details sidebar it is a popup over the chat: it sits on the
- * sidebar's bottom edge and leaves the chat undimmed, catching outside presses.
+ * sidebar's bottom edge and dims the whole sidebar surface, edge to edge.
  */
 import React from "react";
 import { Platform } from "react-native";
@@ -35,9 +35,7 @@ export function FloatingPanel(props: FormPanelProps) {
       bottomPad={0}
       available={available}
       maxHeight={maxHeight}
-      behind={(opacity) => inSidebar
-        ? <OutsideCatcher top={stage.scrimTop} onPress={onOutside} />
-        : <OutsideCatcher opacity={opacity} top={stage.scrimTop} onPress={onOutside} />}
+      behind={(opacity) => <OutsideCatcher opacity={opacity} top={stage.scrimTop} frame={inSidebar ? stage.scrimFrame : undefined} onPress={onOutside} />}
     />
   );
 }

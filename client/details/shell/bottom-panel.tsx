@@ -15,6 +15,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Animated, Platform, Pressable, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
 import type { Detent } from "../contracts";
+import type { StageRect } from "../layout-model";
 import { detentHeights, releaseDetent, settleMs } from "../detent-model";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { useEnhancerPreferences } from "../../preferences";
@@ -68,7 +69,7 @@ export interface BottomPanelProps {
   /** The body's reports (native), for the new content's height. */
   body: BodyWatch;
   tokens: ExtendedThemeTokens;
-  stage: { width: number; height: number; gutter?: number; viewportTop?: number; viewportBottom?: number; scrimTop?: number };
+  stage: { width: number; height: number; gutter?: number; viewportTop?: number; viewportBottom?: number; scrimTop?: number; scrimFrame?: StageRect };
   insets: Insets;
   detent: Detent;
   reduced: boolean;

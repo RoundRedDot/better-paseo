@@ -86,7 +86,16 @@ it.skipIf(!paseoBin() || !webHostAvailable() || !htmlFrame)("scales a rendered p
 }, 900_000);
 
 async function checkSidebarPopup(stage: Locator) {
-  expect(await stage.getByTestId("details-floating-scrim").count()).toBe(0);
+  const scrim = stage.getByTestId("details-floating-scrim");
+  expect(await scrim.count()).toBe(1);
+  await expect.poll(() => scrim.evaluate((node) => getComputedStyle(node).opacity)).toBe("1");
+  await expect.poll(() => scrim.evaluate((node) => {
+    const surface = node.closest('[data-testid="sidebar-inline"], [data-testid="sidebar-floating"]');
+    if (!surface) return null;
+    const mask = node.getBoundingClientRect();
+    const box = surface.getBoundingClientRect();
+    return [Math.round(mask.left - box.left), Math.round(mask.top - box.top), Math.round(mask.width - box.width), Math.round(mask.height - box.height)];
+  })).toEqual([0, 0, 0, 0]);
   const area = (await stage.boundingBox())!;
   const panel = (await stage.getByTestId("details-floating").boundingBox())!;
   expect(panel.width).toBeCloseTo(Math.min(area.width - 32, 760), 0);

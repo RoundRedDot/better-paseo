@@ -388,7 +388,15 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         expect(box.x + box.width / 2).toBeCloseTo(pane.x + pane.width / 2, 0);
       };
       await checkWidth();
-      expect(await chat.getByTestId("details-floating-scrim").count()).toBe(0);
+      const scrim = chat.getByTestId("details-floating-scrim");
+      await expect.poll(() => scrim.evaluate((node) => getComputedStyle(node).opacity)).toBe("1");
+      await expect.poll(() => scrim.evaluate((node) => {
+        const surface = node.closest('[data-testid="sidebar-inline"], [data-testid="sidebar-floating"]');
+        if (!surface) return null;
+        const mask = node.getBoundingClientRect();
+        const box = surface.getBoundingClientRect();
+        return [Math.round(mask.left - box.left), Math.round(mask.top - box.top), Math.round(mask.width - box.width), Math.round(mask.height - box.height)];
+      })).toEqual([0, 0, 0, 0]);
       await expect.poll(async () => {
         const box = (await panel.boundingBox())!;
         return Math.round(box.y + box.height);

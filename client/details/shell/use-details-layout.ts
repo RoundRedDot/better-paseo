@@ -11,13 +11,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, useWindowDimensions, type View } from "react-native";
 import type { DetailsForm } from "../contracts";
-import { DETAILS_BREAKPOINTS, detailsForm } from "../layout-model";
+import { DETAILS_BREAKPOINTS, SIDEBAR_SURFACE_SELECTOR, detailsForm, type StageRect } from "../layout-model";
 import { DETAILS_MOTION } from "./motion";
 import { TABLET_SHEET } from "../../ui/tokens/sheet";
 import type { HostList } from "./timeline-sync";
 
 export interface DetailsLayout {
-  stage: { width: number; height: number; sideSpace?: number; gutter?: number; viewportTop?: number; viewportBottom?: number; scrimTop?: number };
+  stage: { width: number; height: number; sideSpace?: number; gutter?: number; viewportTop?: number; viewportBottom?: number; scrimTop?: number; scrimFrame?: StageRect };
   form: DetailsForm;
   ready: boolean;
   sidebarChat: boolean;
@@ -52,7 +52,7 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
   const { width, height } = useWindowDimensions();
   const [settled, setSettled] = useState({ width, height });
   const [measurement, setMeasurement] = useState<{
-    bounds: { left: number; right: number; contentRight?: number; canReserveTimeline?: boolean; content?: boolean; sidebarChat: boolean; boardTop?: number; boardHeight?: number; viewportTop?: number; viewportBottom?: number; scrimTop?: number } | null; ready: boolean;
+    bounds: { left: number; right: number; contentRight?: number; canReserveTimeline?: boolean; content?: boolean; sidebarChat: boolean; boardTop?: number; boardHeight?: number; viewportTop?: number; viewportBottom?: number; scrimTop?: number; scrimFrame?: StageRect } | null; ready: boolean;
   }>({ bounds: null, ready: false });
   const measure = useCallback(() => {
     // Portrait phone drawers always span the full window (left: 0, width: window.width),
@@ -75,6 +75,9 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
       const preview = Platform.OS === "web" && pointer && element?.closest?.('[data-testid="detail-chat"]');
       const sidebar = preview ? element?.closest?.("[data-bcdetailchat]") : null;
       const sidebarChat = !!sidebar;
+      // The sidebar's own surface, padding included: its popup scrim covers all of it.
+      const sidebarSurface = sidebar ? sidebar.closest?.(SIDEBAR_SURFACE_SELECTOR) ?? sidebar : null;
+      const sidebarBox = Platform.OS === "web" ? sidebarSurface?.getBoundingClientRect?.() : null;
       // A nested scroller can be narrower than the conversation that owns the panel.
       const chat = sidebar && preview ? preview.getBoundingClientRect() : null;
       const left = Math.max(0, chat?.left ?? (viewport ? box.left : Math.ceil(box.left)));
@@ -87,7 +90,11 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
       const canReserveTimeline = "canReserveTimeline" in box ? box.canReserveTimeline : undefined;
       const content = !host && !viewport;
       // Cover the preview header too so Back dismisses the panel before leaving the chat.
-      const scrimTop = Platform.OS === "web" && "top" in box ? sidebar?.getBoundingClientRect().top ?? box.top : undefined;
+      const scrimTop = Platform.OS === "web" && "top" in box ? sidebarBox?.top ?? box.top : undefined;
+      const scrimFrame = sidebarBox && typeof sidebarBox.left === "number" && typeof sidebarBox.top === "number"
+        && typeof sidebarBox.width === "number" && typeof sidebarBox.height === "number"
+        ? { left: sidebarBox.left - left, top: sidebarBox.top, width: sidebarBox.width, height: sidebarBox.height }
+        : undefined;
       const viewportTop = (Platform.OS !== "web" || preview) && "top" in box ? box.top : undefined;
       const rawBottom = Platform.OS === "web" && preview
         ? (typeof chat?.bottom === "number" ? chat.bottom : "bottom" in box ? box.bottom : undefined)
@@ -99,7 +106,9 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
         && current.bounds.sidebarChat === sidebarChat && current.bounds.contentRight === contentRight
         && current.bounds.canReserveTimeline === canReserveTimeline && current.bounds.content === content
         && current.bounds.viewportTop === viewportTop && current.bounds.viewportBottom === viewportBottom && current.bounds.scrimTop === scrimTop
-        ? current : { bounds: { left, right, boardTop, boardHeight, sidebarChat, contentRight, canReserveTimeline, content, viewportTop, viewportBottom, scrimTop }, ready: true });
+        && current.bounds.scrimFrame?.left === scrimFrame?.left && current.bounds.scrimFrame?.top === scrimFrame?.top
+        && current.bounds.scrimFrame?.width === scrimFrame?.width && current.bounds.scrimFrame?.height === scrimFrame?.height
+        ? current : { bounds: { left, right, boardTop, boardHeight, sidebarChat, contentRight, canReserveTimeline, content, viewportTop, viewportBottom, scrimTop, scrimFrame }, ready: true });
     });
   }, [host, probe, width, pointer]);
   useEffect(measure, [measure, height]);
@@ -129,5 +138,5 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
   const ready = !(Platform.OS === "web" && pointer && width >= DETAILS_BREAKPOINTS.sideEnter && host) || measurement.ready;
   const gutter = bounds?.content ? 0 : Platform.OS === "web" ? undefined : TABLET_SHEET.sideGap;
   const board = form === "floating" && bounds?.boardTop !== undefined ? bounds : null;
-  return { boardTop: board?.boardTop, stage: { width: paneWidth, height: board?.boardHeight ?? height, sideSpace, gutter, viewportTop: bounds?.viewportTop, viewportBottom: bounds?.viewportBottom, scrimTop: bounds?.scrimTop }, left, form, ready, sidebarChat: bounds?.sidebarChat === true, measure };
+  return { boardTop: board?.boardTop, stage: { width: paneWidth, height: board?.boardHeight ?? height, sideSpace, gutter, viewportTop: bounds?.viewportTop, viewportBottom: bounds?.viewportBottom, scrimTop: bounds?.scrimTop, scrimFrame: bounds?.scrimFrame }, left, form, ready, sidebarChat: bounds?.sidebarChat === true, measure };
 }
