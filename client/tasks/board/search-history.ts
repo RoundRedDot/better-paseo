@@ -35,9 +35,9 @@ function canPage(store: SearchStore): boolean {
 }
 
 /** One store's next page, for the search run `run`. A function of its own: on Hermes a closure made in a loop body sees the loop's last value. */
-function pageOn(store: SearchStore, session: Session, alive: () => boolean): void {
+function pageOn(store: SearchStore, session: Session, alive: (failed?: boolean) => boolean): void {
   const epoch = session.epoch;
-  store.tasks.loadMoreSearch?.(() => session.alive && session.epoch === epoch && alive());
+  store.tasks.loadMoreSearch?.((failed) => session.alive && session.epoch === epoch && alive(failed));
 }
 
 /**
@@ -52,12 +52,14 @@ function pageOn(store: SearchStore, session: Session, alive: () => boolean): voi
  */
 export function useSearchHistory(tasks: TasksHandle, query: string, visible: boolean, cancelled = false, online = true) {
   const owner = useRef({}).current;
-  // The search run: a new one for each query or cancel, current once its render commits, so a render React drops leaves the pages of the one on screen.
-  const run = useMemo(() => ({ query, cancelled }), [query, cancelled]);
-  const current = useRef(run);
-  useLayoutEffect(() => { current.current = run; }, [run]);
-  const mounted = useRef(false);
+  // The server pages by cursor, not by query. Only leaving or cancelling
+  // search invalidates the page already requested for this store.
   const searching = Boolean(query.trim());
+  const run = useMemo(() => ({ searching, cancelled }), [searching, cancelled]);
+  const request = useMemo(() => ({ run, query }), [run, query]);
+  const current = useRef(request);
+  useLayoutEffect(() => { current.current = request; }, [request]);
+  const mounted = useRef(false);
   const stores = storesOf(tasks, online);
   // The stores by identity, kept while the same ones are in the same order, so an effect keyed on them runs for a change of stores only.
   const keys = stores.map(keyOf);
@@ -120,12 +122,13 @@ export function useSearchHistory(tasks: TasksHandle, query: string, visible: boo
   }, [onlineKey, membership, sessions]);
   useEffect(() => {
     if (!searching || cancelled || !visible) return;
-    const alive = () => mounted.current && current.current === run;
+    // A successful cursor page serves every query. A failure only stops the query that asked.
+    const alive = (failed = false) => mounted.current && current.current.run === run && (!failed || current.current === request);
     for (const store of storesRef.current) {
       const session = sessions.get(keyOf(store));
       if (session && canPage(store)) pageOn(store, session, alive);
     }
-  }, [run, searching, cancelled, visible, pagingKey, membership, sessions]);
+  }, [run, request, searching, cancelled, visible, pagingKey, membership, sessions]);
 
   return searching && !cancelled && visible && stores.some((store) => {
     const lane = store.tasks.lanes.done;

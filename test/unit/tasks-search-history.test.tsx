@@ -2,6 +2,7 @@ import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
 import { setTasksArchivedLane, useTasks, type TasksHandle } from "../../client/tasks/data";
+import { forgetCarried, useCarriedTasks } from "../../client/tasks/board/carry";
 import { useSearchHistory } from "../../client/tasks/board/search-history";
 import { hostCalls, mergeHosts } from "../../client/tasks/data/all-hosts";
 import { createFakePaseo, keysetCursor, makeAgent } from "./helpers/fake-paseo";
@@ -83,7 +84,7 @@ it("continues history loading when another subscription reports an error", async
   await act(async () => { tree.unmount(); });
 });
 
-it("ignores a failed page from a cleared search even if the same query is entered again", async () => {
+it.each([["", "query"], ["another"]])("ignores an old page failure after changing the search to '%s'", async (...queries) => {
   const agents = Array.from({ length: 80 }, (_, i) => makeAgent({ id: `cancel-${i}`, status: "idle", requiresAttention: false }));
   const fake = createFakePaseo({ agents });
   const api = fake.paseo.agents;
@@ -104,10 +105,10 @@ it("ignores a failed page from a cleared search even if the same query is entere
   let tree!: TestRenderer.ReactTestRenderer;
   await act(async () => { tree = TestRenderer.create(<Probe />); for (let i = 0; i < 20; i++) await Promise.resolve(); });
   expect(held).toBe(true);
-  query = "";
-  await act(async () => { tree.update(<Probe />); });
-  query = "query";
-  await act(async () => { tree.update(<Probe />); });
+  for (const next of queries) {
+    query = next;
+    await act(async () => { tree.update(<Probe />); });
+  }
   await act(async () => { rejectPage(new Error("cancelled")); for (let i = 0; i < 30; i++) await Promise.resolve(); });
   expect(tasks.historyError).toBeNull();
   expect(tasks.lanes.done.cards).toHaveLength(80);
@@ -384,7 +385,7 @@ it("drops the search page of a host the host filter leaves out while it is read,
   await act(async () => { tree.unmount(); });
 });
 
-it("keeps the page of the query on screen while a new query's render is still pending", async () => {
+it("keeps the page of the query on screen while a clearing render is still pending", async () => {
   const loadMoreSearch = vi.fn();
   const tasks = { ready: true, error: null, lanes: { done: { loading: false, hasMore: true } }, loadMoreSearch } as unknown as TasksHandle;
   const never = new Promise<void>(() => {});
@@ -393,15 +394,15 @@ it("keeps the page of the query on screen while a new query's render is still pe
     const [query, set] = React.useState("first");
     setQuery = set;
     useSearchHistory(tasks, query, true);
-    // The next query's render waits on data that has not come: React keeps the screen as it was.
-    if (query === "second") throw never;
+    // Clearing the query suspends before commit: React keeps the search on screen.
+    if (query === "") throw never;
     return null;
   }
   let tree!: TestRenderer.ReactTestRenderer;
   await act(async () => { tree = TestRenderer.create(<React.Suspense fallback={null}><Probe /></React.Suspense>, { unstable_isConcurrent: true } as never); });
   expect(loadMoreSearch).toHaveBeenCalledOnce();
   const alive = loadMoreSearch.mock.calls[0]![0] as () => boolean;
-  await act(async () => { React.startTransition(() => setQuery("second")); });
+  await act(async () => { React.startTransition(() => setQuery("")); });
   expect(alive()).toBe(true);
   await act(async () => { tree.unmount(); });
 });
@@ -424,4 +425,57 @@ it("voids the page a board of one host asked before that host went offline, and 
   expect((loadMoreSearch.mock.calls[1]![0] as () => boolean)()).toBe(true);
   expect(tasks.endHistorySearch).not.toHaveBeenCalled();
   await act(async () => { tree.unmount(); });
+});
+
+it("waits for the live store before paging a carried board", async () => {
+  const agents = Array.from({ length: 80 }, (_, i) => makeAgent({ id: `carry-${i}`, status: "idle" }));
+  const warm = createFakePaseo({ agents });
+  const fresh = createFakePaseo({ agents });
+  const release = fresh.holdReady();
+  const options = { doneWindow: "all", includeDone: true } as const;
+  let tasks!: TasksHandle;
+  function Board({ previous }: { previous: boolean }) {
+    const live = useTasks(previous ? warm.paseo : fresh.paseo, options);
+    tasks = useCarriedTasks("host-1", options, live);
+    useSearchHistory(tasks, previous ? "" : "find", true);
+    return null;
+  }
+  let tree!: TestRenderer.ReactTestRenderer;
+  try {
+    await act(async () => { tree = TestRenderer.create(<Board previous />); });
+    expect(tasks.lanes.done.hasMore).toBe(true);
+    await act(async () => { tree.update(<Board previous={false} />); });
+    expect(tasks.ready).toBe(true);
+    expect(tasks.historyBlocked).toBe(true);
+    expect(fresh.pageCalls()).toHaveLength(0);
+    await act(async () => { release(); });
+    expect(tasks.lanes.done.cards).toHaveLength(80);
+  } finally {
+    await act(async () => { tree.unmount(); });
+    forgetCarried();
+  }
+});
+
+it("reuses an in-flight search page across keystrokes", async () => {
+  const agents = Array.from({ length: 120 }, (_, i) => makeAgent({ id: `search-${i}`, status: "idle" }));
+  const fake = createFakePaseo({ agents });
+  const release = fake.holdPages();
+  let tasks!: TasksHandle;
+  function Board({ query }: { query: string }) {
+    tasks = useTasks(fake.paseo, { doneWindow: "all", includeDone: true });
+    useSearchHistory(tasks, query, true);
+    return null;
+  }
+  let tree!: TestRenderer.ReactTestRenderer;
+  try {
+    await act(async () => { tree = TestRenderer.create(<Board query="n" />); });
+    await act(async () => { tree.update(<Board query="ne" />); });
+    await act(async () => { tree.update(<Board query="needle" />); });
+    expect(fake.pageCalls()).toHaveLength(1);
+    await act(async () => { release(); });
+    expect(tasks.lanes.done.cards).toHaveLength(120);
+    expect(fake.pageCalls()).toHaveLength(2);
+  } finally {
+    await act(async () => { tree.unmount(); });
+  }
 });

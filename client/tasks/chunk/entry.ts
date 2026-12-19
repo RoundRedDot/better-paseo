@@ -1,7 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { lastTurnsRpc } from "../../../shared/turn-usage-rpc";
-import { tasksLabelsRpc, tasksParentOriginsRpc, tasksProjectIconsRpc, tasksReadsRpc, tasksSessionTokensRpc, tasksSubagentArchivesRpc, tasksSubagentMarksRpc, tasksSubagentTimelineRpc, tasksSubagentsRpc, tasksUnreadClearRpc, tasksUnreadsRpc } from "../../../shared/tasks-rpc";
-import { setLabelDefinitionsLoader, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentArchiveMarksLoader, setSubagentLoader, setSubagentMarksLoader, setUnreadClearer, setUnreadMarksLoader } from "../data";
+import { tasksLabelsRpc, tasksParentOriginsRpc, tasksProjectIconsRpc, tasksReadsRpc, tasksSessionTokensRpc, tasksSubagentArchivesRpc, tasksSubagentMarksRpc, tasksSubagentTimelineRpc, tasksSubagentsRpc, tasksSyncRpc, tasksUnreadClearRpc, tasksUnreadsRpc } from "../../../shared/tasks-rpc";
+import { setLabelDefinitionsLoader, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentArchiveMarksLoader, setSubagentLoader, setTasksSyncLoader, setSubagentMarksLoader, setUnreadClearer, setUnreadMarksLoader } from "../data";
 
 import { sessionTokensWatcher, setSessionTokensLoader, setSessionTokensWatcher } from "../data/session-tokens";
 import { setSubagentTimelineLoader } from "../data/subagent-timeline";
@@ -32,6 +32,7 @@ export function startTasksData(client: PluginClientContext): () => void {
   const stopHostAppearanceSync = startHostAppearanceSync(client);
   // Cards time the last turn from the server's record of it.
   setLastTurnLoader((agentIds) => client.rpc(lastTurnsRpc, { agentIds }).then((result) => result.turns));
+  setTasksSyncLoader((input) => client.rpc(tasksSyncRpc, input));
   // Provider subagents (Claude's Agent tool) come from the server, which reads them off the daemon.
   setSubagentLoader((since) => client.rpc(tasksSubagentsRpc, since === undefined ? {} : { since }));
   // Cards marked read from a board, failures included: the server keeps the marks.
@@ -67,6 +68,7 @@ export function startTasksData(client: PluginClientContext): () => void {
     stopErrorDismissals();
     stopHostAppearanceSync();
     setLastTurnLoader(null);
+    setTasksSyncLoader(null);
     setSubagentLoader(null);
     setReadMarksLoader(null);
     setUnreadMarksLoader(null);

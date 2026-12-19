@@ -4,7 +4,7 @@ import TestRenderer, { act } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PaseoAgentListOptions, PaseoProject, PaseoProviderModelsResult } from "@getpaseo/client";
 import { activeStopChildren, stopTargets } from "../../client/tasks/actions/stop-targets";
-import { ATTENTION_CLEAR_HOLD_MS, LIST_RECOVERY_DELAYS_MS, START_IDLE_HOLD_MS, START_INIT_HOLD_MS, filterLanes, holdTasks, releaseTasksHolds, setLabelDefinitionsLoader, setTasksArchivedLane, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentArchiveMarksLoader, setSubagentLoader, setSubagentMarksLoader, useTaskCounts, useTasks, withActiveSubtasks, type CountScope, withLastTurn, withReadMark, withSubagentCards, withSubagents, withUnreadMark, setUnreadMarksLoader, setUnreadClearer, openedTask, planTitle, type LastTurnLoader, type TasksHandle } from "../../client/tasks/data";
+import { ATTENTION_CLEAR_HOLD_MS, LIST_RECOVERY_DELAYS_MS, START_IDLE_HOLD_MS, START_INIT_HOLD_MS, filterLanes, holdTasks, releaseTasksHolds, setLabelDefinitionsLoader, setTasksArchivedLane, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentArchiveMarksLoader, setSubagentLoader, setTasksSyncLoader, setSubagentMarksLoader, useTaskCounts, useTasks, withActiveSubtasks, type CountScope, withLastTurn, withReadMark, withSubagentCards, withSubagents, withUnreadMark, setUnreadMarksLoader, setUnreadClearer, openedTask, planTitle, type LastTurnLoader, type TasksHandle } from "../../client/tasks/data";
 
 import type { ProviderSubagent } from "../../shared/tasks-rpc";
 import { buildFilterOptions, shownFilterOptions } from "../../client/tasks/board/filter-options";
@@ -18,7 +18,7 @@ import { at, createFakePaseo, makeAgent, makePlacement, makeWorkspace } from "./
 import "./helpers/quiet-renderer";
 import { claudeExitPlanRequest, codexPlanRequest, exitPlanPermission } from "./helpers/plan-request";
 
-const storeNotificationProbe = vi.hoisted(() => ({ enabled: false, count: 0, snapshots: [] as unknown[] }));
+const storeNotificationProbe = vi.hoisted(() => ({ onSnapshot: undefined as undefined | ((tasks: TasksHandle) => void), enabled: false, count: 0, snapshots: [] as unknown[] }));
 vi.mock("react", async (importOriginal) => {
   const react = await importOriginal<typeof import("react")>();
   const wrappedSubscriptions = new WeakMap<object, unknown>();
@@ -38,6 +38,7 @@ vi.mock("react", async (importOriginal) => {
             storeNotificationProbe.count += 1;
             storeNotificationProbe.snapshots.push(latestGets.get(subscribe)?.());
           }
+          storeNotificationProbe.onSnapshot?.(latestGets.get(subscribe)?.() as TasksHandle);
           onStoreChange();
         });
         wrappedSubscriptions.set(subscribe, wrapped);
@@ -11311,6 +11312,396 @@ describe("Tasks data store, archived lane", () => {
       expect(mounted.current.byId.get("archived-both")?.workspaceArchiveState).toBe("archived");
     } finally {
       mounted.unmount();
+    }
+  });
+
+  it("keeps the next page locked when a subscriber starts it during the previous landing", async () => {
+    const fake = createFakePaseo({
+      agents: Array.from({ length: 160 }, (_, i) => activeAgent(`page-${i}`, { status: "idle" })),
+      workspaces: [workspace()],
+    });
+    const mounted = await mountTasks(fake, "all");
+    let release: (() => void) | undefined;
+    try {
+      storeNotificationProbe.onSnapshot = (tasks) => {
+        if (release || tasks.lanes.done.loading || tasks.lanes.done.cards.length !== 100) return;
+        release = fake.holdPages();
+        tasks.loadMoreSearch!(() => true);
+      };
+      await act(async () => { mounted.current.loadMoreSearch!(() => true); });
+      expect(release).toBeDefined();
+      await act(async () => { mounted.current.loadMoreSearch!(() => true); });
+      expect(fake.pageCalls()).toHaveLength(2);
+      expect(mounted.current.lanes.done.loading).toBe(true);
+    } finally {
+      storeNotificationProbe.onSnapshot = undefined;
+      await act(async () => { release?.(); });
+      mounted.unmount();
+    }
+  });
+
+  it("keeps the parent request of a background child updated during a failed read", async () => {
+    const child = activeAgent("worker", { status: "running", workspaceId: "bg", labels: { "paseo.parent-agent-id": "p" }, updatedAt: recentIso(10_000) });
+    const fake = createFakePaseo({
+      agents: [child, activeAgent("p", { status: "idle", title: "Parent", updatedAt: recentIso(60_000) })],
+      workspaces: [workspace(), makeWorkspace({ id: "bg", projectId: "project-id", name: "bg", background: true } as never)],
+    });
+    const fail = fake.holdRefreshes();
+    const mounted = await mountTasks(fake, "24h", false);
+    try {
+      const requests = () => fake.calls.filter((call) => call.method === "agents.ref.refresh" && (call.input as { agentId: string }).agentId === "p");
+      expect(requests()).toHaveLength(1);
+      fake.passNewRefreshes();
+      await act(async () => { fake.upsertAgent({ ...child, updatedAt: recentIso(1_000), title: "New title" }); });
+      await act(async () => { fail(new Error("timeout")); });
+      expect(requests()).toHaveLength(2);
+      expect(mounted.current.byId.get("p")?.title).toBe("Parent");
+    } finally {
+      fail();
+      mounted.unmount();
+    }
+  });
+
+  it("reads an active worker's parent ahead of queued history titles", async () => {
+    const fake = createFakePaseo({
+      agents: [activeAgent("live-parent", { status: "idle", updatedAt: recentIso(60_000) })],
+      workspaces: [workspace(), makeWorkspace({ id: "bg", projectId: "project-id", name: "bg", background: true } as never)],
+    });
+    const mounted = await mountTasks(fake, "24h", false);
+    const release = fake.holdRefreshes();
+    try {
+      for (let i = 0; i < 12; i++) mounted.current.resolveParent(`history-${i}`);
+      fake.passNewRefreshes();
+      await act(async () => {
+        fake.upsertAgent(activeAgent("active-worker", { status: "running", workspaceId: "bg", labels: { "paseo.parent-agent-id": "live-parent" } }));
+      });
+      const requests = () => fake.calls.filter((call) => call.method === "agents.ref.refresh").map(({ input }) => (input as { agentId: string }).agentId);
+      expect(requests()).toHaveLength(4);
+      expect(requests()[3]).toBe("live-parent");
+      expect(mounted.current.byId.get("live-parent")?.lane).toBe("running");
+      await act(async () => { release(); });
+    } finally {
+      release();
+      mounted.unmount();
+    }
+  });
+
+  it("limits even a batch of active workers to four parent reads", async () => {
+    const fake = createFakePaseo({
+      agents: Array.from({ length: 12 }, (_, i) => activeAgent(`worker-${i}`, {
+        status: "running", workspaceId: "bg", labels: { "paseo.parent-agent-id": `p-${i}` },
+      })),
+      workspaces: [workspace(), makeWorkspace({ id: "bg", projectId: "project-id", name: "bg", background: true } as never)],
+    });
+    const release = fake.holdRefreshes();
+    const mounted = await mountTasks(fake, "all", false);
+    try {
+      const requests = () => fake.calls.filter((call) => call.method === "agents.ref.refresh");
+      expect(requests()).toHaveLength(4);
+      await act(async () => { release(); });
+      expect(requests()).toHaveLength(12);
+    } finally {
+      release();
+      mounted.unmount();
+    }
+  });
+
+  it.each(["follow-up", "retry", "worker completion"])("keeps four parent slots through a %s", async (scenario) => {
+    const fake = createFakePaseo({ agents: settledPageOverflow(), workspaces: [workspace()] });
+    const board = await mountTasks(fake, "all", false);
+    const worker = (i: number) => activeAgent(`worker-${i}`, {
+      status: "running", background: true, updatedAt: recentIso(10_000), labels: { "paseo.parent-agent-id": `p-${i}` },
+    });
+    const requests = () => fake.calls.filter((call) => call.method === "agents.ref.refresh").map(({ input }) => (input as { agentId: string }).agentId);
+    vi.useFakeTimers();
+    let release = fake.holdRefreshes();
+    const gates = [release];
+    try {
+      await act(async () => { fake.upsertAgent(worker(0)); });
+      gates.push(fake.holdRefreshes());
+      await act(async () => {
+        for (let i = 1; i < 8; i++) fake.upsertAgent(worker(i));
+      });
+      expect(requests()).toEqual(["p-0", "p-1", "p-2", "p-3"]);
+      if (scenario === "worker completion") {
+        await act(async () => {
+          fake.upsertAgent({ ...worker(4), status: "idle", requiresAttention: true, attentionReason: "finished", updatedAt: recentIso(0) });
+        });
+        await act(async () => { release(); });
+        expect(requests()[4]).toBe("p-5");
+        return;
+      }
+
+      // The paged waiting subscription receives removes for agents outside its first page.
+      for (let round = 0; round < 3; round++) {
+        const next = fake.holdRefreshes();
+        gates.push(next);
+        await act(async () => { fake.pushRemoveTo("p-0", isWaitingList); });
+        await act(async () => { release(); });
+        release = next;
+      }
+      expect(requests().filter((id) => id === "p-0")).toHaveLength(4);
+      if (scenario === "follow-up") {
+        expect(requests()).toHaveLength(7); // Three released, four pending.
+        return;
+      }
+      gates.push(fake.holdRefreshes());
+      await act(async () => { release(new Error("follow-up failed")); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
+      expect(requests()).toHaveLength(8); // Four released, four pending.
+      await act(async () => { gates[1]!(); });
+      expect(requests().filter((id) => id === "p-0")).toHaveLength(5);
+    } finally {
+      board.unmount();
+      for (const gate of gates) gate();
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives a new worker the slot released by a finished worker before rereading its parent", async () => {
+    const fake = createFakePaseo({ agents: [], workspaces: [workspace()] });
+    const board = await mountTasks(fake, "all");
+    const worker = (id: string) => activeAgent(id, {
+      status: "running", background: true, updatedAt: recentIso(10_000), labels: { "paseo.parent-agent-id": `parent-${id}` },
+    });
+    const requests = () => fake.calls.filter((call) => call.method === "agents.ref.refresh")
+      .map(({ input }) => (input as { agentId: string }).agentId).filter((id) => id.startsWith("parent-") || id.startsWith("history-"));
+    const history = fake.holdRefreshes();
+    for (let i = 0; i < 3; i++) board.current.resolveParent(`history-${i}`);
+    const first = fake.holdRefreshes();
+    try {
+      await act(async () => { fake.upsertAgent(worker("first")); });
+      await act(async () => {
+        fake.upsertAgent({ ...worker("first"), status: "idle", requiresAttention: true, attentionReason: "finished", updatedAt: recentIso(0) });
+        fake.upsertAgent(worker("next"));
+      });
+      expect(requests()).toEqual(["history-0", "history-1", "history-2", "parent-first"]);
+      await act(async () => { first(); });
+      expect(requests().slice(4)).toEqual(["parent-next"]);
+      await act(async () => { history(); });
+      expect(requests().slice(4)).toEqual(["parent-next", "parent-first"]);
+    } finally {
+      board.unmount();
+      history();
+      first();
+    }
+  });
+
+  it("promotes the parent selected in details ahead of queued title lookups", async () => {
+    const fake = createFakePaseo({
+      agents: Array.from({ length: 12 }, (_, i) => activeAgent(`child-${i}`, {
+        status: "idle", updatedAt: recentIso(10_000 + i * 1_000), labels: { "paseo.parent-agent-id": `p-${i}` },
+      })),
+      workspaces: [workspace()],
+    });
+    const release = fake.holdRefreshes();
+    const mounted = await mountTasks(fake, "all");
+    try {
+      const requests = () => fake.calls.filter((call) => call.method === "agents.ref.refresh").map(({ input }) => (input as { agentId: string }).agentId);
+      const first = requests().length;
+      expect(requests()).not.toContain("p-11");
+      mounted.current.resolveParent("p-11");
+      await act(async () => { release(); });
+      expect(requests()[first]).toBe("p-11");
+      expect(requests()).toHaveLength(12);
+    } finally {
+      release();
+      mounted.unmount();
+    }
+  });
+
+  it("drops queued parent reads when their search page is released", async () => {
+    const fake = createFakePaseo({
+      agents: Array.from({ length: 62 }, (_, i) => activeAgent(`done-${i}`, {
+        status: "idle", requiresAttention: false, updatedAt: recentIso(10_000 + i * 1_000),
+        labels: i < 50 ? {} : { "paseo.parent-agent-id": `parent-${i}` },
+      })),
+      workspaces: [workspace()],
+    });
+    const mounted = await mountTasks(fake, "all");
+    const release = fake.holdRefreshes();
+    const owner = {};
+    try {
+      await act(async () => {
+        mounted.current.beginHistorySearch!(owner);
+        mounted.current.loadMoreSearch!(() => true);
+      });
+      const requests = () => fake.calls.filter((call) => call.method === "agents.ref.refresh" && (call.input as { agentId: string }).agentId.startsWith("parent-"));
+      expect(requests()).toHaveLength(3);
+      await act(async () => { mounted.current.endHistorySearch!(owner); });
+      expect(mounted.current.lanes.done.cards).toHaveLength(50);
+      await act(async () => { release(); });
+      expect(requests()).toHaveLength(3);
+
+      // The discarded reads must not leave unresolved cache entries for the next search.
+      for (let i = 50; i < 62; i++) {
+        fake.setAgentSilently(activeAgent(`parent-${i}`, { title: `Archived ${i}`, archivedAt: recentIso(1_000) }));
+      }
+      await act(async () => {
+        mounted.current.beginHistorySearch!(owner);
+        mounted.current.loadMoreSearch!(() => true);
+      });
+      expect(requests()).toHaveLength(15);
+      for (let i = 50; i < 62; i++) {
+        expect(mounted.current.byId.get(`done-${i}`)?.parent).toMatchObject({ title: `Archived ${i}`, archived: true });
+      }
+    } finally {
+      release();
+      mounted.unmount();
+    }
+  });
+
+  it("counts outstanding parent reads when the board reopens with old requests held", async () => {
+    const fake = createFakePaseo({ agents: [], workspaces: [workspace()] });
+    const first = await mountTasks(fake);
+    const release = fake.holdRefreshes();
+    for (let i = 0; i < 4; i++) first.current.resolveParent(`old-${i}`);
+    first.unmount();
+    const second = await mountTasks(fake);
+    const releaseNew = fake.holdRefreshes();
+    try {
+      for (let i = 0; i < 5; i++) second.current.resolveParent(`new-${i}`);
+      const requests = () => fake.calls.filter((call) => call.method === "agents.ref.refresh" && (call.input as { agentId: string }).agentId.startsWith("new-"));
+      expect(requests()).toHaveLength(0);
+      await act(async () => {
+        fake.upsertAgent(activeAgent("new-worker", { status: "running", background: true, labels: { "paseo.parent-agent-id": "priority" } }));
+      });
+      const all = () => fake.calls.filter((call) => call.method === "agents.ref.refresh").map(({ input }) => (input as { agentId: string }).agentId);
+      expect(all()).toEqual(["old-0", "old-1", "old-2", "priority"]);
+      await act(async () => { release(); });
+      expect(requests()).toHaveLength(2);
+      expect(all()).not.toContain("old-3");
+      await act(async () => { releaseNew(); });
+      expect(requests()).toHaveLength(5);
+    } finally {
+      release();
+      releaseNew();
+      second.unmount();
+    }
+  });
+
+  it("reserves a slot for active parents and resolves every title while explicit refreshes bypass the queue", async () => {
+    const parents = Array.from({ length: 12 }, (_, index) =>
+      makeAgent({ id: `archived-p-${index}`, status: "idle", title: `Parent ${index}`, archivedAt: at(4) }));
+    const orphans = Array.from({ length: 12 }, (_, index) =>
+      activeAgent(`orphan-${index}`, { status: "running", labels: { "paseo.parent-agent-id": `archived-p-${index}` } }));
+    const fake = createFakePaseo({ agents: [...orphans, ...parents], workspaces: [workspace()] });
+    const release = fake.holdRefreshes();
+    const mounted = await mountTasks(fake, "24h", false);
+    try {
+      const started = fake.calls.filter((call) => call.method === "agents.ref.refresh");
+      expect(started).toHaveLength(3);
+      const queued = parents.find(({ id }) => !started.some(({ input }) => (input as { agentId: string }).agentId === id))!;
+      const explicit = mounted.current.refreshParent(queued.id);
+      expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toHaveLength(4);
+      await act(async () => { release(); await explicit; });
+      expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toHaveLength(12);
+      for (let index = 0; index < 12; index += 1) {
+        expect(mounted.current.byId.get(`orphan-${index}`)?.parent).toEqual({
+          id: `archived-p-${index}`,
+          title: `Parent ${index}`,
+          missing: true,
+          archived: true,
+          archivedAs: "agent",
+        });
+      }
+    } finally {
+      mounted.unmount();
+    }
+  });
+
+  it("polls via combined tasks.sync independently of a stalled provider scan, preserves newer direct reads, and falls back on older servers", async () => {
+    const prompt = Date.now() - 10 * 60_000;
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const fake = createFakePaseo({
+      agents: [
+        activeAgent("done-a", { status: "closed", updatedAt: iso(prompt), lastUserMessageAt: iso(prompt) }),
+        activeAgent("linked", { status: "running" }),
+        makeAgent({ id: "origin-parent", status: "idle", title: "Origin Parent", archivedAt: at(4) }),
+      ],
+      workspaces: [workspace()],
+    });
+    const syncCalls: unknown[] = [];
+    let releaseFirstSync!: () => void;
+    const firstSyncGate = new Promise<void>((resolve) => { releaseFirstSync = resolve; });
+    let firstCall = true;
+    setTasksSyncLoader(async (input) => {
+      syncCalls.push(input);
+      if (firstCall) {
+        firstCall = false;
+        await firstSyncGate;
+        return {
+          reads: [], unreads: [],
+          origins: { version: "o1", origins: [{ agentId: "linked", parentAgentId: "origin-parent" }] },
+        };
+      }
+      return {
+        reads: [], unreads: [{ agentId: "done-a", unreadAt: iso(prompt + 30_000) }],
+        origins: { version: "o1", origins: null },
+      };
+    });
+    const directUnreads = vi.fn(async () => [{ agentId: "done-a", unreadAt: iso(prompt + 30_000) }]);
+    const providerMarks = vi.fn(async () => ({ reads: [], unreads: [], archives: [] }));
+    const scan = vi.fn(() => new Promise<never>(() => {}));
+    const legacyOrigins = vi.fn(async () => ({ version: "o2", origins: [] }));
+    setUnreadMarksLoader(directUnreads);
+    setSubagentMarksLoader(providerMarks);
+    setSubagentLoader(scan);
+    setParentOriginsLoader(legacyOrigins);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const mounted = await mountTasks(fake, "all");
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+        for (let index = 0; index < 4; index += 1) await Promise.resolve();
+      });
+      expect(syncCalls).toEqual([{}]);
+      expect(providerMarks).toHaveBeenCalledTimes(1);
+      expect(scan).toHaveBeenCalledTimes(1);
+      expect(providerMarks.mock.invocationCallOrder[0]).toBeLessThan(scan.mock.invocationCallOrder[0]!);
+      expect(directUnreads).not.toHaveBeenCalled();
+
+      // While the first tasks.sync is in flight, a direct refreshUnreads() lands newer marks;
+      // the older tasks.sync answer must not overwrite them.
+      await act(async () => {
+        mounted.current.refreshUnreads();
+        for (let index = 0; index < 8; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("done-a")?.lane).toBe("review");
+
+      await act(async () => {
+        releaseFirstSync();
+        for (let index = 0; index < 16; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("done-a")?.lane).toBe("review");
+      expect(mounted.current.byId.get("linked")?.parent).toMatchObject({ id: "origin-parent", detached: true });
+
+      // The provider scan is still blocked. Ordinary marks and parent origins keep polling.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_100);
+        for (let index = 0; index < 12; index += 1) await Promise.resolve();
+      });
+      expect(syncCalls[1]).toEqual({ originsSince: "o1" });
+
+      // Simulate connecting to an older server that lacks tasks.sync: falls back cleanly.
+      setTasksSyncLoader(async () => {
+        throw new Error("Request failed: Plugin better-paseo does not contribute RPC tasks.sync");
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_100);
+        for (let index = 0; index < 12; index += 1) await Promise.resolve();
+      });
+      expect(legacyOrigins).toHaveBeenCalledWith("o1");
+      expect(directUnreads).toHaveBeenCalledTimes(2);
+      expect(scan).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      mounted.unmount();
+      setTasksSyncLoader(null);
+      setUnreadMarksLoader(null);
+      setSubagentLoader(null);
+      setSubagentMarksLoader(null);
+      setParentOriginsLoader(null);
     }
   });
 });

@@ -135,5 +135,5 @@ export function useCarriedTasks(hostId: string, options: TasksOptions, live: Tas
   useEffect(() => {
     if (live.ready) carryBoard(hostId, options, live);
   }, [hostId, options, live]);
-  return useMemo(() => (kept ? { ...live, ...kept, ready: true } : live), [kept, live]);
+  return useMemo(() => (kept ? { ...live, ...kept, ready: true, historyBlocked: true } : live), [kept, live]);
 }

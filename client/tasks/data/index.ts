@@ -20,7 +20,8 @@ import type {
 } from "@getpaseo/client";
 import { doneWindowMs, type DoneWindow } from "../../../shared/tasks-settings";
 import type { LastTurn } from "../../../shared/turn-usage-rpc";
-import type { ParentOrigin, ProviderSubagent } from "../../../shared/tasks-rpc";
+import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
+import type { ParentOrigin, ProviderSubagent, tasksSyncRpc } from "../../../shared/tasks-rpc";
 import { footerModel } from "../../state/footer-model";
 import { MARK_IDS } from "../../components/marks";
 import { normalizeProvider } from "../../components/provider-logo";
@@ -167,7 +168,7 @@ export interface TasksHandle extends TasksSnapshot {
   historyBlocked?: boolean;
   historyError?: string | null;
   clearHistoryError?(): void;
-  loadMoreSearch?(current: () => boolean): void;
+  loadMoreSearch?(current: (failed?: boolean) => boolean): void;
   beginHistorySearch?(owner: object): void;
   endHistorySearch?(owner: object): void;
   /**
@@ -651,6 +652,13 @@ interface TurnError {
 export type SubagentLoader = (since?: string) => Promise<{ version: string; subagents: ProviderSubagent[] | null }>;
 
 let subagentLoader: SubagentLoader | null = null;
+type TasksSyncLoader = (input: RpcInput<typeof tasksSyncRpc>) => Promise<RpcOutput<typeof tasksSyncRpc>>;
+let tasksSyncLoader: TasksSyncLoader | null = null;
+
+export function setTasksSyncLoader(next: TasksSyncLoader | null): void {
+  tasksSyncLoader = next;
+}
+
 /** The sidebar also drives paged seeding and follows completions without agent updates. */
 const SUBAGENT_POLL_MS = 15_000;
 /** Agent updates often travel together; one read follows a burst. */
@@ -1575,6 +1583,11 @@ function createStore(api: PaseoApi): TaskStore {
   /** Parents read by id because they are not on the board: their title and whether they are archived. */
   const resolvedParents = new Map<string, { title: string | null; archived: boolean | null }>();
   const parentReads = new Set<string>();
+  const queuedParents = new Set<string>();
+  const requestedParents = new Set<string>();
+  const urgentParents = new Set<string>();
+  const parentFollowUps = new Map<string, number>();
+  let activeParents = 0;
   const projectIcons = new Map<string, ProjectIconValue>();
   const iconRequests = new Set<string>();
   /** Icons asked of the server's loader in this task, sent together as one `tasks.project-icons` call. */
@@ -1657,7 +1670,7 @@ function createStore(api: PaseoApi): TaskStore {
   /** One read per parent, with a follow-up if a list removes it meanwhile. */
   const subagentParentReads = new Map<string, { asked: number; again: boolean }>();
   /** Identity supersedes older answers and retries even after the latest read finishes. */
-  const latestParentReads = new Map<string, { asked: number; pending: boolean }>();
+  const latestParentReads = new Map<string, { asked: number; pending: boolean; childUpdated: boolean }>();
   /**
    * A read by id of this agent is out: what it answers was taken before any
    * update the board hears meanwhile, and lands unless its record changed.
@@ -1841,7 +1854,7 @@ function createStore(api: PaseoApi): TaskStore {
   let countLanesCaches: { key: string; snapshot: CountLanesSnapshot }[] = [];
   let countsDirty = true;
   let countsScope: CountScope | undefined;
-  let loadingDone = false;
+  let loadingDone: object | null = null;
   let historyError: string | null = null;
   let searchPages: { cursor: string | null; tail: string | null; keys: Set<string> } | null = null;
   const historySearchOwners = new Set<object>();
@@ -2992,7 +3005,10 @@ function createStore(api: PaseoApi): TaskStore {
       // The done lane starts over from its first page, as `doneCursor` below
       // does: a page read once hears of no archive made while disconnected.
       // A page asked for after the old first page belongs to it: it must not land on the new one.
-      if (sourceKey === DONE_SUBSCRIPTION) doneSnapshots += 1;
+      if (sourceKey === DONE_SUBSCRIPTION) {
+        doneSnapshots += 1;
+        loadingDone = null;
+      }
       // A refresh's first page, its later pages to be read again: what the old
       // first page held and the new one does not (pushed onto the second page
       // by a task added at the top) stays until those pages land and replace
@@ -3665,9 +3681,10 @@ function createStore(api: PaseoApi): TaskStore {
    * sooner. A burst of agent updates moves it up to `SUBAGENT_SETTLE_MS`;
    * a read schedules the next poll.
    */
+  let unsupportedSync: TasksSyncLoader | null = null;
   let agentMarksDueAt = Number.POSITIVE_INFINITY;
   function scheduleAgentMarks(delay: number) {
-    if (!(local ? (readMarksLoader || unreadMarksLoader || parentOriginsLoader) : null) || consumers === 0) return;
+    if (!local || consumers === 0 || !(tasksSyncLoader || readMarksLoader || unreadMarksLoader || parentOriginsLoader)) return;
     const due = Date.now() + delay;
     if (agentMarksTimer !== null && agentMarksDueAt <= due) return;
     if (agentMarksTimer !== null) clearTimeout(agentMarksTimer);
@@ -3684,6 +3701,31 @@ function createStore(api: PaseoApi): TaskStore {
     if (agentMarksReadingRun === run) return;
     agentMarksReadingRun = run;
     try {
+      const sync = tasksSyncLoader;
+      if (sync && sync !== unsupportedSync) {
+        const read = ++readRequest;
+        const unread = ++unreadRequest;
+        let result: RpcOutput<typeof tasksSyncRpc>;
+        try {
+          result = await sync({ originsSince: originsVersion });
+        } catch (error) {
+          if (run !== generation || sync !== tasksSyncLoader) return;
+          // Only an absent method identifies a legacy server. Retry other failures next poll.
+          if (!/does not contribute RPC tasks\.sync\b|unknown RPC (?:method: )?tasks\.sync\b/i.test(String(error))) {
+            console.error("[better-paseo] tasks.sync", error);
+            return;
+          }
+          unsupportedSync = sync;
+          await Promise.all([readAgentMarks(run), readOrigins(run)]);
+          return;
+        }
+        if (run !== generation || sync !== tasksSyncLoader) return;
+        batchUpdates(() => {
+          applyAgentMarks(read, result.reads, unread, result.unreads, "agent");
+          if (result.origins) applyOrigins(result.origins);
+        });
+        return;
+      }
       await Promise.all([readAgentMarks(run), readOrigins(run)]);
     } finally {
       if (agentMarksReadingRun === run) agentMarksReadingRun = null;
@@ -3787,28 +3829,31 @@ function createStore(api: PaseoApi): TaskStore {
     if (!loader) return;
     try {
       const result = await loader(originsVersion);
-      if (run !== generation) return;
-      originsVersion = result.version;
-      if (!result.origins) return;
-      const next = new Map(result.origins.map((origin) => [origin.agentId, origin.parentAgentId] as const));
-      const changed = new Set<string>();
-      for (const [id, parentId] of next) if (serverOrigins.get(id) !== parentId) changed.add(id);
-      for (const id of serverOrigins.keys()) if (!next.has(id)) changed.add(id);
-      serverOrigins.clear();
-      for (const [id, parentId] of next) serverOrigins.set(id, parentId);
-      if (changed.size === 0) return;
-      batchUpdates(() => {
-        for (const id of changed) {
-          const entry = entries.get(id);
-          if (!entry) continue;
-          replaceOriginLink(id, parentIdOf(entry.agent) ? null : serverOrigins.get(id) ?? null);
-          refreshFinalCard(id);
-        }
-        notify();
-      });
+      if (run === generation) applyOrigins(result);
     } catch {
       // An older server without `tasks.parent-origins`, or a failed read: the cards name no former parent.
     }
+  }
+
+  function applyOrigins(result: Awaited<ReturnType<ParentOriginsLoader>>) {
+    originsVersion = result.version;
+    if (!result.origins) return;
+    const next = new Map(result.origins.map((origin) => [origin.agentId, origin.parentAgentId] as const));
+    const changed = new Set<string>();
+    for (const [id, parentId] of next) if (serverOrigins.get(id) !== parentId) changed.add(id);
+    for (const id of serverOrigins.keys()) if (!next.has(id)) changed.add(id);
+    serverOrigins.clear();
+    for (const [id, parentId] of next) serverOrigins.set(id, parentId);
+    if (changed.size === 0) return;
+    batchUpdates(() => {
+      for (const id of changed) {
+        const entry = entries.get(id);
+        if (!entry) continue;
+        replaceOriginLink(id, parentIdOf(entry.agent) ? null : serverOrigins.get(id) ?? null);
+        refreshFinalCard(id);
+      }
+      notify();
+    });
   }
 
   let readRequest = 0;
@@ -4008,30 +4053,27 @@ function createStore(api: PaseoApi): TaskStore {
       uLoader ? uLoader() : Promise.resolve(null),
     ]);
     if (run !== generation) return false;
-    let ok = true;
+    const reads = rRes.status === "fulfilled" ? rRes.value : null;
+    const unreads = uRes.status === "fulfilled" ? uRes.value : null;
+    applyAgentMarks(rReq, reads, uReq, unreads, scope);
+    return (!rLoader || reads !== null) && (!uLoader || unreads !== null);
+  }
+
+  function applyAgentMarks(
+    read: number, reads: Awaited<ReturnType<ReadMarksLoader>> | null,
+    unread: number, unreads: Awaited<ReturnType<UnreadMarksLoader>> | null,
+    scope: "agent" | "all",
+  ) {
     const changed = new Set<string>();
-    if (rLoader) {
-      if (rRes.status === "fulfilled" && rRes.value !== null) {
-        if (rReq >= appliedReadRequest) {
-          appliedReadRequest = rReq;
-          mergeReadMarks(rRes.value, changed, scope);
-        }
-      } else {
-        ok = false;
-      }
+    if (reads && read >= appliedReadRequest) {
+      appliedReadRequest = read;
+      mergeReadMarks(reads, changed, scope);
     }
-    if (uLoader) {
-      if (uRes.status === "fulfilled" && uRes.value !== null) {
-        if (uReq >= appliedUnreadRequest) {
-          appliedUnreadRequest = uReq;
-          mergeUnreadMarks(uRes.value, changed, scope);
-        }
-      } else {
-        ok = false;
-      }
+    if (unreads && unread >= appliedUnreadRequest) {
+      appliedUnreadRequest = unread;
+      mergeUnreadMarks(unreads, changed, scope);
     }
     applyMarkDelta(changed);
-    return ok;
   }
 
   /** Read marks for the requested scope (`"all"`, `"agent"`, or `"subagent"`). */
@@ -5035,7 +5077,7 @@ function createStore(api: PaseoApi): TaskStore {
         doneRun += 1;
         stopSubscription(DONE_SUBSCRIPTION);
         // A page in flight belongs to the old list, and the old cursor to its filter.
-        loadingDone = false;
+        loadingDone = null;
         doneReloading = true;
         openDoneList();
       }
@@ -5123,7 +5165,7 @@ function createStore(api: PaseoApi): TaskStore {
     for (const id of [...entries.keys()]) if (memberSetsContaining(id).length === 0) dropIfUnreferenced(id);
     doneCursor = null;
     doneTailAt = null;
-    loadingDone = false;
+    loadingDone = null;
     doneListLanded();
     doneReady = false;
     notify();
@@ -5213,6 +5255,11 @@ function createStore(api: PaseoApi): TaskStore {
     originByChild.clear();
     resolvedParents.clear();
     parentReads.clear();
+    queuedParents.clear();
+    requestedParents.clear();
+    urgentParents.clear();
+    parentFollowUps.clear();
+    // SDK reads outlive a board. Their slots are released only when they settle.
     workspaces.clear();
     workspaceArchiveTimes.clear();
     // What the board knew of the workspaces is of the closed board: a
@@ -5276,7 +5323,7 @@ function createStore(api: PaseoApi): TaskStore {
     workspaceCheckRun = null;
     doneCursor = null;
     doneTailAt = null;
-    loadingDone = false;
+    loadingDone = null;
     doneReady = false;
     doneReloading = false;
     archivedHistoryReady = false;
@@ -5401,7 +5448,7 @@ function createStore(api: PaseoApi): TaskStore {
         hasMore: paged && Boolean(doneCursor) && !tailOld,
         // Search can hide every loaded card; paging must not replace that empty list with skeletons.
         initialLoading,
-        loading: initialLoading || (paged && loadingDone),
+        loading: initialLoading || (paged && loadingDone !== null),
       };
     });
     // Every enabled provider, then any other a card was run with (one disabled since).
@@ -5566,12 +5613,12 @@ function createStore(api: PaseoApi): TaskStore {
     });
   }
 
-  function loadMoreSearch(current: () => boolean) {
+  function loadMoreSearch(current: (failed?: boolean) => boolean) {
     loadMoreDone("all", current);
   }
 
-  function loadMoreDone(window: DoneWindow, current?: () => boolean) {
-    if (loadingDone || doneReloading || doneRefreshRun === doneRun || !doneCursor || doneConsumers === 0) return;
+  function loadMoreDone(window: DoneWindow, current?: (failed?: boolean) => boolean) {
+    if (loadingDone || !doneReady || doneReloading || doneRefreshRun === doneRun || !doneCursor || doneConsumers === 0) return;
     const cutoff = doneWindowMs(window);
     const tailTime = doneTailAt ? Date.parse(doneTailAt) : Number.NaN;
     if (cutoff !== null && Number.isFinite(tailTime) && Date.now() - tailTime > cutoff) return;
@@ -5579,14 +5626,15 @@ function createStore(api: PaseoApi): TaskStore {
     const run: Run = { generation, tier: "done", tierRun: doneRun };
     const asked = recordClock;
     const snapshotAsked = doneSnapshots;
-    loadingDone = true;
+    const request = {};
+    loadingDone = request;
     notify();
     void listAgents("agents.list.loadMore", {
       filter: doneFilter(),
       sort: [{ key: "updated_at", direction: "desc" }],
       page: { limit: PAGE_SIZE, cursor },
     }).then((result) => {
-      if (!isCurrent(run) || (current && !current())) return;
+      if (loadingDone !== request || !isCurrent(run) || (current && !current())) return;
       // The done list was read again from its first page since: this page follows the old one.
       if (doneSnapshots !== snapshotAsked) return;
       const key = `done-page-${cursor}`;
@@ -5607,21 +5655,23 @@ function createStore(api: PaseoApi): TaskStore {
           else { searchPages.keys.clear(); searchPages.cursor = doneCursor; searchPages.tail = doneTailAt; }
         }
         // The page and the end of its loading in one board update: each update draws every lane again.
-        loadingDone = false;
+        loadingDone = null;
         notify();
       });
     }).catch((caught: unknown) => {
+      if (loadingDone !== request) return;
       // A page of the old first page's chain failing says nothing about the list now.
       if (!isCurrent(run) || doneSnapshots !== snapshotAsked) return;
       // The client's hello flag or socket went away for a moment: the page is asked again on the next scroll, no notice.
       if (isBackgroundWorkspacesGate(caught) || isTransientConnectionLoss(caught)) return;
       if (!current) { subscriptionError(caught); return; }
-      if (!current()) return;
+      if (!current(true)) return;
       historyError = caught instanceof Error ? caught.message : String(caught);
       notify();
     }).finally(() => {
-      if (!isCurrent(run) || !loadingDone) return;
-      loadingDone = false;
+      // A subscriber may already have requested the next page during notify().
+      if (loadingDone !== request || !isCurrent(run)) return;
+      loadingDone = null;
       notify();
     });
   }
@@ -5642,21 +5692,66 @@ function createStore(api: PaseoApi): TaskStore {
     if (parentReads.size > 1) return;
     const run = generation;
     void Promise.resolve().then(() => {
-      const ids = [...parentReads];
-      parentReads.clear();
       if (run !== generation) return;
-      for (const parentId of ids) {
+      for (const parentId of parentReads) {
         if (entries.has(parentId)) continue;
-        // Active descendants keep a parent on the board even outside the done pages.
-        if (hasActiveBackgroundChildren(parentId)) void refreshParent(parentId).catch(subscriptionError);
-        else resolveParent(parentId);
+        const read = latestParentReads.get(parentId);
+        if (read?.pending) {
+          read.childUpdated = true;
+          continue;
+        }
+        queuedParents.add(parentId);
+        // The running worker itself is hidden until its parent reaches the board.
+        if (hasActiveBackgroundChildren(parentId)) urgentParents.add(parentId);
       }
+      parentReads.clear();
+      drainParents();
     });
   }
 
   function resolveParent(id: string) {
     if (resolvedParents.has(id)) return;
-    refreshParent(id).catch(subscriptionError);
+    queuedParents.add(id);
+    requestedParents.add(id);
+    drainParents();
+  }
+
+  // A remove can require a final check even after the parent has landed on the board.
+  function queueParentFollowUp(id: string, attempt: number) {
+    parentFollowUps.set(id, attempt);
+    queuedParents.add(id);
+    if (hasActiveBackgroundChildren(id)) urgentParents.add(id);
+    drainParents();
+  }
+
+  /** Keep one of four slots free for running workers. Details precede history. */
+  function drainParents() {
+    const run = generation;
+    while (activeParents < 4 && queuedParents.size) {
+      const followUp = parentFollowUps.keys().next().value;
+      const urgent = followUp && hasActiveBackgroundChildren(followUp) ? followUp : urgentParents.values().next().value;
+      if (urgent && !hasActiveBackgroundChildren(urgent)) {
+        urgentParents.delete(urgent);
+        continue;
+      }
+      if (!urgent && activeParents >= 3) return;
+      const id = urgent ?? followUp ?? requestedParents.values().next().value ?? queuedParents.values().next().value!;
+      const attempt = parentFollowUps.get(id);
+      const fromChild = !requestedParents.has(id) && attempt === undefined;
+      // A search page may have been released while the read waited for a slot.
+      const released = fromChild && !childrenByParent.has(id) && !originChildrenByParent.has(id);
+      if (released || (attempt === undefined && entries.has(id)) || latestParentReads.get(id)?.pending) {
+        clearQueuedParent(id);
+        continue;
+      }
+      activeParents++;
+      void refreshParent(id, attempt, fromChild ? "child" : "requested").catch((error) => {
+        if (run === generation) subscriptionError(error);
+      }).finally(() => {
+        activeParents--;
+        drainParents();
+      });
+    }
   }
 
   function refreshReads(): void {
@@ -5725,12 +5820,33 @@ function createStore(api: PaseoApi): TaskStore {
     }, delay));
   }
 
-  function refreshParent(id: string, owedAttempt?: number): Promise<boolean | null> {
+  function clearQueuedParent(id: string) {
+    parentReads.delete(id);
+    queuedParents.delete(id);
+    requestedParents.delete(id);
+    urgentParents.delete(id);
+    parentFollowUps.delete(id);
+  }
+
+  function refreshParent(id: string, owedAttempt?: number, source: "explicit" | "child" | "requested" = "explicit"): Promise<boolean | null> {
+    const fromChild = source === "child";
+    clearQueuedParent(id);
     if (!resolvedParents.has(id)) resolvedParents.set(id, { title: null, archived: null });
     const run = generation;
     const asked = recordClock;
-    const read = { asked, pending: true };
+    const read = { asked, pending: true, childUpdated: false };
     latestParentReads.set(id, read);
+
+    function rereadChangedParent() {
+      // An explicit refresh needs its answer. A finished worker must give up the reserved slot.
+      if (source === "explicit" || hasActiveBackgroundChildren(id)) return refreshParent(id, owedAttempt, source);
+      queuedParents.add(id);
+      if (owedAttempt !== undefined) parentFollowUps.set(id, owedAttempt);
+      else if (fromChild) resolvedParents.delete(id);
+      else requestedParents.add(id);
+      return null;
+    }
+
     return performanceLog.measure("agents.refresh.parent", () => api.agents.ref(id).refresh()).then((result) => {
       read.pending = false;
       const archived = result ? isArchived(result.agent) : null;
@@ -5742,7 +5858,11 @@ function createStore(api: PaseoApi): TaskStore {
       // a remove while this read was out). With no record, what it is now is
       // read again.
       if (changedSince(id, asked)) {
-        if (!entries.has(id)) return refreshParent(id, owedAttempt);
+        if (!entries.has(id) && (!fromChild || childrenByParent.has(id) || originChildrenByParent.has(id))) {
+          return rereadChangedParent();
+        }
+        // Releasing the last child invalidated this read. A later search must read it again.
+        if (!entries.has(id)) resolvedParents.delete(id);
         endChasesIfIdle(id);
         return archived;
       }
@@ -5760,22 +5880,30 @@ function createStore(api: PaseoApi): TaskStore {
         if (!result) parentReads.delete(id);
         notify();
       }
-      if (owed) void refreshParent(id, 0).catch(subscriptionError);
+      if (owed && run === generation && latestParentReads.get(id) === read) queueParentFollowUp(id, 0);
       return archived;
     }, (caught: unknown) => {
       read.pending = false;
       if (owedAttempt === undefined) {
-        if (run === generation) endChasesIfIdle(id);
+        if (run === generation) {
+          endChasesIfIdle(id);
+          // A running child asked again while this read was in flight.
+          if (latestParentReads.get(id) === read) {
+            // Details ask again on every notification. Keep the failed lookup while shown.
+            if (fromChild && !childrenByParent.has(id) && !originChildrenByParent.has(id)) resolvedParents.delete(id);
+            if (read.childUpdated && hasActiveBackgroundChildren(id)) queueParentRead(id);
+          }
+        }
         throw caught;
       }
       if (run !== generation || latestParentReads.get(id) !== read) return null;
       if (changedSince(id, asked)) {
-        if (!entries.has(id)) return refreshParent(id, owedAttempt);
+        if (!entries.has(id)) return rereadChangedParent();
         endChasesIfIdle(id);
         return null;
       }
       retryParentRead(id, `parent:${id}`, caught, owedAttempt, () => {
-        if (latestParentReads.get(id) === read && !changedSince(id, asked)) void refreshParent(id, owedAttempt + 1).catch(subscriptionError);
+        if (latestParentReads.get(id) === read && !changedSince(id, asked)) queueParentFollowUp(id, owedAttempt + 1);
       });
       return null;
     });
@@ -5973,7 +6101,7 @@ function createStore(api: PaseoApi): TaskStore {
       const session = searchPages;
       const regularPages = pages - (session?.keys.size ?? 0);
       // A page in flight belongs to the old run; the pages are read again below.
-      loadingDone = false;
+      loadingDone = null;
       doneRefreshRun = doneRun;
       notify();
       let first: PaseoAgentListResult | null = null;

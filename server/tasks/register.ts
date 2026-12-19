@@ -11,7 +11,7 @@ import { withWorkspaceApi, workspaceApi, closeWorkspaceSession, connectHostDaemo
 import { iconThemeColor } from "./icon-color";
 import { createSessionTokenReader, createSessionTokenWatch, type SessionTokenReader } from "./session-tokens";
 import { createParentOriginWatch, type ParentOriginWatch } from "./parent-origins";
-import { tasksArchiveSubagentRpc, tasksCapabilitiesRpc, tasksChunkRpc, tasksLabelsRpc, tasksParentOriginsRpc, tasksProjectIconsRpc, tasksReadRpc, tasksReadSubagentRpc, tasksReadsRpc, tasksRenameRpc, tasksStopRpc, tasksStoppedRpc, tasksSessionTokensRpc, tasksSessionTokensWatch, tasksSubagentArchivesRpc, tasksSubagentMarksRpc, tasksSubagentTimelineRpc, tasksSubagentsRpc, tasksUnarchiveRpc, tasksUnarchiveSubagentRpc, tasksUnreadClearRpc, tasksUnreadRpc, tasksUnreadSubagentRpc, tasksUnreadsRpc } from "../../shared/tasks-rpc";
+import { tasksArchiveSubagentRpc, tasksCapabilitiesRpc, tasksChunkRpc, tasksLabelsRpc, tasksParentOriginsRpc, tasksProjectIconsRpc, tasksReadRpc, tasksReadSubagentRpc, tasksReadsRpc, tasksRenameRpc, tasksStopRpc, tasksStoppedRpc, tasksSessionTokensRpc, tasksSessionTokensWatch, tasksSubagentArchivesRpc, tasksSubagentMarksRpc, tasksSubagentTimelineRpc, tasksSubagentsRpc, tasksSyncRpc, tasksUnarchiveRpc, tasksUnarchiveSubagentRpc, tasksUnreadClearRpc, tasksUnreadRpc, tasksUnreadSubagentRpc, tasksUnreadsRpc } from "../../shared/tasks-rpc";
 
 import { TASKS_CHUNK } from "../tasks-chunk";
 import { registerTitleGeneration } from "./title-generation";
@@ -31,6 +31,7 @@ const STOP_TIMEOUT_MS = 10_000;
 const UNARCHIVE_TIMEOUT_MS = 60_000;
 /** The daemon loads an agent from storage before clearing it; one it cannot find gets no answer at all. */
 const READ_TIMEOUT_MS = 10_000;
+const POLL_FIELD_TIMEOUT_MS = 1_500;
 const LABELS_TIMEOUT_MS = 10_000;
 const RENAME_TIMEOUT_MS = 10_000;
 
@@ -526,9 +527,40 @@ export function registerTasksServer(
     }));
     await Promise.all([stops.clear(agent.id), reads.clear(agent.id), unreads.clear(agent.id)]);
   });
-  server.handle(tasksParentOriginsRpc, async ({ since }, context) => {
-    if (disposed || !(await isTasksEnabled()) || !stillEnabledNow()) return { version: "disabled", origins: since === "disabled" ? null : [] };
-    return parentOrigins.read(context?.paseo && await workspaceApi(context.paseo), since);
+  const listAgentReads = async () => (await reads.list()).map(({ stoppedAt, ...mark }) => ({ ...mark, readAt: stoppedAt }));
+  const listAgentUnreads = async () => (await unreads.list()).map(({ agentId, stoppedAt }) => ({ agentId, unreadAt: stoppedAt }));
+  const readOrigins = async (paseo: PaseoApi | undefined, since?: string) => {
+    const disabled = () => ({ version: "disabled", origins: since === "disabled" ? null : [] });
+    if (disposed || !(await isTasksEnabled()) || !stillEnabledNow()) return disabled();
+    const api = paseo && await workspaceApi(paseo);
+    if (!stillEnabledNow()) return disabled();
+    return parentOrigins.read(api, since);
+  };
+  server.handle(tasksParentOriginsRpc, ({ since }, context) => readOrigins(context?.paseo, since));
+  // A slow or failed field keeps its previous value without blocking the other fields.
+  async function pollField<T>(field: string, read: Promise<T>) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Task poll timed out")), POLL_FIELD_TIMEOUT_MS);
+      });
+      return await Promise.race([read, timeout]);
+    } catch (error) {
+      console.error("[better-paseo] tasks.sync", field, error);
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  server.handle(tasksSyncRpc, async ({ originsSince }, context) => {
+    // Use the persisted snapshot now. Starting the workspace subscription may involve a cold connection.
+    if (context?.paseo) whenTasksEnabled(context.paseo, (api) => parentOrigins.ensure(api));
+    const [reads, unreads, origins] = await Promise.all([
+      pollField("reads", listAgentReads()),
+      pollField("unreads", listAgentUnreads()),
+      pollField("origins", readOrigins(undefined, originsSince)),
+    ]);
+    return { reads, unreads, origins };
   });
   server.handle(tasksStoppedRpc, async () => ({ stops: await stops.list() }));
   server.handle(tasksSessionTokensRpc, async ({ agentId }, context) => {
@@ -700,11 +732,7 @@ export function registerTasksServer(
   server.handle(tasksUnreadsRpc, async (input) => {
     // Modern clients pass `agentOnly: true` and read provider marks from `tasks.subagent-marks`,
     // so a slow or hung provider store never stalls regular agent mark reads.
-    if (input?.agentOnly) {
-      return {
-        unreads: (await unreads.list()).map(({ agentId, stoppedAt }) => ({ agentId, unreadAt: stoppedAt })),
-      };
-    }
+    if (input?.agentOnly) return { unreads: await listAgentUnreads() };
     const [agentUnreads, subSnapshot] = await Promise.all([
       unreads.list(),
       subagentMarks.snapshot().catch(() => null),
@@ -725,11 +753,7 @@ export function registerTasksServer(
   });
   server.handle(tasksProjectIconsRpc, async ({ projectIds }) => ({ icons: await readProjectIcons(host, projectIds) }));
   server.handle(tasksReadsRpc, async (input) => {
-    if (input?.agentOnly) {
-      return {
-        reads: (await reads.list()).map(({ stoppedAt, ...mark }) => ({ ...mark, readAt: stoppedAt })),
-      };
-    }
+    if (input?.agentOnly) return { reads: await listAgentReads() };
     const [agentReads, subSnapshot] = await Promise.all([
       reads.list(),
       subagentMarks.snapshot().catch(() => null),

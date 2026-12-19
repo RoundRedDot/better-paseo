@@ -859,6 +859,22 @@ describe("Tasks server parent origins", () => {
     expect(watch.read).toHaveBeenCalledWith(paseo, "v1");
   });
 
+  it("batches ordinary marks and parent origins without provider marks", async () => {
+    const handlers = await registerHandlers();
+    await invoke(handlers, "tasks.unread", { agentIds: ["agent-a"] });
+    await invoke(handlers, "tasks.read-subagent", { parentAgentId: "parent", id: "a", updatedAt: "2026-11-05T06:27:39.958Z" });
+    const read = (name: string, input = {}) => handlers.get(name)!(input, {} as { paseo: PaseoApi });
+    const origins = await read("tasks.parent-origins") as { version: string };
+    expect(await read("tasks.reads")).toMatchObject({ reads: [{ agentId: expect.any(String) }] });
+    expect(await read("tasks.sync")).toEqual({
+      reads: [],
+      ...await read("tasks.unreads", { agentOnly: true }) as object,
+      origins,
+    });
+    const next = await read("tasks.sync", { originsSince: origins.version });
+    expect(next).toMatchObject({ origins: { origins: null } });
+  });
+
   it("gates subagent and parent-origin watches on tasks.enabled and stops them when disabled (#64)", async () => {
     vi.resetModules();
     const { registerTasksServer } = await import("../../server/tasks/register");
@@ -911,15 +927,17 @@ describe("Tasks server parent origins", () => {
       read: vi.fn(async () => ({ version: "p1", origins: [] })),
       stop: vi.fn(),
     };
+    const readStore = createStopMarks(join(tempRoot, "tasks-reads.json"));
+    const unreadStore = createStopMarks(join(tempRoot, "tasks-unreads.json"));
     const stop = registerTasksServer(
       server,
       createStopMarks(join(tempRoot, "tasks-stops.json")),
       subagents,
       noHost,
-      createStopMarks(join(tempRoot, "tasks-reads.json")),
+      readStore,
       undefined,
       parentOrigins,
-      createStopMarks(join(tempRoot, "tasks-unreads.json")),
+      unreadStore,
     );
     const paseo = {} as PaseoApi;
     // With tasks.enabled = false, hooks and RPCs must not start either watch.
@@ -930,6 +948,9 @@ describe("Tasks server parent origins", () => {
     await expect(handlers.get("tasks.subagents")!({}, { paseo })).resolves.toEqual({ version: "disabled", subagents: [] });
     await expect(handlers.get("tasks.subagents")!({ since: "disabled" }, { paseo })).resolves.toEqual({ version: "disabled", subagents: null });
     await expect(handlers.get("tasks.parent-origins")!({}, { paseo })).resolves.toEqual({ version: "disabled", origins: [] });
+    await expect(handlers.get("tasks.sync")!({}, { paseo })).resolves.toMatchObject({
+      origins: { version: "disabled", origins: [] },
+    });
     expect(subagents.ensure).not.toHaveBeenCalled();
     expect(subagents.loaded).not.toHaveBeenCalled();
     expect(subagents.read).not.toHaveBeenCalled();
@@ -948,6 +969,35 @@ describe("Tasks server parent origins", () => {
     expect(subagents.read).toHaveBeenCalledTimes(1);
     expect(parentOrigins.ensure).toHaveBeenCalledWith(paseo);
     expect(parentOrigins.read).toHaveBeenCalledTimes(1);
+
+    parentOrigins.ensure.mockClear();
+    await expect(handlers.get("tasks.sync")!({ originsSince: "p0" }, { paseo })).resolves.toMatchObject({
+      origins: { version: "p1", origins: [] },
+    });
+    expect(parentOrigins.ensure).toHaveBeenCalledWith(paseo);
+    expect(parentOrigins.read).toHaveBeenLastCalledWith(undefined, "p0");
+    expect(subagents.read).toHaveBeenCalledTimes(1);
+
+    // One stalled field must not block or clear either of the other two.
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      for (const field of ["reads", "unreads", "origins"] as const) {
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        if (field === "origins") parentOrigins.read.mockImplementationOnce(async () => { await gate; return { version: "p2", origins: [] }; });
+        else vi.spyOn(field === "reads" ? readStore : unreadStore, "list").mockImplementationOnce(async () => { await gate; return []; });
+        const pending = handlers.get("tasks.sync")!({ originsSince: "p0" }, { paseo });
+        await vi.advanceTimersByTimeAsync(2_000);
+        const response = await Promise.race([pending, new Promise((resolve) => setImmediate(() => resolve("blocked")))]);
+        release();
+        expect(response).toEqual({ reads: [], unreads: [], origins: { version: "p1", origins: [] }, [field]: null });
+        expect(error).toHaveBeenCalledWith("[better-paseo] tasks.sync", field, expect.any(Error));
+      }
+    } finally {
+      vi.useRealTimers();
+      error.mockRestore();
+    }
 
     // Turning tasks.enabled back off stops both watches immediately.
     subagents.stop.mockClear();

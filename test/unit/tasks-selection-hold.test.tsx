@@ -321,6 +321,26 @@ describe("a parent's title in the details", () => {
   const child = (host?: TaskHost) => ({ id: "child-1", host, parent } as TaskCard);
   const boardWith = (merged: boolean) => ({ tasks: { resolveParent: vi.fn() }, hosts: { merged, options: [] } }) as unknown as BoardController;
 
+  it("does not restart a rejected parent lookup on each details snapshot", async () => {
+    const fake = createFakePaseo({ agents: [] });
+    const reject = fake.holdRefreshes();
+    function Probe() {
+      const tasks = useTasks(fake.paseo, { doneWindow: "all", includeDone: true });
+      useParentTitle({ ...boardWith(false), tasks }, child());
+      return null;
+    }
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+    const next = fake.holdRefreshes();
+    try {
+      await act(async () => { reject(new Error("parent read failed")); });
+      await act(async () => { fake.upsertAgent(makeAgent({ id: "another", status: "running" })); });
+      const reads = fake.calls.filter((call) => call.method === "agents.ref.refresh" && (call.input as { agentId: string }).agentId === parent.id);
+      expect(reads).toHaveLength(1);
+    } finally {
+      await act(async () => { next(); });
+    }
+  });
+
   it("asks the host the card runs on, and nothing of the board's own for another host's card once that host is off the board", async () => {
     function Probe(props: { board: BoardController; card: TaskCard }) {
       useParentTitle(props.board, props.card);

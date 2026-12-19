@@ -244,6 +244,17 @@ export const tasksParentOriginsRpc = defineRpc({
   output: z.object({ version: z.string(), origins: z.array(parentOriginSchema).nullable() }),
 });
 
+/** Ordinary agent polling only. A failed field keeps its last snapshot on the client. */
+export const tasksSyncRpc = defineRpc({
+  name: "tasks.sync",
+  input: z.object({ originsSince: z.string().optional() }),
+  output: z.object({
+    reads: tasksReadsRpc.output.shape.reads.nullable(),
+    unreads: tasksUnreadsRpc.output.shape.unreads.nullable(),
+    origins: tasksParentOriginsRpc.output.nullable(),
+  }),
+});
+
 /** One row of a provider subagent's timeline, as far as the details read it: its kind, text and time. */
 export const subagentTimelineRowSchema = z.object({ type: z.string(), text: z.string().optional(), timestamp: z.string().optional() });
 
