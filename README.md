@@ -977,7 +977,7 @@ and hides Agent steps and the Tool calls, Spacing, Messages and Hover previews g
 | Spacing | Tight rows | On | Reduces the gap under a plugin row from 16pt to 4pt when another row follows. Rows Paseo already stacks are left alone. Turn off if rows overlap. |
 | Spacing | Tight reply | On | Reduces the gap from 16pt to 4pt when a finished reply is followed by a plugin row, including a checklist. Turn off if they overlap. |
 | Messages | Plugin markdown for replies | On | Off hands replies to Paseo, restoring its full footer and enabling host images and Paseo's file links. Mermaid diagrams work with plugin Markdown on. |
-| Messages | Let genui render interactive replies | On | Hands replies with `ui` or `app` code blocks to another renderer. Without one, Paseo shows ordinary Markdown without the plugin reply footer. |
+| Messages | Let genui render interactive replies | On | Hands replies with `ui`, `app`, `openui-lang`, `openui-pane`, `a2ui`, or `a2ui-pane` code blocks to another renderer. Without one, Paseo shows ordinary Markdown without the plugin reply footer. |
 | Messages | Reply footer | On | The plugin footer under each completed turn's final reply: Copy, model, time, duration and Translate. Paseo 0.17.5 and later draw their own footer (Copy, Fork, duration) below it; turn this off to keep only Paseo's. |
 | Messages | Select text in table cells | Off | Phones only: lets a long press inside a Markdown table cell select part of its text like a paragraph, turning off whole-cell selection gestures. |
 | Messages | Tools left to other plugins | Empty | Tool names or MCP server names, separated by commas, whose calls Paseo or another plugin draws. |

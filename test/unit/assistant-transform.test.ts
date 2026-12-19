@@ -140,6 +140,11 @@ describe("ui fence yield", () => {
     expect(hasUiFence(`\`\`\`app\n<b>hi</b>\n\`\`\``)).toBe(true);
     expect(hasUiFence(`~~~UI\nCard("Hi", [])\n~~~`)).toBe(true);
     expect(hasUiFence("   \`\`\`app x\n<b>hi</b>")).toBe(true);
+    expect(hasUiFence(`Intro\n\n\`\`\`openui-lang\nroot=Text("Hi")\n\`\`\`\n`)).toBe(true);
+    expect(hasUiFence(`\`\`\`openui-pane\n["plan","Tasks"]\nroot=Text("Hi")\n\`\`\``)).toBe(true);
+    expect(hasUiFence(`\`\`\`a2ui\n[{"beginRendering":{}}]\n\`\`\``)).toBe(true);
+    expect(hasUiFence(`\`\`\`a2ui-pane\n["plan","Tasks"]\n[{"beginRendering":{}}]\n\`\`\``)).toBe(true);
+    expect(hasUiFence(`\`\`\`OPENUI-LANG\nroot=Text("Hi")\n\`\`\``)).toBe(true);
   });
 
   it("keeps plain markdown and ordinary code fences", () => {
@@ -149,16 +154,21 @@ describe("ui fence yield", () => {
     expect(hasUiFence("```ui.json\n{}\n```")).toBe(false);
     expect(hasUiFence("```ui+json\n{}\n```")).toBe(false);
     expect(hasUiFence("```app.html\n<b>hi</b>\n```")).toBe(false);
+    expect(hasUiFence("```openui-lang.json\n{}\n```")).toBe(false);
+    expect(hasUiFence("```openui-other\n{}\n```")).toBe(false);
+    expect(hasUiFence("```a2ui.json\n{}\n```")).toBe(false);
     expect(hasUiFence("Text with ```ui mid-line is not a fence")).toBe(false);
     expect(hasUiFence("~~~~\n```\nui\n```\n~~~~")).toBe(false);
   });
 
   it("ignores a ui fence nested inside another fenced block", () => {
     expect(hasUiFence("```markdown\n```ui\nCard()\n```\n```")).toBe(false);
+    expect(hasUiFence("````markdown\n```openui-lang\nroot=Text(\"Hi\")\n```\n````")).toBe(false);
   });
 
   it("yields a streaming fence that has not closed yet", () => {
     expect(hasUiFence("Reply so far\n\n```ui\nCard(\"Ping", "streaming")).toBe(true);
+    expect(hasUiFence("Reply so far\n\n```openui-lang\nroot=Text(\"Ping", "streaming")).toBe(true);
   });
 
   it("waits for a streaming language label to finish before handing off", () => {
@@ -168,5 +178,9 @@ describe("ui fence yield", () => {
     expect(hasUiFence("```ui.json\n", "streaming")).toBe(false);
     expect(hasUiFence("```ui\n", "streaming")).toBe(true);
     expect(hasUiFence("```ui", "complete")).toBe(true);
+    expect(hasUiFence("```openui-lang", "streaming")).toBe(false);
+    expect(hasUiFence("```openui-lang\n", "streaming")).toBe(true);
+    expect(hasUiFence("```a2ui", "streaming")).toBe(false);
+    expect(hasUiFence("```a2ui\n", "streaming")).toBe(true);
   });
 });
