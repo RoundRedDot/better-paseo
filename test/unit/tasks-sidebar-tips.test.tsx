@@ -414,8 +414,12 @@ describe("sidebar action tips", () => {
     expect(tip(heading())).toBe(words.expand(words.properties));
     const child = props.card.children.find((child) => child.kind !== "provider")!;
     expect(tip(host(root, `detail-subtask-${child.id}`))).toBe(words.locate);
+    expect(root.findAll((node) => typeof node.type === "string" && node.props.testID === `detail-subtask-open-fade-${child.id}`)).toHaveLength(0);
+    expect(host(root, `detail-subtask-title-row-${child.id}`).props.style.marginRight).toBeUndefined();
     await act(async () => hover.get(`detail-subtask-${child.id}`)!());
     expect(tip(host(root, `detail-subtask-open-${child.id}`))).toBe(props.strings.openTab);
+    expect(root.findAll((node) => typeof node.type === "string" && node.props.testID === `detail-subtask-open-fade-${child.id}`)).toHaveLength(1);
+    expect(host(root, `detail-subtask-title-row-${child.id}`).props.style.marginRight).toBeUndefined();
     expect(tip(host(root, "detail-message-load"))).toBe(words.promptLoad);
     expect(tip(host(root, "detail-prompt-copy"))).toBe(words.copyPrompt);
   });
@@ -434,6 +438,8 @@ describe("sidebar action tips", () => {
     expect(tip(host(root, "detail-parent-unarchive"))).toBe(words.details.unarchive);
     expect(tip(host(root, "detail-subtask-provider-child"))).toBe(words.openParentTab);
     expect(tip(host(root, "detail-subtask-parent-tab-provider-child"))).toBe(words.openParentTab);
+    expect(host(root, "detail-subtask-title-row-provider-child").props.style.marginRight).toBe(30);
+    expect(root.findAll((node) => typeof node.type === "string" && node.props.testID === "detail-subtask-open-fade-provider-child")).toHaveLength(0);
     expectActionTips(root);
   });
 

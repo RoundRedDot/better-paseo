@@ -3089,7 +3089,7 @@ describe("TaskCardView actions", () => {
       expect(flat(hostByTestId(row, `subtask-status-${child.id}`).props.style).flexShrink).toBe(0);
       const open = byLabel(row, cardStrings("zh").openInWorkspace);
       const openStyle = flat(open.props.style);
-      // The jump button occupies only the title line; metadata reaches the right edge.
+      // On mobile/native the jump button is persistent and reserves space on the title line; metadata reaches the right edge.
       expect(openStyle).toMatchObject({ position: "absolute", top: 0, right: 0, flexShrink: 0 });
       expect(openStyle.height).toBe(flat(title.props.style).lineHeight);
       expect(flat(hostByTestId(row, `subtask-title-row-${child.id}`).props.style).marginRight).toBe(Number(openStyle.width) + 8);

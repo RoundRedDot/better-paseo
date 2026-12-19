@@ -13,7 +13,7 @@ import { cardStrings } from "./strings";
 import type { TaskTokens } from "./tokens";
 import { hoverFill } from "../hover-fill";
 
-export function TitleUndo(props: { agentId: string; control?: TitleUpdateControl; tokens: TaskTokens; language: TasksLanguage; touch: boolean; fadeColor?: string; fadeHeight?: number; unifiedHover?: boolean }) {
+export function TitleUndo(props: { agentId: string; control?: TitleUpdateControl; tokens: TaskTokens; language: TasksLanguage; touch: boolean; fadeColor?: string; fadeHeight?: number; fadeExtendRight?: number; unifiedHover?: boolean }) {
   const item = useTitleUndoState(props.control, props.agentId);
   const visible = item?.ready === true;
   const reduced = useReducedMotion();
@@ -41,9 +41,9 @@ export function TitleUndo(props: { agentId: string; control?: TitleUpdateControl
   if (!mounted && !visible) return null;
   return <Animated.View style={{ opacity, flexShrink: 0 }}>
     {props.fadeColor ? <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      testID={`task-title-undo-fade-${props.agentId}`} style={{ position: "absolute", top: props.fadeHeight === undefined ? 0 : (size - props.fadeHeight) / 2, height: props.fadeHeight ?? size, right: 0, width: size + 20, flexDirection: "row" }}>
+      testID={`task-title-undo-fade-${props.agentId}`} style={{ position: "absolute", top: props.fadeHeight === undefined ? 0 : (size - props.fadeHeight) / 2, height: props.fadeHeight ?? size, right: -(props.fadeExtendRight ?? 0), width: size + (props.fadeExtendRight ?? 0) + 20, flexDirection: "row" }}>
       <View style={[{ width: 20 }, fadeGradientStyle(props.fadeColor, "to right")]} />
-      <View style={{ width: size, backgroundColor: props.fadeColor }} />
+      <View style={{ width: size + (props.fadeExtendRight ?? 0), backgroundColor: props.fadeColor }} />
     </View> : null}
     <Pressable accessibilityRole="button" accessibilityLabel={strings.undoTitle} disabled={!visible}
       testID={`task-title-undo-${props.agentId}`} {...tipProps(strings.undoTitle)}

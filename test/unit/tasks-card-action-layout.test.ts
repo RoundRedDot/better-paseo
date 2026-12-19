@@ -33,6 +33,10 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   };
 });
 
+declare global {
+  var __rnMockOS: string | undefined;
+}
+
 import "./helpers/quiet-renderer";
 import { asExitPlan } from "./helpers/plan-request";
 import { unavailableTask } from "../../shared/task-availability";
@@ -849,6 +853,36 @@ describe("phone card action bar under native (Yoga) layout", () => {
       await act(async () => control.undoTitle(child.id));
       const after = await settleHostLayout(content, { width });
       expect(after.get(host(`subtask-title-${child.id}`))!.width).toBeCloseTo(titleWidth, 0);
+    },
+  );
+
+  it.each([240, 300, 340].flatMap((width) => (["zh", "en"] as const).map((language) => [width, language] as const)))(
+    "uses full title width on desktop web and overlays the open arrow and undo fade on hover at %ipt, %s",
+    async (width, language) => {
+      const previousOS = globalThis.__rnMockOS;
+      globalThis.__rnMockOS = "web";
+      try {
+        const child = { ...sample("sample-running").children[0]!, title: language === "zh" ? "非常长的子任务标题用于验证桌面全宽与悬浮箭头遮罩" : "A very long subtask title to verify desktop full width and hover arrow fade" };
+        const control = createTitleUpdateControl(async () => ({ state: "done", title: child.title, previousTitle: "Previous" }), undefined, async () => ({ ok: true, error: null }));
+        await act(async () => {
+          renderer = TestRenderer.create(React.createElement(SubtaskRow, { child, tokens: taskTokens(THEME), theme: THEME, language, touch: false, backdrop: THEME.colors.surface0, openLabel: "Open", onPress() {}, onOpen() {}, titleUpdates: control, animated: false }));
+        });
+        const host = (id: string) => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === id);
+        const idle = await settleHostLayout(() => host(`subtask-content-${child.id}`), { width });
+        expect(idle.get(host(`subtask-title-${child.id}`))!.width).toBeCloseTo(width, 0);
+        expect(renderer!.root.findAll((node) => typeof node.type === "string" && node.props.testID === `subtask-open-fade-${child.id}`)).toHaveLength(0);
+
+        control.start(child.id);
+        await vi.waitFor(() => expect(control.read(child.id).state).toBe("done"));
+        await act(async () => control.showUndo(child.id));
+        const withUndo = await settleHostLayout(() => host(`subtask-content-${child.id}`), { width });
+        const open = withUndo.get(host(`subtask-open-${child.id}`))!;
+        const undoFade = withUndo.get(host(`task-title-undo-fade-${child.id}`))!;
+        expect(withUndo.get(host(`subtask-title-${child.id}`))!.width).toBeCloseTo(width, 0);
+        expect(undoFade.left + undoFade.width).toBeCloseTo(open.left + open.width, 0);
+      } finally {
+        globalThis.__rnMockOS = previousOS;
+      }
     },
   );
   it.each([240, 300, 340].flatMap((width) => [1, 1.8].flatMap((scale) => (["zh", "en"] as const).map((language) => [width, scale, language] as const))))(
