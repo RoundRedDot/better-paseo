@@ -29,6 +29,7 @@ it("uses the board host for local details and the card host for remote projects"
   act(() => {
     node = TestRenderer.create(
       <BoardProjectIcons hostId="local">
+        <ProjectIcon location={{ ...location, projectId: null }} size={16} />
         <ProjectIcon location={location} size={16} />
         <ProjectIcon location={location} size={16} hostId="remote" />
         <ProjectIcon location={{ ...location, projectIcon: "cached" }} size={16} hostId="remote" />
@@ -36,7 +37,10 @@ it("uses the board host for local details and the card host for remote projects"
     );
   });
   const icons = node.root.findAllByType(Reflect.get(ui, "ProjectIcon"));
-  expect(icons.map((icon) => icon.props.project)).toEqual([{ hostId: "local", id: "p" }, { hostId: "remote", id: "p" }]);
+  expect(icons.map((icon) => icon.props.project)).toEqual([
+    { kind: "project", key: '["local","p"]', hostId: "local", id: "p" },
+    { kind: "project", key: '["remote","p"]', hostId: "remote", id: "p" },
+  ]);
   expect(icons[1]!.props.displayName).toBe("Docs");
   act(() => node.unmount());
 });

@@ -90,7 +90,8 @@ export function ProjectIcon(props: { location: ProjectIconLocation; size: number
   const hostId = props.hostId ?? boardHost;
   // Foreign filter groups carry the board host, not the project's owner.
   if (HostProjectIcon && hostId && location.projectId && !location.projectPathForeign && !location.projectIcon) {
-    return <HostProjectIcon project={{ hostId, id: location.projectId }} displayName={location.projectName ?? undefined} size={size} />;
+    const id = location.projectId;
+    return <HostProjectIcon project={{ kind: "project", key: JSON.stringify([hostId, id]), hostId, id }} displayName={location.projectName ?? undefined} size={size} />;
   }
   return <ProjectIconContent key={props.location.projectIcon} {...props} />;
 }

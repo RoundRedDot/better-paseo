@@ -246,7 +246,7 @@ export function FilterSheetBody(props: {
         <View testID="filter-sheet-workspaces" style={{ paddingHorizontal: inset, paddingBottom: workspacesOpen ? 8 : 0, ...(workspacesOpen && holdTop && viewport > 0 ? { minHeight: viewport } : null) }}>
           {workspacesOpen && shown.workspaceGroups.length > 0 && groups.length === 0 ? <Muted text={strings.menuSearch.empty} theme={theme} /> : null}
           {workspacesOpen ? groups.map((group, index) => (
-            <View key={group.projectId || "missing"}>
+            <View key={group.projectId === null ? "no-project" : group.projectId || "missing"}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingTop: index === 0 ? 0 : 10, paddingBottom: 6 }}>
                 {group.projectId ? <ProjectIcon location={group} size={16} hostId={board.hostId} /> : null}
                 <Text style={{ fontSize: F.sm, color: colors.foreground }}>{group.projectName}</Text>

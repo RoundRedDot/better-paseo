@@ -172,6 +172,8 @@ export function buildPaseoData(
     tool: "create_agent",
     durationMs,
     createAgent: {
+      detached: typeof result?.detached === "boolean" ? result.detached : undefined,
+      subscribed: typeof result?.subscribed === "boolean" ? result.subscribed : undefined,
       title: asString(input.title) ?? "New agent",
       provider: providerId ?? provider,
       model: asString(model) ?? asString(input.model),

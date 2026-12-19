@@ -3,6 +3,8 @@ import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./helpers/quiet-renderer";
 
+const screenActions = { openScreen: vi.fn() };
+
 const draws = vi.hoisted(() => new Map<unknown, number>());
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
@@ -76,7 +78,7 @@ async function mount(os: "android" | "ios" | "web" = "android") {
     };
     const rootRef = React.useRef(null);
     const handlers = React.useRef(null);
-    return <DesktopBoard screen={{ theme, host: { id: "lane-scroll-test", label: "Local" }, layout: { compact: false, platform: os }, params: {} }} board={board as BoardController} rootRef={rootRef} handlers={handlers} />;
+    return <DesktopBoard screen={{ ...screenActions, theme, host: { id: "lane-scroll-test", label: "Local" }, layout: { compact: false, platform: os }, params: {} }} board={board as BoardController} rootRef={rootRef} handlers={handlers} />;
   }
   await act(async () => { renderer = TestRenderer.create(<Harness />); });
   act(() => {

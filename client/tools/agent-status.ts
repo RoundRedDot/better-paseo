@@ -1,7 +1,7 @@
 import { mcpLabel } from "./mcp-identity";
 
 /** The supervisor's fixed notification format, not free-form response prose. */
-export type AgentStatus = "message" | "finished" | "errored" | "needs permission" | "was closed" | "was canceled";
+export type AgentStatus = "message" | "finished" | "errored" | "needs permission" | "was closed" | "was canceled" | "was archived" | "was deleted";
 
 export interface AgentStatusData {
   agentId: string;
@@ -13,7 +13,11 @@ export interface AgentStatusData {
 export function readAgentStatus(detail: unknown): AgentStatusData | undefined {
   if (!detail || typeof detail !== "object" || !("type" in detail) || detail.type !== "plain_text" ||
     !("text" in detail) || typeof detail.text !== "string") return undefined;
-  const match = /^Agent ([^\s]+) \(([^\n]+)\) (finished|errored|needs permission|was closed|was canceled)\.(?:\r?\n\r?\n([\s\S]*))?$/.exec(detail.text);
+  const removed = /^Host (\S+) was removed\.\r?\n\r?\nStatus of agent (\S+) \(([^\n]+)\) is unknown\.\r?\n\r?\nServer: \1(?:\r?\n|$)/.exec(detail.text);
+  if (removed) return { agentId: removed[2]!, title: removed[3]!, status: "errored", body: detail.text };
+  const queued = /^Agent (\S+)(?: \(([^\n]+)\))? (was archived|was deleted) before your queued message \([^\n]+\) was delivered\.(?:\r?\n\r?\nServer: \S+)?$/.exec(detail.text);
+  if (queued) return { agentId: queued[1]!, title: queued[2] ?? queued[1]!, status: queued[3] as AgentStatus, body: detail.text };
+  const match = /^Agent ([^\s]+) \(([^\n]+)\) (finished|errored|needs permission|was closed|was canceled|was archived|was deleted)\.(?:\r?\n\r?\n([\s\S]*))?$/.exec(detail.text);
   if (!match) return undefined;
   const payload = match[4] ?? "";
   // Remove only the supervisor's outer response wrapper. Keep permission
@@ -31,6 +35,8 @@ export const AGENT_STATUS_LABEL: Record<AgentStatus, string> = {
   finished: "Finished",
   errored: "Errored",
   "needs permission": "Needs permission",
+  "was archived": "Archived",
+  "was deleted": "Deleted",
   "was closed": "Closed",
   "was canceled": "Canceled",
 };
@@ -40,6 +46,8 @@ export const AGENT_STATUS_ICON: Record<AgentStatus, string> = {
   finished: "CircleCheck",
   errored: "CircleX",
   "needs permission": "ShieldAlert",
+  "was archived": "Archive",
+  "was deleted": "Trash2",
   "was closed": "CircleMinus",
   "was canceled": "CircleSlash",
 };

@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
 import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin } from "./helpers/real-daemon";
 import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
+import { MAX_HTML_BYTES } from "../../server/text-file";
 import { LINK_CARD } from "../../client/components/link-card-model";
 import { expectDarkFavicon, installFaviconFixture } from "./helpers/favicon";
 import { pluginCopy } from "./helpers/plugin-copy";
@@ -53,14 +54,15 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     fs.writeFileSync(path.join(configDirectory, "config"), Buffer.alloc(1024));
     fs.mkdirSync(path.join(directory, "verification.xcresult"));
     fs.writeFileSync(path.join(directory, "notes.md"), "# Sidebar report");
-    // Above 10 MB, desktop links still open in the external browser.
-    fs.writeFileSync(html, "<title>Report</title>" + " ".repeat(10 * 1024 * 1024));
+    fs.writeFileSync(path.join(directory, "guide.md"), "# Relative guide");
+    // Above the HTML preview limit, desktop links still open in the external browser.
+    fs.writeFileSync(html, "<title>Report</title>" + " ".repeat(MAX_HTML_BYTES));
     fs.writeFileSync(file, "");
     fs.truncateSync(file, 198 * 1024 * 1024);
     connection = await connect(daemon.host, "better-paseo-file-link");
     const agent = await connection.api.agents.create({
       config: { provider: "bp-footer/footer" }, cwd, title: "File card",
-      prompt: `reply:打开[插件首页预览](build%20output/app%20release.apk)，请在[我的工单](https://example.com/)查看_[Report](${encodeURI(html)})_已提交至[\`abcdef0\`](https://git.fixture-forge.dev/example/project/commit/abcdef0)。[Results](build%20output/verification.xcresult)，[Notes](build%20output/notes.md)。[Preview](${encodeURI(preview)})。配置位于\`${homeConfig}\`。`,
+      prompt: `reply:打开[插件首页预览](build%20output/app%20release.apk)，请在[我的工单](https://example.com/)查看_[Report](${encodeURI(html)})_已提交至[\`abcdef0\`](https://git.fixture-forge.dev/example/project/commit/abcdef0)。[Results](build%20output/verification.xcresult)，[Guide](build%20output/guide.md)，[Notes](sandbox:${encodeURI(path.join(directory, "notes.md"))})。[Preview](${encodeURI(preview)})。配置位于\`${homeConfig}\`。`,
     });
 
     browser = await launchChrome();
@@ -207,7 +209,8 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await page.mouse.move(x, grip.y + 160, { steps: 15 });
     await page.mouse.up();
     await panel.waitFor({ state: "hidden", timeout: 3000 });
-    await reply.getByRole("link", { name: path.join(directory, "notes.md"), exact: true }).click();
+    await reply.getByRole("link", { name: path.join(directory, "guide.md"), exact: true }).click();
+    await panel.getByText("Relative guide", { exact: true }).waitFor();
     await floating.waitFor();
     const scrim = panel.getByTestId("details-floating-scrim");
     expect(await scrim.count()).toBe(1);

@@ -320,7 +320,8 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
       expect(refetch).toHaveBeenCalledTimes(1);
       expect(refetch).toHaveBeenCalledWith({ direction: "tail", projection: "projected", limit: 50 });
       expect(renderer.root.findByType(AssistantFooter).props).toMatchObject({
-        text: "answer", startedAt: 1000, durationMs: 2000,
+        // The incoming message starts its own visual turn, despite sharing the runtime ID.
+        text: "answer", startedAt: 1000, durationMs: 1000,
       });
       expect(subscribe).toHaveBeenCalledTimes(1);
       await act(async () => { renderer.update(React.createElement(React.Fragment, null, reply, senderless));

@@ -139,6 +139,21 @@ async function mountTasks(fake: Fake, doneWindow: "24h" | "7d" | "all" = "24h", 
   return { get current() { return current; }, renderer, unmount: () => act(() => renderer.unmount()) };
 }
 
+it("keeps projectless workspaces selectable without an empty project label", async () => {
+  const standalone = { ...workspace(), projectId: null, projectDisplayName: null, projectRootPath: null, projectKind: null };
+  const fake = createFakePaseo({ agents: [activeAgent("single", { status: "running" })],
+    workspaces: [standalone as unknown as ReturnType<typeof workspace>] });
+  const mounted = await mountTasks(fake);
+  try {
+    expect(mounted.current.workspaces).toContainEqual(expect.objectContaining({
+      id: "ws", projectId: null, projectName: expect.stringMatching(/^(No project|无项目)$/), projectIcon: null,
+    }));
+    expect(mounted.current.byId.get("single")?.lane).toBe("running");
+  } finally {
+    mounted.unmount();
+  }
+});
+
 it("does not let an older waiting snapshot keep a settled task running", async () => {
   const settled = { ...activeAgent("late", { status: "idle", updatedAt: recentIso(1_000) }), waitingOn: 0 };
   const older = { ...activeAgent("late", { status: "idle", updatedAt: recentIso(60_000) }), waitingOn: 1 };

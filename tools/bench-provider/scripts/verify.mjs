@@ -8,6 +8,7 @@
 // the fixture implies (appends merged per streaming item, tool calls collapsed by callId).
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, mkdirSync } from "node:fs";
+import { connect } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,15 +104,18 @@ function paseo(...argv) {
   return execFileSync("paseo", ["--home", home, ...argv], { encoding: "utf8", maxBuffer: 1 << 26 }).trim();
 }
 
-const credential = readFileSync(join(home, "local-credential"), "utf8").trim();
+const { ownerEndpoint } = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8"));
 const client = new DaemonClient({
   url: `ws://127.0.0.1:${port}/ws`,
   clientId: "bc-bench-verify",
   clientType: "cli",
-  localCredential: () => credential,
+  ...(!ownerEndpoint ? { localCredential: () => readFileSync(join(home, "local-credential"), "utf8").trim() } : {}),
   connectTimeoutMs: 8000,
   reconnect: { enabled: false },
-  webSocketFactory: (url, c) => new WebSocket(url, c?.protocols, { headers: c?.headers }),
+  webSocketFactory: (url, c) => new WebSocket(url, c?.protocols, {
+    headers: c?.headers,
+    ...(ownerEndpoint ? { createConnection: () => connect(ownerEndpoint) } : {}),
+  }),
 });
 await client.connect();
 

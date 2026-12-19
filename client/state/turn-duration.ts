@@ -5,18 +5,14 @@ import { getAgentTimelinePageReader } from "./agent-timeline-page-reader";
 
 export type Entry = Awaited<ReturnType<PaseoAgentTimelineHandle["refetch"]>>["entries"][number];
 
-/**
- * Paseo's own turn rule (`continuesTimelineTurn` and `isTimelineTurnTrigger`
- * in `@getpaseo/protocol/timeline-turn`), which places the host's turn footer.
- * Unlike `continuesTurn` it also opens a turn at an agent message or heartbeat
- * call, and it never splits by the recorded marks.
- */
+const deliveredPrompts = new Set(["heartbeat", "agent_message", "agent_finished", "agent_errored", "agent_needs_permission", "agent_closed"]);
+
+/** The host splits visual turns at prompts, even when steering keeps the same runtime ID. */
 export function hostContinuesTurn(previous: Entry, next: Entry): boolean {
+  const item = next.item as { type: string; name?: string; agentMessage?: { event?: string } };
+  if (item.type === "user_message" || (item.type === "tool_call" && item.agentMessage?.event === "message")) return false;
   if (previous.turnId !== undefined && next.turnId !== undefined) return previous.turnId === next.turnId;
-  const item = next.item as { type: string; name?: string; agentMessage?: unknown };
-  const trigger = item.type === "user_message" ||
-    (item.type === "tool_call" && (item.agentMessage !== undefined || item.name === "heartbeat"));
-  return !trigger;
+  return item.type !== "provider_switch" && !(item.type === "tool_call" && deliveredPrompts.has(item.name ?? ""));
 }
 
 /**
@@ -32,9 +28,8 @@ export function hostFooterUnderReply(entries: readonly Entry[], index: number, d
 }
 
 export function continuesTurn(previous: Entry, next: Entry): boolean {
-  if (previous.turnId !== undefined && next.turnId !== undefined) return previous.turnId === next.turnId;
   if (previous.turnId === undefined && next.turnId !== undefined) return false;
-  return next.item.type !== "user_message";
+  return hostContinuesTurn(previous, next);
 }
 
 /**
@@ -90,7 +85,15 @@ export function startsTurn(previous: Entry, next: Entry, marks?: TurnMarks): boo
   return holds(marks.ends, after - 1, before - END_SPLIT_MS);
 }
 
+/** Only the last visual segment of a runtime turn can still be live or own its usage. */
+export function runtimeEnds(entries: readonly Entry[]): Map<string, number> {
+  const ends = new Map<string, number>();
+  entries.forEach(({ turnId }, index) => { if (turnId) ends.set(turnId, index); });
+  return ends;
+}
+
 export interface CompletedTurnFooter {
+  continuesRuntime?: true;
   turnId?: string;
   /** Provider assistant message ID on the reply entry, used to match session-file model records. */
   messageId?: string;
@@ -136,6 +139,7 @@ export function completedTurnFooters(
   { marks, fromStart = false, dropped }: TurnFooterOptions = {},
 ): CompletedTurnFooter[] {
   const result: CompletedTurnFooter[] = [];
+  const ends = runtimeEnds(entries);
   const identities = new Map<number, Map<string, number>>();
   for (const entry of entries) {
     if (entry.item.type !== "assistant_message") continue;
@@ -148,7 +152,8 @@ export function completedTurnFooters(
   const close = (end: number) => {
     const first = entries[start]!;
     const turnId = first.turnId;
-    const active = running && (activeTurnId && turnId ? activeTurnId === turnId : end === entries.length - 1);
+    const continuesRuntime = turnId && ends.get(turnId)! > end;
+    const active = running && !continuesRuntime && (activeTurnId && turnId ? activeTurnId === turnId : end === entries.length - 1);
     if (active) return;
     let reply: Entry | undefined;
     let replyIndex = -1;
@@ -193,6 +198,7 @@ export function completedTurnFooters(
       entries.slice(start, replyIndex).some(({ item }) => item.type === "tool_call" &&
         item.name === question.name && item.callId === question.callId);
     result.push({
+      ...(continuesRuntime ? { continuesRuntime: true as const } : {}),
       ...(repeated ? { trailingQuestion: { callId: question.callId, at: completedAt } } : {}),
       ...(turnId ? { turnId } : {}),
       ...(messageId ? { messageId } : {}),

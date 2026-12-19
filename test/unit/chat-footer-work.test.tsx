@@ -1293,7 +1293,7 @@ describe("running work card in the chat footer", () => {
     }
   });
 
-  it("pages back for the running turn when the tail page opens on a message sent mid-turn", async () => {
+  it("starts fresh when the tail page opens on a message sent mid-turn", async () => {
     const steer = entry({ type: "user_message", text: "also check the docs", messageId: "m3" }, 3, 3000, "t");
     const harness = setup([steer, call(shell("c1", "running"), 4, "t")]);
     harness.setActiveTurn("t");
@@ -1305,7 +1305,8 @@ describe("running work card in the chat footer", () => {
     await act(pastDelay);
     try {
       const [work] = placed(renderer).footer.map((card) => card.props.work);
-      expect(work?.steps.map((step: { callId: string }) => step.callId)).toEqual(["early"]);
+      expect(work?.steps).toEqual([]);
+      expect(harness.reads()).toBe(1);
       expect(work?.current?.callId).toBe("c1");
     } finally { await act(async () => renderer.unmount()); }
   });

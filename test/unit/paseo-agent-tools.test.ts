@@ -54,6 +54,27 @@ describe("Paseo agent dispatch cards", () => {
   });
 });
 
+describe("durable agent subscriptions", () => {
+  it("distinguishes ownership from subscription and preserves false results", () => {
+    expect(tool("paseo.create_agent", { agentId, detached: true, subscribed: false }).paseo?.createAgent)
+      .toMatchObject({ agentId, detached: true, subscribed: false });
+    expect(tool("paseo.send_agent_prompt", { ...result, subscribed: false }).paseo?.sendAgentPrompt?.subscribed).toBe(false);
+    expect(tool("paseo.create_agent", { agentId }).paseo?.createAgent?.subscribed).toBeUndefined();
+  });
+
+  it("shows the target, existing subscription state and subscription list", () => {
+    const subscription = { agentId, boundToParent: false, createdAt: "2026-01-01T00:00:00Z" };
+    const view = tool("mcp__paseo__subscribe_agent", { structuredContent: { subscription, targetStatus: "idle", targetWaitingOn: 0 } });
+    expect(view.paseo?.agentOperation).toMatchObject({ agentId, agentStatus: "idle" });
+    expect(summarizeTool(view).verb).toBe("Subscribed");
+    expect(summarizeTool(tool("paseo.unsubscribe_agent", { agentId, unsubscribed: false })).verb).toBe("Already unsubscribed");
+    const list = tool("paseo.list_agent_subscriptions", { subscriptions: [{ ...subscription, title: "Review", targetStatus: "running" }] }, "completed", {});
+    expect(list.paseo?.agentOperation?.agents).toMatchObject([{ id: agentId, title: "Review", status: "running" }]);
+    expect(summarizeTool(list).target).toBe("1 agent");
+    expect(tool("mcp__other__subscribe_agent", {}).tool).not.toBe("paseo");
+  });
+});
+
 describe("agent operation inventory", () => {
   it.each(Object.keys(AGENT_OPERATIONS))("gives %s an expandable typed card and raw copy sources", (name) => {
     const output = { content: [], structuredContent: { success: true } };
@@ -85,6 +106,12 @@ describe("agent operation inventory", () => {
   it("reads agent lists and distinguishes an empty list from a missing result", () => {
     const agent = { id: agentId, title: "Reviewer", status: "idle", provider: "codex", cwd: "/repo" };
     expect(tool("paseo.list_agents", { agents: [agent] }).paseo?.agentOperation?.agents).toEqual([agent]);
+    const discovery = tool("mcp__paseo__list_agents", { structuredContent: {
+      agents: [{ agentId, title: "Reviewer", status: "idle", provider: "codex/model", cwd: "/repo" }],
+      totalCount: 23, hasMore: true,
+    } }, "completed", {});
+    expect(discovery.paseo?.agentOperation?.agents).toEqual([{ ...agent, provider: "codex/model" }]);
+    expect(summarizeTool(discovery).target).toBe("1 of 23 agents");
     expect(tool("paseo.list_agents", { agents: [] }).paseo?.agentOperation?.agents).toEqual([]);
     expect(tool("paseo.list_agents", null).paseo?.agentOperation?.agents).toBeUndefined();
   });

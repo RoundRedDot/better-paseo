@@ -48,10 +48,15 @@ async function spawn(tools: NonNullable<Session["tools"]>, title: string): Promi
     session = response.headers.get("mcp-session-id") ?? session;
     const text = await response.text();
     if (!response.ok || text.includes('"isError":true')) throw new Error(`bp-lanes: ${String(body.method)} failed: ${response.status} ${text.slice(0, 300)}`);
+    return text;
   };
   await call({ id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "bp-lanes", version: "1" } } });
   await call({ method: "notifications/initialized" });
-  await call({ id: 2, method: "tools/call", params: { name: "create_agent", arguments: { provider: "bp-lanes/lanes", title, initialPrompt: "wait", relationship: { kind: "detached" }, workspace: { kind: "current" }, notifyOnFinish: true } } });
+  const catalog = await call({ id: 2, method: "tools/list" });
+  const subscription = catalog.includes('"subscribe_agent"')
+    ? { detached: true, subscribe: true }
+    : { relationship: { kind: "detached" }, workspace: { kind: "current" }, notifyOnFinish: true };
+  await call({ id: 3, method: "tools/call", params: { name: "create_agent", arguments: { provider: "bp-lanes/lanes", title, initialPrompt: "wait", ...subscription } } });
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {

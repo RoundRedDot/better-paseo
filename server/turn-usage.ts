@@ -4,6 +4,7 @@ import type { PaseoAgentTimelineHandle } from "./paseo-types";
 import type { PluginServerContext, PluginTurnOutcome } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { pluginDataDir } from "./plugin-data";
+import { withWorkspaceApi, workspaceApi } from "./tasks/provider-subagents";
 import { onHookEvent } from "./hooks";
 import { canAutoReadTimeline } from "../shared/auto-read-timeline";
 import { isClaudeErrorReply } from "../shared/error-reply";
@@ -144,7 +145,7 @@ export function registerTurnUsageServer(
     if (paseo) {
       entry.ready = (async () => {
         try {
-          const refreshed = await paseo.agents.ref(agent.id).refresh();
+          const refreshed = await withWorkspaceApi(paseo, (api) => api.agents.ref(agent.id).refresh());
           const config = readModelConfig(refreshed?.agent);
           if (config.model !== undefined) entry.model = config.model;
           if (config.thinkingOptionId !== undefined) entry.thinkingOptionId = config.thinkingOptionId;
@@ -172,7 +173,7 @@ export function registerTurnUsageServer(
       let items: readonly TurnItem[] = timeline ?? [];
       if (agent.provider === "claude" && outcome.kind === "completed" && items.length === 0) {
         try {
-          if (paseo) items = await readTurnTail(paseo.agents.ref(agent.id).timeline, turnId);
+          if (paseo) items = await readTurnTail((await workspaceApi(paseo)).agents.ref(agent.id).timeline, turnId);
         } catch {
           // A failed timeline read costs error detection, never the turn record.
         }
@@ -183,7 +184,7 @@ export function registerTurnUsageServer(
       let thinkingOptionId = startEntry?.thinkingOptionId;
       if (outcome.kind === "completed" || model === undefined) {
         try {
-          const refreshed = await paseo?.agents.ref(agent.id).refresh();
+          const refreshed = paseo && await withWorkspaceApi(paseo, (api) => api.agents.ref(agent.id).refresh());
           if (outcome.kind === "completed") {
             const parsed = turnUsageSchema.safeParse(refreshed?.agent.lastUsage);
             if (parsed.success && Object.keys(parsed.data).length) usage = parsed.data;
@@ -219,7 +220,7 @@ export function registerTurnUsageServer(
     const turns = (await ledger.read(agentId)).filter((turn) => since === undefined || turn.endedAt >= since);
     let recovered: SessionTurnModel[] | undefined;
     try {
-      const refreshed = await paseo.agents.ref(agentId).refresh();
+      const refreshed = await withWorkspaceApi(paseo, (api) => api.agents.ref(agentId).refresh());
       if (refreshed?.agent) {
         const read = await sessionModels.read(refreshed.agent, since);
         if (read.length) recovered = read;
@@ -243,7 +244,7 @@ export function registerTurnUsageServer(
       let error = last?.error;
       if (last && !error && last.usage?.inputTokens === 0 && last.usage.outputTokens === 0) {
         try {
-          const source = paseo.agents.ref(agentId);
+          const source = (await workspaceApi(paseo)).agents.ref(agentId);
           const snapshot = await source.refresh();
           if (snapshot?.agent.provider === "claude" && canAutoReadTimeline(snapshot.agent)) {
             error = turnError("claude", { kind: "completed" }, await readTurnTail(source.timeline, last.turnId));

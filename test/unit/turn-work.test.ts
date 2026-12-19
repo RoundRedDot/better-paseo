@@ -40,6 +40,16 @@ function setup(entries: TimelineEntry[]) {
 const flush = async () => { for (let index = 0; index < 5; index++) await Promise.resolve(); await new Promise((resolve) => setTimeout(resolve, 0)); };
 
 describe("turn work store", () => {
+  it("keeps edits on their own reply when a follow-up shares the runtime turn", async () => {
+    const { store } = setup([prompt(1, "t"), at(edit("e1", "a.ts"), 2, "t"), reply(3, "a", "t"),
+      prompt(4, "t"), at(edit("e2", "b.ts"), 5, "t"), reply(6, "b", "t")]);
+    const stop = store.retain(3000, "a");
+    await store.refresh();
+    expect(store.work(replyAnchor(3, "a"), ownsAll)?.files).toEqual([{ path: "a.ts", callIds: ["e1"] }]);
+    expect(store.work(replyAnchor(6, "b"), ownsAll)?.files).toEqual([{ path: "b.ts", callIds: ["e2"] }]);
+    stop();
+  });
+
   it("draws a completed turn's folded work on its final reply", async () => {
     const { store } = setup([prompt(1, "one"), at(tool("r1", { type: "read", filePath: "a.ts" }, "completed", "Read"), 2, "one"),
       at(edit("e1", "a.ts"), 3, "one"), at(shell("c1", "completed", "ok", 0), 4, "one"), at(edit("e2", "a.ts", "failed"), 5, "one"),

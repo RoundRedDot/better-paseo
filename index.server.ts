@@ -37,6 +37,7 @@ import { createHighlightService } from "./server/highlight-service";
 import { HIGHLIGHT_WORKER } from "./server/highlight-worker-source";
 import { MARK_BITMAPS } from "./server/mark-bitmaps";
 import { writePerfDump } from "./server/perf-dump";
+import { workspaceApi } from "./server/tasks/provider-subagents";
 import { registerTasksServer } from "./server/tasks/register";
 import { registerTimelineTranslation } from "./server/translation/service";
 import { registerTurnUsageServer } from "./server/turn-usage";
@@ -475,7 +476,7 @@ export default function contribute(hostContext: PluginServerContext) {
       if (!confined) {
         const denied = { ...empty, error: "Image is outside the workspace" };
         if (!input.agentId || !context?.paseo) return denied;
-        const owner = context.paseo.agents.ref(input.agentId);
+        const owner = (await workspaceApi(context.paseo)).agents.ref(input.agentId);
         const agent = (await owner.refresh())?.agent;
         if (!agent || agent.cwd !== input.cwd) return denied;
         const attachment = input.imageReplyAt !== undefined && input.imageBatch?.includes(input.path)

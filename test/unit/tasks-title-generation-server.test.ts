@@ -602,13 +602,13 @@ describe("background title generation", () => {
     expect(f.rename).not.toHaveBeenCalled();
   });
 
-  it("reports missing project placement without provisioning a helper", async () => {
+  it("generates a title for a projectless task without passing a project ID", async () => {
     const f = await fixture();
     f.original.project = null;
     f.start();
-    expect(await f.settle()).toEqual({ state: "error", error: "The original agent has no project placement." });
-    expect(f.workspace).not.toHaveBeenCalled();
-    expect(f.rename).not.toHaveBeenCalled();
+    expect(await f.settle()).toMatchObject({ state: "done" });
+    expect(f.workspace).toHaveBeenCalledExactlyOnceWith({ source: { kind: "directory", path: f.directory }, background: true, title: "Title generation" });
+    expect(f.rename).toHaveBeenCalledOnce();
   });
 
   it("can apply a title when the source was archived during generation", async () => {

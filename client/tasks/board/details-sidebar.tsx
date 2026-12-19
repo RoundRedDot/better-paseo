@@ -667,7 +667,7 @@ function GroupCard(props: { board: BoardController; options: ShownFilterOptions;
       .map((project) => ({
         ...pick(project),
         lead: <ProjectIcon location={project.group} size={16} hostId={board.hostId} />,
-        iconFor: project.group.projectIcon === null ? project.id : undefined,
+        iconFor: project.group.projectId && project.group.projectIcon === null ? project.id : undefined,
         detail: project.group.projectPath ? tildePath(project.group.projectPath, project.group.projectPathForeign ? undefined : home) : undefined,
         toggle: () => board.setParams((params) => toggleProject(params, project)),
       }))

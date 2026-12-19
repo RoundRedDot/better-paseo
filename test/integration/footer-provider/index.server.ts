@@ -85,7 +85,9 @@ async function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>,
       await new Promise((resolve) => setTimeout(resolve, Number(step.slice(5))));
       continue;
     }
-    if (step.startsWith("reply:")) {
+    if (step === "followup") {
+      emit({ type: "timeline.item", sessionId, item: { type: "user_message", id, text: "Follow up" } });
+    } else if (step.startsWith("reply:")) {
       replied = true;
       emit({ type: "timeline.item", sessionId, item: { type: "assistant_message", id, text: step.slice(6).replaceAll("_", " ") } });
     } else if (step.startsWith("boundary:")) {

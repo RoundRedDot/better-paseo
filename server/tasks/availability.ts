@@ -209,8 +209,6 @@ export function createTaskAvailability(settings: PluginSettings<typeof titleGene
       if (!blocked.autoTitle) {
         if (config.status !== "ready" || config.values.customModel && (!config.values.provider || !config.values.model)) {
           blocked.autoTitle = { code: "title_settings_invalid", detail: null };
-        } else if (!source.project) {
-          blocked.autoTitle = { code: "project_unavailable", detail: null };
         } else {
           const provider = config.values.customModel ? config.values.provider : source.agent.provider;
           const model = config.values.customModel ? config.values.model : source.agent.model;

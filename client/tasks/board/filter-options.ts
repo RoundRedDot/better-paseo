@@ -17,7 +17,7 @@ export interface FilterOption {
 
 export interface FilterOptions {
   workspaceGroups: {
-    projectId: string;
+    projectId: string | null;
     projectName: string;
     projectKey: string | null;
     projectIcon: string | null;
@@ -90,7 +90,7 @@ export function buildFilterOptions(tasks: TasksHandle, params: BoardParams, host
     }
   }
 
-  const groups = new Map<string, FilterOptions["workspaceGroups"][number]>();
+  const groups = new Map<string | null, FilterOptions["workspaceGroups"][number]>();
   for (const workspace of tasks.workspaces) {
     let group = groups.get(workspace.projectId);
     if (!group) {
@@ -185,7 +185,7 @@ export function projectOptions(options: FilterOptions): ProjectOption[] {
   return options.workspaceGroups
     .filter((group) => group.projectId !== "")
     .map((group) => ({
-      id: group.projectId,
+      id: group.projectId ?? "no-project",
       label: group.projectName,
       count: group.items.reduce((sum, item) => sum + item.count, 0),
       on: group.items.length > 0 && group.items.every((item) => item.on),

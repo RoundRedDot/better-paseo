@@ -1,3 +1,5 @@
+import { useEnhancerPreferences } from "../preferences";
+import { toolbarLabel } from "../i18n/toolbar-strings";
 import React from "react";
 import { Platform, View, Text, StyleSheet } from "react-native";
 import { DetailsShellContext } from "../details/contracts";
@@ -91,7 +93,11 @@ function CreateAgentView({ data, tokens, raw, compact, error }: {
   const modeLabel = mode?.label ?? data.modeId ?? "未指定";
   fields.push({ key: "permissions", icon: mode?.icon ?? "Shield", label: modeLabel,
     iconColor: modeColor(mode?.colorTier, tokens), accessibilityLabel: `Permissions: ${modeLabel}` });
-  // A settled creation that returned no ID says so, rather than leaving a gap where the ID goes.
+  const { language } = useEnhancerPreferences();
+  if (data.subscribed !== undefined) fields.push({ key: "subscription", icon: data.subscribed ? "Bell" : "BellOff",
+    label: toolbarLabel(data.subscribed ? "Subscribed" : "Not subscribed", language) });
+  if (data.detached !== undefined) fields.push({ key: "relationship", icon: "GitBranch",
+    label: toolbarLabel(data.detached ? "Detached" : "Attached", language) });
   if (data.status === "created" && !data.agentId) fields.push({ key: "missing-id", icon: "CircleHelp", label: "ID unavailable" });
   const state = data.status === "failed" || data.status === "canceled" ? undefined :
     live.status ?? (data.status === "running" ? "running" : undefined);

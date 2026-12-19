@@ -602,6 +602,18 @@ describe("filter options", () => {
     expect(activeChips(one, defaults, buildFilterOptions(tasks, one), BOARD_STRINGS.zh).map((chip) => chip.value)).toEqual(["web / feat/nav"]);
   });
 
+  it("selects projectless workspaces separately from stale workspace filters", () => {
+    const tasks = { ...handle(), workspaces: [
+      { id: "wks_a", name: "Notes", projectId: null, projectName: "No project", folder: "notes" },
+      { id: "wks_b", name: "Review", projectId: null, projectName: "No project", folder: "review" },
+    ] };
+    const params = { ...EMPTY_PARAMS, workspaceIds: ["wks_gone"] };
+    const options = buildFilterOptions(tasks, params);
+    const projects = projectOptions(options);
+    expect(projects.map(({ label }) => label)).toEqual(["No project"]);
+    expect(toggleProject(params, projects[0]!).workspaceIds).toEqual(["wks_gone", "wks_a", "wks_b"]);
+  });
+
   it("picks a project as all of its workspaces", () => {
     const tasks = {
       ...handle(),

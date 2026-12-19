@@ -3,6 +3,7 @@ import type { PaseoSendAgentPromptData } from "../../shared/contracts";
 import { readPaseoResult } from "./paseo-result";
 
 const resultSchema = z.object({
+  subscribed: z.boolean().optional(),
   success: z.boolean().optional(),
   disposition: z.string().optional(),
   status: z.string().optional(),
@@ -21,7 +22,7 @@ export function readSendAgentPrompt(input: Record<string, unknown>, output: unkn
   return {
     agentId: typeof input.agentId === "string" ? input.agentId : undefined,
     prompt: typeof input.prompt === "string" ? input.prompt : "",
-    state, success: fields?.success, disposition: fields?.disposition, agentStatus: fields?.status,
+    state, subscribed: fields?.subscribed, success: fields?.success, disposition: fields?.disposition, agentStatus: fields?.status,
     guidance: fields?.guidance, sessionMode: typeof input.sessionMode === "string" ? input.sessionMode : undefined,
     arguments: input, result: output,
   };

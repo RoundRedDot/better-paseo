@@ -402,7 +402,7 @@ describe("create_agent preview", () => {
 
 const statusBody = "# Result\n\n**Cursor OK**\n\n" + "Long response\n".repeat(80);
 const messageEvent: Record<AgentStatus, AgentMessage["event"]> = {
-  message: "message", finished: "finished", errored: "errored", "needs permission": "permission-required", "was closed": "closed", "was canceled": "errored",
+  message: "message", finished: "finished", errored: "errored", "needs permission": "permission-required", "was closed": "closed", "was archived": "closed", "was deleted": "closed", "was canceled": "errored",
 };
 function statusView(status: AgentStatus = "finished") {
   const text = status === "message" ? statusBody : `Agent ${agentId} (卡片测试 · Cursor) ${status}.\n\n<agent-response>\n${statusBody}\n</agent-response>`;

@@ -12,7 +12,7 @@ import { parseSystemEnvelope } from "../system-envelope";
 import { foldedFilePath, foldedWorkFailure, foldedWorkVerb, type WorkVerb } from "../tools/standard-fold";
 import { isUndrawnCall } from "../tools/undrawn-call";
 import { leavesToolToOtherPlugins } from "../tools/pass-through";
-import { startsTurn, type Entry, type TurnMarks } from "./turn-duration";
+import { runtimeEnds, startsTurn, type Entry, type TurnMarks } from "./turn-duration";
 
 export interface WorkStep {
   callId: string;
@@ -83,11 +83,12 @@ export interface TurnSplitOptions {
 /** The loaded entries as turns, split as `completedTurnFooters` splits them. */
 export function splitTurns(entries: readonly Entry[], options: TurnSplitOptions): TurnSpan[] {
   const spans: TurnSpan[] = [];
+  const ends = runtimeEnds(entries);
   let start = 0;
   const close = (end: number) => {
     const first = entries[start]!;
     const active = options.running && (options.activeTurnId && first.turnId
-      ? options.activeTurnId === first.turnId : end === entries.length - 1);
+      ? options.activeTurnId === first.turnId && ends.get(first.turnId)! <= end : end === entries.length - 1);
     let reply: TurnSpan["reply"] = null;
     for (let index = start; index <= end; index++) {
       const item = entries[index]!.item;

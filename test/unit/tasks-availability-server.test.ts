@@ -257,7 +257,7 @@ describe("task operation availability", () => {
     expect((await f.read(f.api, ["a"])).entries[0]!.availability.issue?.code).toBe("title_settings_invalid");
     f.values.customModel = false;
     f.source.project = null;
-    expect((await f.read(f.api, ["a"])).entries[0]!.availability.issue?.code).toBe("project_unavailable");
+    expect((await f.read(f.api, ["a"])).entries[0]!.availability.blocked.autoTitle).toBeUndefined();
     f.source.project = {};
     f.listModels.mockResolvedValueOnce({ error: null, models: [] });
     expect((await f.read(f.api, ["a"])).entries[0]!.availability.issue?.code).toBe("model_unavailable");

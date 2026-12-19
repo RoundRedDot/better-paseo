@@ -275,6 +275,9 @@ export type PaseoToolKind =
   | "send_agent_prompt"
   | "get_agent_status"
   | "list_agents"
+  | "subscribe_agent"
+  | "unsubscribe_agent"
+  | "list_agent_subscriptions"
   | "cancel_agent"
   | "archive_agent"
   | "kill_agent"
@@ -286,6 +289,8 @@ export type PaseoToolKind =
   | "inspect_provider";
 
 export interface PaseoCreateAgentData {
+  detached?: boolean;
+  subscribed?: boolean;
   title: string;
   provider: string;
   model?: string;
@@ -297,6 +302,7 @@ export interface PaseoCreateAgentData {
 }
 
 export interface PaseoSendAgentPromptData {
+  subscribed?: boolean;
   agentId?: string;
   prompt: string;
   state: "sending" | "sent" | "failed" | "canceled" | "unconfirmed";
@@ -319,7 +325,8 @@ export interface PaseoAgentOperationData {
   label: string;
   tone: "neutral" | "active" | "success" | "warning" | "danger";
   facts: Array<{ label: string; value: string }>;
-  agents?: Array<{ id: string; title: string; status?: string; provider?: string; cwd?: string }>;
+  totalAgents?: number;
+  agents?: Array<{ id: string; title: string; serverId?: string; status?: string; provider?: string; cwd?: string }>;
   permissions?: Array<{ agentId: string; requestId: string; title: string; description?: string; status?: string;
     /** The whole request record, read again by the card for its command, plan or questions. */
     request?: Record<string, unknown> }>;

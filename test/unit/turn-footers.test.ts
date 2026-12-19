@@ -23,6 +23,21 @@ function setup(initial = turns(), loadRecorded?: (since: number) => Promise<Reco
 }
 
 describe("completed turn footers", () => {
+  it("splits steered prompts but only counts the runtime usage once", async () => {
+    const rows = [prompt(1, "t"), reply(2, "a", "t"), prompt(3, "t"), reply(4, "b", "t")];
+    expect(completedTurnFooters(rows, true, "t").map((footer) => footer.text)).toEqual(["a"]);
+    const { store, emit } = setup(rows);
+    store.setRunning(false);
+    const stop = store.retain(2000, "a");
+    await store.refresh();
+    emit({ type: "turn_completed", provider: "claude", turnId: "t", usage: { outputTokens: 7 } });
+    await store.refresh();
+    expect(store.get(2000, "a")).toMatchObject({ durationMs: 1000, endsTurn: true });
+    expect(store.get(2000, "a")?.usage).toBeUndefined();
+    expect(store.get(4000, "b")).toMatchObject({ durationMs: 1000, usage: { outputTokens: 7 } });
+    stop();
+  });
+
   it("selects one final AI reply per completed turn", () => {
     expect(completedTurnFooters(turns(), false, null).map((row) => [row.text, row.startedAt, row.completedAt, row.durationMs]))
       .toEqual([["first", 1000, 3000, 2000], ["second", 4000, 5000, 1000]]);
@@ -76,7 +91,7 @@ describe("completed turn footers", () => {
       { case: "an agent message next, which opens a turn", rows: [prompt(1), reply(2, "a"), call(3, { name: "agent_message", agentMessage: { event: "message" } })], under: true },
       { case: "a heartbeat next, which opens a turn", rows: [prompt(1), reply(2, "a"), call(3, { name: "heartbeat" })], under: true },
       { case: "another turn's id next", rows: [prompt(1, "t1"), reply(2, "a", "t1"), call(3, {}, "t2")], under: true },
-      { case: "the same turn's id next, even after a prompt-shaped row", rows: [prompt(1, "t1"), reply(2, "a", "t1"), prompt(3, "t1")], under: false },
+      { case: "a new prompt steered into the same runtime turn", rows: [prompt(1, "t1"), reply(2, "a", "t1"), prompt(3, "t1")], under: true },
     ])("$case", ({ rows, under }) => {
       expect(hostFooterUnderReply(rows, 1)).toBe(under);
     });

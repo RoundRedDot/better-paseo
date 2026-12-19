@@ -1,3 +1,5 @@
+import { useEnhancerPreferences } from "../preferences";
+import { toolbarLabel } from "../i18n/toolbar-strings";
 import React, { useContext } from "react";
 import { PathContext } from "../ui/path-text";
 import { shortenHome } from "../paths/format-path";
@@ -26,6 +28,9 @@ export function SendAgentPromptView({ data, tokens, raw = false, compact = false
   const mobile = useCardMobile(compact);
   const live = useLiveAgent(data.agentId);
   const fields: AgentField[] = data.sessionMode ? [{ key: "mode", icon: "Shield", label: data.sessionMode }] : [];
+  const { language } = useEnhancerPreferences();
+  if (data.subscribed !== undefined) fields.push({ key: "subscription", icon: data.subscribed ? "Bell" : "BellOff",
+    label: toolbarLabel(data.subscribed ? "Subscribed" : "Not subscribed", language) });
   const state = data.agentStatus ?? live.status;
   return <View testID="send-agent-prompt" style={styles.card}>
     <AgentIdentityStrip testID="send-agent-prompt" provider={live.provider} fields={fields} state={state ?? DISPATCH_STATE[data.state]}
@@ -74,11 +79,11 @@ export function AgentOperationView({ data, tokens, raw = false, compact = false,
 function AgentList({ agents, tokens, mobile }: { agents: NonNullable<PaseoAgentOperationData["agents"]>; tokens: ExtendedThemeTokens; mobile: boolean }) {
   const { home } = useContext(PathContext);
   if (agents.length === 0) return <Text style={[styles.empty, { color: tokens.foregroundMuted, fontFamily: tokens.fontUi }]}>No agents returned</Text>;
-  return <View>{agents.map((agent, index) => <View key={agent.id} testID={`agent-list-${agent.id}`}
+  return <View>{agents.map((agent, index) => <View key={JSON.stringify([agent.serverId, agent.id])} testID={`agent-list-${agent.id}`}
     style={[styles.listItem, index > 0 && { borderTopWidth: 1, borderTopColor: tokens.border }]}>
     <Text selectable {...selectionColorProps()} numberOfLines={1} style={[styles.listTitle, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>{agent.title}</Text>
     <AgentIdentityStrip testID={`agent-list-${agent.id}`} provider={agent.provider} state={agent.status}
-      fields={agent.cwd ? [{ key: "cwd", icon: "Folder", label: shortenHome(agent.cwd, home) }] : []}
+      fields={agent.serverId ? [{ key: "server", icon: "Server", label: agent.serverId }] : agent.cwd ? [{ key: "cwd", icon: "Folder", label: shortenHome(agent.cwd, home) }] : []}
       agentId={agent.id} tokens={tokens} mobile={mobile} />
   </View>)}</View>;
 }

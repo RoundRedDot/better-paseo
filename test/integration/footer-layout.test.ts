@@ -137,6 +137,7 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
       "reply:expanded sentprompt boundary:expanded-rule", // a folded turn: its rows indent, its closing rule reply does not
       "reply:planned createplan",             // Cursor's CreatePlan think row stays after the reply (#68)
       "reply:pondered think",                 // ordinary thinking after the reply is still dropped
+      ...(atLeast(webHostVersion(), [0, 22, 0]) ? ["reply:before-followup wait:100 followup wait:100 reply:after-followup"] : []),
       "reply:merged ask ask",                 // consecutive rows that remain visible at standard
       "sentprompt boundary:after-tool latesentprompt boundary:`SyncTests`_分割线之间的文字 read:a.txt read:b.txt boundary:newest",
     ];
@@ -149,7 +150,7 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
 
     browser = await launchChrome();
     // Tall enough that the whole conversation is laid out at once.
-    const connected = await connectPage(browser, web.url, daemon.host, { width: 1400, height: 3000 });
+    const connected = await connectPage(browser, web.url, daemon.host, { width: 1400, height: 3600 });
     page = connected.page;
     errors = connected.errors;
     agentUrl = `${web.url}/h/${connected.serverId}/agent/`;
@@ -171,6 +172,14 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
     await daemon?.dispose();
     if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
   }, 120_000);
+
+  it.skipIf(!atLeast(webHostVersion(), [0, 22, 0]))("separates a second prompt within one runtime turn", async () => {
+    const first = await placement(page, "before-followup");
+    const next = await placement(page, "after-followup");
+    expect(first.plugin!.bottom).toBeLessThan(next.reply!.top);
+    expect(Math.abs(first.host!.top - first.plugin!.bottom - GAP)).toBeLessThanOrEqual(TOLERANCE);
+    expect(first.correction).toBe("0");
+  });
 
   it.each([
     { reply: "carded", why: "a prompt next, under the work card" },

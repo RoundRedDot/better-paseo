@@ -8,6 +8,7 @@ import { DEFAULT_TITLE_PROMPT, TITLE_GENERATION_SETTINGS, TITLE_HELPER_LABEL, TI
 import { resolveHelperRestrictions, restrictedHelperConfig, runRestrictedHelper } from "../helper-restrictions";
 import { pluginDataDir } from "../plugin-data";
 import { taskIssueError, taskUpdateIssue } from "./availability";
+import { workspaceApi } from "./provider-subagents";
 import { onHookEvent } from "../hooks";
 
 const generatedTitle = z.string().trim().min(1).max(80).refine((title) => !/[\r\n]/.test(title), "Expected a single-line title.");
@@ -149,7 +150,6 @@ export function createTitleGenerator(deps: Dependencies) {
         .find((id) => options.some((option) => option.id === id)) ?? options[0]?.id;
     }
     if (!original.agent.workspaceId) throw new Error("The original agent has no workspace.");
-    if (!original.project) throw new Error("The original agent has no project placement.");
     let messages: { role: "user_message" | "assistant_message"; text: string }[];
     if (firstPrompt !== undefined) {
       messages = [{ role: "user_message", text: firstPrompt.slice(0, 1000) }];
@@ -166,7 +166,7 @@ export function createTitleGenerator(deps: Dependencies) {
     // A neutral directory avoids running the source project's workspace setup or loading its instructions.
     await mkdir(deps.directory, { recursive: true });
     const workspace = await paseo.workspaces.create({
-      source: { kind: "directory", path: deps.directory, projectId: original.project.projectKey }, background: true, title: "Title generation",
+      source: { kind: "directory", path: deps.directory, ...(original.project ? { projectId: original.project.projectKey } : {}) }, background: true, title: "Title generation",
     });
     let helperId: string | undefined;
     let title: string;
@@ -335,12 +335,12 @@ export function registerTitleGeneration(server: PluginServerContext, rename: Dep
   const generator = createTitleGenerator({ settings, rename, canRename, deleteHelper, directory: join(pluginDataDir(), "title-helper") });
   // Older clients still report their UI locale. It must not override other sessions.
   server.handle(titleLanguageRpc, () => ({ ok: true as const }));
-  server.handle(titleUpdateRpc, (input, { paseo }) => generator.request(input, paseo));
-  server.handle(titleUndoRpc, (input, { paseo }) => generator.undo(input, paseo));
+  server.handle(titleUpdateRpc, async (input, { paseo }) => generator.request(input, await workspaceApi(paseo)));
+  server.handle(titleUndoRpc, async (input, { paseo }) => generator.undo(input, await workspaceApi(paseo)));
   // Not awaited: the title takes longer than the host's 30-second hook limit.
   onHookEvent(server, "agent.turn.before", (event, context) => {
     if (!context?.paseo) return;
-    void generator.afterTurnStart(event, context.paseo).catch((error: unknown) => {
+    void workspaceApi(context.paseo).then((api) => generator.afterTurnStart(event, api)).catch((error: unknown) => {
       console.error(`Automatic title check failed for ${event.agent.id}: ${error instanceof Error ? error.message : String(error)}`);
     });
   });

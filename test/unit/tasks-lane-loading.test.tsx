@@ -3,6 +3,8 @@ import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "./helpers/quiet-renderer";
 
+const screenActions = { openScreen: vi.fn() };
+
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
@@ -85,7 +87,7 @@ async function mount(fake: ReturnType<typeof createFakePaseo>, compact: boolean,
     const scrollToTop = React.useRef<(() => void) | null>(null);
     return compact
       ? <LanePager lane={lane} board={board} theme={theme} callbacks={{ onReveal: noop }} listRef={rootRef} scrollToTop={scrollToTop} breathing={new Animated.Value(1)} reduced locked={false} onDrag={noop} onSettle={noop} />
-      : <DesktopBoard screen={{ theme, host: { id: "loading-test", label: "Local" }, layout: { compact: false, platform: "web" }, params: {} }} board={board} rootRef={rootRef} handlers={handlers} />;
+      : <DesktopBoard screen={{ ...screenActions, theme, host: { id: "loading-test", label: "Local" }, layout: { compact: false, platform: "web" }, params: {} }} board={board} rootRef={rootRef} handlers={handlers} />;
   }
   await act(async () => { renderer = TestRenderer.create(<Harness />); });
   if (!compact) layoutDesktop();

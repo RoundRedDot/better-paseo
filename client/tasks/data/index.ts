@@ -38,7 +38,7 @@ import { LANE_ORDER, hostKeyOf, inHostScope, isHistoryLane, remoteCard, searchMe
 export interface WorkspaceOption {
   id: string;
   name: string;
-  projectId: string;
+  projectId: string | null;
   projectName: string;
   /** The project's key and loaded icon, so a filter row draws the same icon as the project's cards. */
   projectKey?: string | null;
@@ -459,7 +459,7 @@ function isArchived(agent: PaseoAgent): boolean {
 }
 
 function projectFor(entry: AgentEntry, workspace: PaseoWorkspace | undefined, projects: Map<string, PaseoProject>): PaseoProject | undefined {
-  const project = workspace ? projects.get(workspace.projectId) : undefined;
+  const project = workspace?.projectId ? projects.get(workspace.projectId) : undefined;
   if (project) return project;
   const key = entry.placement?.projectKey;
   return key ? [...projects.values()].find((project) => project.projectKey === key || project.projectId === key) : undefined;
@@ -4016,8 +4016,8 @@ function createStore(api: PaseoApi): TaskStore {
     let changed = !previous || boardShapeOf(previous) !== boardShapeOf(workspace);
     for (const [id, entry] of entries) {
       if (entry.agent.workspaceId !== workspace.id) continue;
-      const project = projects.get(workspace.projectId);
-      const base = buildBaseCard(entry, workspace, project, colorNames, modelCatalogs.get(entry.agent.provider), projectIcons.get(workspace.projectId));
+      const project = workspace.projectId ? projects.get(workspace.projectId) : undefined;
+      const base = buildBaseCard(entry, workspace, project, colorNames, modelCatalogs.get(entry.agent.provider), workspace.projectId ? projectIcons.get(workspace.projectId) : undefined);
       baseCards.set(id, base);
       if (refreshWithKin(id)) changed = true;
     }
@@ -4398,7 +4398,7 @@ function createStore(api: PaseoApi): TaskStore {
     for (const [id, entry] of entries) {
       if (entry.agent.workspaceId !== workspaceId) continue;
       const workspace = workspaces.get(workspaceId);
-      const project = workspace ? projects.get(workspace.projectId) : undefined;
+      const project = workspace?.projectId ? projects.get(workspace.projectId) : undefined;
       baseCards.set(id, buildBaseCard(entry, workspace, project, colorNames, modelCatalogs.get(entry.agent.provider), project ? projectIcons.get(project.projectId) : undefined));
       refreshFinalCard(id);
       for (const childId of linkedChildrenOf(id)) refreshFinalCard(childId);
@@ -4907,13 +4907,13 @@ function createStore(api: PaseoApi): TaskStore {
     return [...workspaces.values()]
       .filter((workspace) => !workspace.archivingAt && (!workspace.background || visibleWorkspaceIds.has(workspace.id)))
       .map((workspace) => {
-        const project = projects.get(workspace.projectId);
-        const icon = projectIcons.get(workspace.projectId);
+        const project = workspace.projectId ? projects.get(workspace.projectId) : undefined;
+        const icon = workspace.projectId ? projectIcons.get(workspace.projectId) : undefined;
         return {
           id: workspace.id,
           name: workspace.title?.trim() || workspace.name,
           projectId: workspace.projectId,
-          projectName: workspace.projectCustomName?.trim() || workspace.projectDisplayName,
+          projectName: workspace.projectCustomName?.trim() || workspace.projectDisplayName || (resolveTasksLanguage() === "zh" ? "无项目" : "No project"),
           projectKey: project?.projectKey || null,
           projectIcon: icon && icon.revision === (project?.projectIconRevision ?? null) ? icon.uri : null,
           folder: typeof workspace.workspaceDirectory === "string" ? pathTail(workspace.workspaceDirectory) : null,

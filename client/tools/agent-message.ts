@@ -20,7 +20,7 @@ export function readAgentMessage(message: AgentMessage): AgentStatusData {
   // A received message is user-authored content, including any literal tags.
   const notification = message.event === "message" ? undefined : readAgentStatus({ type: "plain_text", text: message.text });
   const wrapped = notification?.agentId === message.sender.id &&
-    (notification.status === status || message.event === "errored" && notification.status === "was canceled");
+    EVENT[notification.status] === message.event;
   return {
     agentId: message.sender.id,
     title: message.sender.title ?? message.sender.id,
@@ -30,7 +30,7 @@ export function readAgentMessage(message: AgentMessage): AgentStatusData {
 }
 
 const EVENT: Record<AgentStatus, AgentMessage["event"] | undefined> = {
-  finished: "finished", errored: "errored", "needs permission": "permission-required", "was closed": "closed",
+  finished: "finished", errored: "errored", "needs permission": "permission-required", "was closed": "closed", "was archived": "closed", "was deleted": "closed",
   // The supervisor files a cancel under the errored event (agent-prompt.ts).
   "was canceled": "errored", message: undefined,
 };

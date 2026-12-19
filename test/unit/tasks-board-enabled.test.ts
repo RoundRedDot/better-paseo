@@ -91,7 +91,7 @@ const theme = {
     statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20",
   },
 } as never;
-const hostProps = { theme, host: { id: "host-1", label: "Local" }, layout: { compact: false, platform: "web" as const } };
+const hostProps = { theme, openScreen: vi.fn(), host: { id: "host-1", label: "Local" }, layout: { compact: false, platform: "web" as const } };
 
 let fake: ReturnType<typeof createFakePaseo>;
 let renderer: ReturnType<typeof TestRenderer.create> | undefined;

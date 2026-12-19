@@ -141,7 +141,7 @@ export function projectMenuSections(options: ShownFilterOptions, strings: BoardS
 export function workspaceMenuSections(options: ShownFilterOptions, theme: PluginTheme, strings: BoardStrings, hostId: string, toggle: (id: string) => void): MenuSection[] {
   if (options.workspaceGroups.length === 0) return emptySection(strings.noOptions);
   return options.workspaceGroups.map((group) => ({
-    key: group.projectId || "missing",
+    key: group.projectId === null ? "no-project" : group.projectId || "missing",
     title: group.projectName,
     titleLeading: group.projectId ? <ProjectIcon location={group} size={14} hostId={hostId} /> : undefined,
     items: group.items.map((item) => optionItem(item, toggle, { icon: FILTER_ICONS.workspace })),

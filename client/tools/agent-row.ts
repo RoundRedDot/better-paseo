@@ -30,6 +30,9 @@ export interface AgentRow {
 const OPERATIONS: Partial<Record<PaseoToolKind, { running: string; done: string; base: string; icon: string }>> = {
   get_agent_status: { running: "Checking status", done: "Status", base: "Status", icon: "Activity" },
   get_agent_activity: { running: "Reading activity", done: "Activity", base: "Activity", icon: "History" },
+  subscribe_agent: { running: "Subscribing", done: "Subscribed", base: "Subscribe", icon: "Bell" },
+  unsubscribe_agent: { running: "Unsubscribing", done: "Unsubscribed", base: "Unsubscribe", icon: "BellOff" },
+  list_agent_subscriptions: { running: "Listing subscriptions", done: "Subscriptions", base: "List subscriptions", icon: "List" },
   list_agents: { running: "Listing agents", done: "Listed agents", base: "List agents", icon: "Users" },
   list_pending_permissions: { running: "Checking permissions", done: "Pending permissions", base: "Pending permissions", icon: "Shield" },
   cancel_agent: { running: "Canceling turn", done: "Canceled turn", base: "Cancel turn", icon: "CircleStop" },
@@ -44,6 +47,8 @@ const NOTIFICATION_TONE: Record<AgentStatus, { tone: AgentRow["tone"]; iconTone?
   finished: { tone: "default", iconTone: "success" },
   errored: { tone: "danger" },
   "needs permission": { tone: "warning" },
+  "was archived": { tone: "default" },
+  "was deleted": { tone: "default" },
   "was closed": { tone: "default" },
   "was canceled": { tone: "default" },
   message: { tone: "default" },
@@ -131,9 +136,16 @@ export function summarizeAgentRow(view: ToolCallView): AgentRow | undefined {
       const updates = op.facts.find((fact) => fact.label === "Updates")?.value;
       return { ...row, meta: updates ? [`${updates} update${updates === "1" ? "" : "s"}`] : [] };
     }
+    case "unsubscribe_agent":
+      return op.facts.some((fact) => fact.value === "Already unsubscribed") ? { ...row, verb: "Already unsubscribed" } : row;
+    case "subscribe_agent":
+      return { ...row, meta: compact([op.agentStatus]) };
+    case "list_agent_subscriptions":
     case "list_agents": {
       const agents = op.agents ?? [];
-      return { ...row, target: count(agents.length, "agent"), meta: [statusCounts(agents.map((agent) => agent.status))] };
+      const target = op.totalAgents && op.totalAgents > agents.length
+        ? String(agents.length) + " of " + count(op.totalAgents, "agent") : count(agents.length, "agent");
+      return { ...row, target, meta: [statusCounts(agents.map((agent) => agent.status))] };
     }
     case "list_pending_permissions": {
       const requests = op.permissions ?? [];

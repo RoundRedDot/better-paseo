@@ -9,7 +9,7 @@
  * the other clients follow one switch; the transformers re-register on it
  * (`followPreference`).
  */
-import { createElement, useEffect, useSyncExternalStore, type ComponentType } from "react";
+import { createElement, useEffect, useSyncExternalStore, type ComponentType, type FunctionComponent } from "react";
 import { Platform } from "react-native";
 import type { PaseoApi, PaseoAgentListOptions } from "@getpaseo/client";
 import type {
@@ -230,7 +230,7 @@ export function watchAgentPills(paseo: Pick<PaseoApi, "agents"> | undefined, con
 interface PillItem {
   id: string;
   title: string;
-  Component: ComponentType<{ openPopover(Content: ComponentType<PluginPopoverProps>): void }>;
+  Component: FunctionComponent<{ openPopover(Content: FunctionComponent<PluginPopoverProps>): void }>;
 }
 
 type HostPill = ComponentType<{ title: string; label: string; icon: string; onPress(): void }>;

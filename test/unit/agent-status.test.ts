@@ -13,8 +13,16 @@ const body = "# Result\n\nYou've hit your session limit · resets 5:50pm (Asia/S
 const detail = (status = "finished", response = body) => ({ type: "plain_text" as const,
   text: `Agent ${agentId} (${title}) ${status}.\n\n<agent-response>\n${response}\n</agent-response>` });
 
-const events: Record<AgentStatus, AgentMessage["event"]> = { message: "message", finished: "finished", errored: "errored", "needs permission": "permission-required", "was closed": "closed", "was canceled": "errored" };
+const events: Record<AgentStatus, AgentMessage["event"]> = { message: "message", finished: "finished", errored: "errored", "needs permission": "permission-required", "was closed": "closed", "was archived": "closed", "was deleted": "closed", "was canceled": "errored" };
 describe("supervisor status cards", () => {
+  it("keeps undelivered queue details and removed host notices", () => {
+    const queued = `Agent ${agentId} was deleted before your queued message (msg-1) was delivered.`;
+    expect(readAgentStatus({ type: "plain_text", text: queued })).toMatchObject({ agentId, status: "was deleted", body: queued });
+    const removed = `Host remote was removed.\n\nStatus of agent ${agentId} (${title}) is unknown.\n\nServer: remote\n\nYour subscription to this agent has been removed.`;
+    expect(readAgentMessage({ event: "errored", sender: { id: agentId, title }, text: removed }))
+      .toEqual({ agentId, title, status: "errored", body: removed });
+  });
+
   it.each(Object.keys(AGENT_STATUS_LABEL).filter((status) => status !== "message"))("preserves %s through the live transformer and renderer classification", (status) => {
     const transformed = transformToolCall({ item: { type: "tool_call", callId: "paseo-agent-message:m1",
       name: "agent_message", status: "completed", error: null, detail: detail(status),

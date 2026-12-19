@@ -75,7 +75,7 @@ const theme = {
     statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20",
   },
 } as never;
-const hostProps = { theme, host: { id: "host-1", label: "Local" }, layout: { compact: false, platform: "web" as const } };
+const hostProps = { theme, openScreen: vi.fn(), host: { id: "host-1", label: "Local" }, layout: { compact: false, platform: "web" as const } };
 /** The status, waiting and attention lists and the workspaces the sidebar's default counts keep: the only ones with the board closed. */
 const COUNTS_ONLY = 4;
 /** Status, waiting, attention and done agent lists, workspaces, projects. */

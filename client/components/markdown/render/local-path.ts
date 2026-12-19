@@ -28,7 +28,7 @@ export function fileLocation(target: string): { path: string; lines?: { lineStar
 /**
  * The filesystem path a link points at, or null for a web or mail address.
  *
- * `file://` addresses are decoded (the daemon writes a tool's image output as
+ * `file://` and `sandbox:/` addresses are decoded (the daemon writes a tool's image output as
  * `![Image](file:///…)`, `provider-image-output.ts`); a bare absolute,
  * home-relative or relative path is taken as written, percent escapes
  * decoded.
@@ -37,7 +37,7 @@ export function localPath(href: string): string | null {
   const trimmed = href.trim();
   if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("?")) return null;
   if (isNetworkOrDevicePath(trimmed)) return null;
-  const file = /^file:\/\/(?:localhost)?(\/.*)$/i.exec(trimmed);
+  const file = /^file:\/\/(?:localhost)?(\/.*)$/i.exec(trimmed) ?? /^sandbox:(\/(?!\/).*)$/i.exec(trimmed);
   if (file) {
     const path = decoded(file[1]!);
     if (path === null || isNetworkOrDevicePath(path)) return null;
