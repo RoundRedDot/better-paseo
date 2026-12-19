@@ -1638,6 +1638,9 @@ function createStore(api: PaseoApi): TaskStore {
   let subagentVersion: string | undefined;
   let subagentTimer: ReturnType<typeof setTimeout> | null = null;
   let subagentReadingRun: number | null = null;
+  let agentMarksTimer: ReturnType<typeof setTimeout> | null = null;
+  let agentMarksReadingRun: number | null = null;
+
   /** True once the initial provider subagent marks snapshot succeeded (or no subagent marks loader is configured). */
   let subagentMarksInitialized = false;
   /** The server's read marks (`tasks.reads`), as epoch ms by agent. */
@@ -3662,8 +3665,35 @@ function createStore(api: PaseoApi): TaskStore {
    * sooner. A burst of agent updates moves it up to `SUBAGENT_SETTLE_MS`;
    * a read schedules the next poll.
    */
+  let agentMarksDueAt = Number.POSITIVE_INFINITY;
+  function scheduleAgentMarks(delay: number) {
+    if (!(local ? (readMarksLoader || unreadMarksLoader || parentOriginsLoader) : null) || consumers === 0) return;
+    const due = Date.now() + delay;
+    if (agentMarksTimer !== null && agentMarksDueAt <= due) return;
+    if (agentMarksTimer !== null) clearTimeout(agentMarksTimer);
+    agentMarksDueAt = due;
+    const run = generation;
+    agentMarksTimer = setTimeout(() => {
+      agentMarksTimer = null;
+      agentMarksDueAt = Number.POSITIVE_INFINITY;
+      if (run === generation) void pollAgentMarks(run);
+    }, delay);
+  }
+
+  async function pollAgentMarks(run: number) {
+    if (agentMarksReadingRun === run) return;
+    agentMarksReadingRun = run;
+    try {
+      await Promise.all([readAgentMarks(run), readOrigins(run)]);
+    } finally {
+      if (agentMarksReadingRun === run) agentMarksReadingRun = null;
+      if (run === generation) scheduleAgentMarks(SUBAGENT_POLL_MS);
+    }
+  }
+
   let subagentDueAt = Number.POSITIVE_INFINITY;
   function scheduleSubagents(delay: number) {
+    scheduleAgentMarks(delay);
     if (!(local ? subagentLoader : null) || consumers === 0) return;
     const due = Date.now() + delay;
     if (subagentTimer !== null && subagentDueAt <= due) return;
@@ -3682,11 +3712,9 @@ function createStore(api: PaseoApi): TaskStore {
     if (!loader || subagentReadingRun === run) return;
     subagentReadingRun = run;
     try {
-      // Run regular agent marks and origins in parallel with provider subagent marks
-      // so a hanging or failing subagent marks read never blocks regular tasks.
-      const subMarksPromise = readSubagentMarks(run);
-      await Promise.all([readAgentMarks(run), readOrigins(run)]);
-      const subMarksOk = await subMarksPromise;
+      // Provider subagent polling runs independently of `pollAgentMarks`, so a hanging
+      // `tasks.subagent-marks` call never stalls regular agent mark polling or refreshes.
+      const subMarksOk = await readSubagentMarks(run);
       if (run !== generation) return;
       // On cold start, wait until provider subagent marks have loaded at least once so
       // archived subagents are never flashed into active lanes with an empty mark set.
@@ -3706,6 +3734,7 @@ function createStore(api: PaseoApi): TaskStore {
       if (run === generation) scheduleSubagents(SUBAGENT_POLL_MS);
     }
   }
+
 
 
   function applySubagents(version: string, subagents: ProviderSubagent[]) {
@@ -5220,7 +5249,12 @@ function createStore(api: PaseoApi): TaskStore {
     subagentTimer = null;
     subagentDueAt = Number.POSITIVE_INFINITY;
     subagentReadingRun = null;
+    if (agentMarksTimer !== null) clearTimeout(agentMarksTimer);
+    agentMarksTimer = null;
+    agentMarksDueAt = Number.POSITIVE_INFINITY;
+    agentMarksReadingRun = null;
     subagentMarksInitialized = false;
+
     subagentsByParent.clear();
 
     subagentParentsAsked.clear();

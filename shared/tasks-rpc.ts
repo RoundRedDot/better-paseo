@@ -58,7 +58,6 @@ const providerFailure = z.object({
 
 const subagentRef = providerFailure.extend({ parentAgentId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/) });
 
-
 /** A provider task has no daemon attention of its own. Only acknowledge this occurrence. */
 export const tasksReadSubagentRpc = defineRpc({
   name: "tasks.read-subagent",
@@ -109,8 +108,6 @@ export const tasksSubagentMarksRpc = defineRpc({
   }),
 });
 
-
-
 /**
  * Clears the agents' attention, as opening one in Paseo does, and records
  * the read (`tasks.reads`): an unread or failed card leaves the review lane
@@ -137,7 +134,7 @@ export const tasksReadRpc = defineRpc({
  */
 export const tasksReadsRpc = defineRpc({
   name: "tasks.reads",
-  input: z.object({}),
+  input: z.object({ agentOnly: z.boolean().optional() }),
   output: z.object({ reads: z.array(z.object({ agentId: z.string(), readAt: z.string(), failureKeys: z.array(z.string()).optional() })) }),
 });
 
@@ -174,7 +171,7 @@ export const tasksUnreadClearRpc = defineRpc({
  */
 export const tasksUnreadsRpc = defineRpc({
   name: "tasks.unreads",
-  input: z.object({}),
+  input: z.object({ agentOnly: z.boolean().optional() }),
   output: z.object({ unreads: z.array(z.object({ agentId: z.string(), unreadAt: z.string() })) }),
 });
 

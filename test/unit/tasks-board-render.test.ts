@@ -10594,7 +10594,7 @@ describe("Tasks sidebar entry", () => {
 });
 
 describe("Tasks Command Center item", () => {
-  it("opens the board with the last filters", async () => {
+  it("opens the board with the last filters", async ({ onTestFinished }) => {
     const items: { onSelect(context: unknown): void }[] = [];
     const noop = () => () => {};
     const client = {
@@ -10608,7 +10608,7 @@ describe("Tasks Command Center item", () => {
         return () => {};
       },
     };
-    contributeTasks(client as never);
+    onTestFinished(contributeTasks(client as never));
     for (let tick = 0; tick < 5; tick++) await Promise.resolve();
     rememberBoardParams("host-1", { ...EMPTY_PARAMS, query: "ring" });
     const openScreen = vi.fn();
@@ -11302,6 +11302,44 @@ describe("the host filter on the desktop bar", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(800); });
     act(() => hostButton()[0]!.props.onPress());
     expect(textOf(menuOption("Studio"))).toBe("Studio1");
+  });
+
+  it("blocks conflicting child writes while checking whether its parent can be marked read", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;
+    const parent = { ...handle.byId.get("sample-unread")!, readable: true };
+    const child: TaskCard = {
+      ...parent, id: "provider-child", lane: "done", status: "failed", readable: false, subagent: { subtitle: null },
+      parent: { id: parent.id, title: parent.title, missing: false, archived: false },
+    };
+    let hold = false;
+    let release!: () => void;
+    const writes = vi.fn();
+    host.rpc = async (name, input) => {
+      if (name === "tasks.capabilities") return { stop: true, read: true };
+      if (name === "tasks.availability") {
+        if (hold) await new Promise<void>((resolve) => { release = resolve; });
+        return { entries: (input as { agentIds: string[] }).agentIds.map(agentId => ({ agentId, availability: { issue: null, blocked: {} } })) };
+      }
+      if (name === "tasks.unread-subagent" || name === "tasks.archive-subagent" || name === "tasks.read") writes(name);
+      return { ok: false, error: "Test response" };
+    };
+    await act(async () => { renderer = TestRenderer.create(screen(false)); });
+    layOut(1600);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    const board = () => renderer!.root.findByType(DesktopToolbar).props.board;
+    hold = true;
+    await act(async () => board().read.press(parent));
+    expect(release).toBeTypeOf("function");
+    await act(async () => {
+      board().unread.press(child);
+      board().subagentArchive.archive(child);
+    });
+    expect(writes).not.toHaveBeenCalled();
+    await act(async () => release());
+    expect(writes).toHaveBeenCalledWith("tasks.read");
+    await act(async () => board().unread.press(child));
+    expect(writes).toHaveBeenLastCalledWith("tasks.unread-subagent");
   });
 
   it("marks a provider failure read from details without looking for a daemon child", async () => {

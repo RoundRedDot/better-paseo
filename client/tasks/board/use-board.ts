@@ -491,9 +491,21 @@ export function useBoard(
     latest.current.tasks.refreshSubagentArchives?.();
     return undefined;
   }, []);
+  // A parent's read (including its availability pre-check) protects its failed provider subagents
+  // from concurrent unread/archive transitions that would race with `tasks.read`.
+  const parentReadProtects = useCallback((key: string) => {
+    const slash = key.indexOf("/");
+    if (slash <= 0) return false;
+    const parentId = key.slice(0, slash);
+    return latest.current.read.pending(parentId) || checkingWritesRef.current.has(writeKey("read", parentId));
+  }, []);
   const subagentBusy = useCallback((key: string) => (
-    latest.current.read.pending(key) || latest.current.unread.pending(key) || latest.current.subagentArchive.pending(key)
-  ), []);
+    latest.current.read.pending(key)
+    || latest.current.unread.pending(key)
+    || latest.current.subagentArchive.pending(key)
+    || parentReadProtects(key)
+  ), [parentReadProtects]);
+
   const read = useReadControl({ isReadable, onReadCard: afterReadCardMarks, isBusy: subagentBusy, toast });
   const unread = useUnreadControl({ onUnreadCard: afterUnreadCardMarks, isBusy: subagentBusy, toast });
   const subagentArchive = useSubagentArchiveControl({ onChange: afterSubagentMarks, isBusy: subagentBusy, toast });
@@ -877,6 +889,7 @@ export function useBoard(
       if (subagentBusy(readKey(card))) return;
       return latest.current.read.press(card);
     }
+    // Only acknowledge failures visible at click time, even if another arrives during the check.
     write(card.id, "read", () => latest.current.read.press(card), card.host);
   }, [write, subagentBusy]);
 
@@ -958,8 +971,14 @@ export function useBoard(
   }), [read, pressRead, checkingWrites]);
   const guardedUnread = useMemo(() => ({
     ...unread,
+    pending: (key: string) => unread.pending(key) || parentReadProtects(key),
     press: (card: TaskCard) => { if (!remoteCard(card)) unread.press(card); },
-  }), [unread]);
+  }), [unread, parentReadProtects, checkingWrites]);
+  const guardedSubagentArchive = useMemo(() => ({
+    ...subagentArchive,
+    pending: (key: string) => subagentArchive.pending(key) || parentReadProtects(key),
+  }), [subagentArchive, parentReadProtects, checkingWrites]);
+
   const guardedUnarchive = useMemo(() => ({
     availableOn: unarchiveAvailableOn,
     pending: (agentId: string, host?: TaskHost) => unarchive.pending(agentId, hostKeyOf({ host })) || checkingWrites.has(writeKey("unarchive", agentId, host)),
@@ -1025,7 +1044,7 @@ export function useBoard(
     unread: guardedUnread,
     unarchive: guardedUnarchive,
     archive: guardedArchive,
-    subagentArchive,
+    subagentArchive: guardedSubagentArchive,
     callbacks,
 
     questionDialog,

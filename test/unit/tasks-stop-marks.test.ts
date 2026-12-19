@@ -14,8 +14,6 @@ import { createSubagentArchives, createSubagentMarks, createSubagentReads, creat
 import { createSubagentRegistry, createSubagentWatch } from "../../server/tasks/provider-subagents";
 import type { PaseoApi } from "../../server/paseo-types";
 
-
-
 const DAY = 24 * 60 * 60 * 1000;
 let dir = "";
 let path = "";
@@ -172,7 +170,6 @@ describe("tasks stop marks on the server", () => {
       event: async (name: string, id: string) => { await events.get(name)!({ agent: { id } }); },
     };
   }
-
 
   it("clears a mark when the agent starts a new turn or is archived, and keeps the others", async () => {
     const marks = createStopMarks(path, now);
@@ -388,7 +385,7 @@ describe("tasks stop marks on the server", () => {
       expect((await store.snapshot()).reads.map((e) => e.agentId).sort()).toEqual([key1, key2].sort());
       expect((await store.snapshot()).unreads).toEqual([]);
 
-      // M9: While parent read awaits daemon attention clear, a newer subagent unread is preserved.
+      // While parent read awaits daemon attention clear, a newer subagent unread is preserved.
       holdAttention = true;
       const attentionEntered = new Promise<void>((resolve) => { enteredAttention = resolve; });
       const parentReadPromise = handlers.get("tasks.read")!({
@@ -440,7 +437,7 @@ describe("tasks stop marks on the server", () => {
     expect((await store.snapshot()).archives.map((e) => e.agentId)).toEqual([keyB]);
     expect((await createSubagentMarks(marksPath, now).snapshot()).archives.map((e) => e.agentId)).toEqual([keyB]);
 
-    // H4: Transient read error on existing unified file MUST NOT fall back to legacy files or clobber A/B on later write.
+    // Transient read error on existing unified file MUST NOT fall back to legacy files or clobber A/B on later write.
     const migDir = join(dir, "h4-transient");
     await mkdir(migDir, { recursive: true });
     const unifiedPath = join(migDir, "tasks-subagent-marks.json");
@@ -486,9 +483,29 @@ describe("tasks stop marks on the server", () => {
     expect(migrated.unreads).toEqual([]);
     // Unified file was persisted during migration.
     expect(JSON.parse(await readFile(unified2, "utf8")).entries[keyA]).toMatchObject({ readAt: expect.any(String), archivedAt: expect.any(String) });
+
+    // Corrupt legacy file fails migration instead of writing an incomplete unified file; fixing it allows full migration.
+    const badMigDir = join(dir, "legacy-bad");
+    await mkdir(badMigDir, { recursive: true });
+    await createSubagentReads(join(badMigDir, "tasks-subagent-reads.json"), now).mark(keyA);
+    const badArchivesPath = join(badMigDir, "tasks-subagent-archives.json");
+    await writeFile(badArchivesPath, "{broken-json");
+    const badUnified = join(badMigDir, "tasks-subagent-marks.json");
+    const badStore = createSubagentMarks(badUnified, now);
+    await expect(badStore.snapshot()).rejects.toThrow("Invalid legacy subagent marks JSON");
+    // Unified file was NOT created on failed migration.
+    await expect(readFile(badUnified, "utf8")).rejects.toThrow();
+    await writeFile(badArchivesPath, JSON.stringify({ stops: [{ agentId: keyB }] }));
+    await expect(badStore.snapshot()).rejects.toThrow("Invalid legacy subagent marks schema");
+    await expect(readFile(badUnified, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    // Fixing the corrupt legacy archive file lets subsequent load complete full migration.
+    await writeFile(badArchivesPath, JSON.stringify({ stops: [{ agentId: keyB, stoppedAt: new Date(clock).toISOString() }] }));
+    const fixedMig = await badStore.snapshot();
+    expect(fixedMig.reads.map((e) => e.agentId)).toEqual([keyA]);
+    expect(fixedMig.archives.map((e) => e.agentId)).toEqual([keyB]);
   });
 
-  it("isolates tasks.reads and tasks.unreads when subagent marks store fails to load", async () => {
+  it.each(["reject", "hang"])("isolates ordinary marks when provider reads %s", async (failure) => {
     const handlers = new Map<string, (input: unknown) => Promise<unknown>>();
     const server = {
       registerSettings() {},
@@ -496,11 +513,9 @@ describe("tasks stop marks on the server", () => {
       before() { return () => {}; },
       handle(contract: { name: string }, handler: (input: unknown) => Promise<unknown>) { handlers.set(contract.name, handler); },
     } as unknown as PluginServerContext;
-    const brokenSubagentMarks = createSubagentMarks(join(dir, "broken-marks.json"), now, {
+    const providerMarks = createSubagentMarks(join(dir, "hanging-marks.json"), now, {
       io: {
-        async readFile() {
-          throw Object.assign(new Error("EIO broken"), { code: "EIO" });
-        },
+        readFile: () => failure === "hang" ? new Promise<string>(() => {}) : Promise.reject(new Error("EIO broken")),
       },
     });
     const agentReads = createStopMarks(readsPath(), now);
@@ -516,15 +531,19 @@ describe("tasks stop marks on the server", () => {
       undefined,
       undefined,
       agentUnreads,
-      brokenSubagentMarks,
+      providerMarks,
     );
-    expect(await handlers.get("tasks.reads")!({})).toEqual({
+    if (failure === "reject") {
+      await expect(handlers.get("tasks.subagent-marks")!({})).rejects.toThrow("EIO broken");
+      expect(await handlers.get("tasks.reads")!({})).toEqual({ reads: [{ agentId: "agent-ok", readAt: new Date(clock).toISOString() }] });
+      expect(await handlers.get("tasks.unreads")!({})).toEqual({ unreads: [{ agentId: "agent-unread", unreadAt: new Date(clock).toISOString() }] });
+    }
+    expect(await handlers.get("tasks.reads")!({ agentOnly: true })).toEqual({
       reads: [{ agentId: "agent-ok", readAt: new Date(clock).toISOString() }],
     });
-    expect(await handlers.get("tasks.unreads")!({})).toEqual({
+    expect(await handlers.get("tasks.unreads")!({ agentOnly: true })).toEqual({
       unreads: [{ agentId: "agent-unread", unreadAt: new Date(clock).toISOString() }],
     });
-    await expect(handlers.get("tasks.subagent-marks")!({})).rejects.toThrow("EIO broken");
   });
 
   it("validates unknown, running, stale, empty-scan, and batched-scan occurrences accurately", async () => {
@@ -606,6 +625,10 @@ describe("tasks stop marks on the server", () => {
     expect(await handlers.get("tasks.archive-subagent")!({ parentAgentId: "parent-16", id: "sub-later", updatedAt })).toEqual({ ok: true, error: null });
     // Unarchive still allows clearing a persisted mark even if missing from registry.
     expect(await handlers.get("tasks.unarchive-subagent")!({ parentAgentId: "parent-00", id: "sub-missing", updatedAt })).toEqual({ ok: true, error: null });
+    // Archiving (dropping) the last pending parent marks initial scan complete so unknown parents are rejected.
+    batchedWatch.dropParent("parent-16");
+    expect(batchedWatch.parentSeeded("parent-unknown")).toBe(true);
+    expect(await handlers.get("tasks.archive-subagent")!({ parentAgentId: "parent-unknown", id: "sub-ghost", updatedAt })).toMatchObject({ ok: false });
   });
 
 });

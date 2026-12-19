@@ -98,8 +98,6 @@ export interface SubagentMarksStore {
   unarchive(key: string): Promise<void>;
 }
 
-
-
 /** Injectable IO hooks for deterministic unit testing of disk failures and concurrency. */
 export interface SubagentMarksIo {
   readFile?: (filePath: string) => Promise<string>;
@@ -135,7 +133,6 @@ export function createSubagentMarks(
   const unreadRevisions = new Map<string, number>();
   let loaded: Promise<void> | null = null;
   let writes: Promise<unknown> = Promise.resolve();
-
 
   const readText = legacy?.io?.readFile ?? ((filePath: string) => readFile(filePath, "utf8"));
   const writeAtomic = legacy?.io?.writeAtomic ?? (async (filePath: string, content: string) => {
@@ -173,6 +170,13 @@ export function createSubagentMarks(
     }
   };
 
+  /** Remove revision indices whose unread entry has expired or been dropped from the published map. */
+  const syncUnreadRevisions = () => {
+    for (const key of unreadRevisions.keys()) {
+      if (!entries.get(key)?.unreadAt) unreadRevisions.delete(key);
+    }
+  };
+
   const serialize = (target: Map<string, SubagentMarkEntry>): string => {
     const record: Record<string, SubagentMarkEntry> = {};
     for (const [key, value] of target) record[key] = value;
@@ -203,11 +207,14 @@ export function createSubagentMarks(
     let parsedJson: unknown;
     try {
       parsedJson = JSON.parse(raw);
-    } catch {
-      return false;
+    } catch (error) {
+      throw new Error(`Invalid legacy subagent marks JSON (${legacyPath}): ${error instanceof Error ? error.message : String(error)}`);
     }
     const parsed = fileSchema.safeParse(parsedJson);
-    if (!parsed.success) return false;
+    if (!parsed.success) {
+      throw new Error(`Invalid legacy subagent marks schema (${legacyPath}).`);
+    }
+
     let imported = false;
     for (const stop of parsed.data.stops) {
       if (!SUBAGENT_KEY_PATTERN.test(stop.agentId) || !Number.isFinite(Date.parse(stop.stoppedAt))) continue;
@@ -283,6 +290,7 @@ export function createSubagentMarks(
     for (const [k, v] of next) entries.set(k, v);
     rev += 1;
     afterPublish?.(rev);
+    syncUnreadRevisions();
   });
 
   return {
@@ -290,6 +298,8 @@ export function createSubagentMarks(
     async snapshot(): Promise<SubagentMarksSnapshot> {
       await load();
       pruneMap(entries);
+      syncUnreadRevisions();
+
       const reads: SubagentMarksSnapshot["reads"] = [];
       const unreads: SubagentMarksSnapshot["unreads"] = [];
       const archives: SubagentMarksSnapshot["archives"] = [];

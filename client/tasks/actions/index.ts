@@ -594,7 +594,6 @@ export function useReadControl(options: {
   /** Optional provider-subagent-aware refresh; preferred when provided so regular agent reads stay isolated from subagent mark failures. */
   onReadCard?: (card: TaskCard) => void | Promise<boolean | void>;
 
-
   /** Shared occurrence busy predicate: prevents concurrent conflicting subagent transitions. */
   isBusy?: (key: string) => boolean;
   toast?: Pick<ReturnType<typeof useToast>, "error">;
@@ -615,8 +614,6 @@ export function useReadControl(options: {
   const mountedRef = useRef(false);
   const latest = useRef({ capabilitiesRpc, readRpc, readSubagent, toast, language, isReadable: options.isReadable, onRead: options.onRead, onReadCard: options.onReadCard, isBusy: options.isBusy });
   latest.current = { capabilitiesRpc, readRpc, readSubagent, toast, language, isReadable: options.isReadable, onRead: options.onRead, onReadCard: options.onReadCard, isBusy: options.isBusy };
-
-
 
   const setPending = useCallback((agentId: string, pending: boolean) => {
     if (pendingRef.current.has(agentId) === pending) return;
@@ -687,8 +684,11 @@ export function useReadControl(options: {
           setPending(key, false);
           return;
         }
-        const refreshed = await (latest.current.onReadCard ? latest.current.onReadCard(card) : latest.current.onRead?.(agentId));
-
+        const refreshed = await withTimeout(
+          Promise.resolve().then(() => (latest.current.onReadCard ? latest.current.onReadCard(card) : latest.current.onRead?.(agentId))),
+          READ_RPC_TIMEOUT_MS,
+          timeoutMessage,
+        );
 
         if (!mountedRef.current) return;
         if (refreshed === false) {
@@ -709,7 +709,6 @@ export function useReadControl(options: {
         setPending(key, false);
       });
   }, [available, failed, setPending, settle]);
-
 
   const pending = useCallback((agentId: string) => pendingRef.current.has(agentId), [pendingIds]);
 
@@ -735,7 +734,6 @@ export function useUnreadControl(options: {
   /** Optional card-aware refresh; preferred when provided so regular agent unreads stay isolated from subagent mark failures. */
   onUnreadCard?: (card: TaskCard) => void | Promise<boolean | void>;
 
-
   /** Shared occurrence busy predicate: prevents concurrent conflicting subagent transitions. */
   isBusy?: (key: string) => boolean;
   toast?: Pick<ReturnType<typeof useToast>, "error">;
@@ -750,7 +748,6 @@ export function useUnreadControl(options: {
   const mountedRef = useRef(false);
   const latest = useRef({ unreadRpc, unreadSubagentRpc, toast, language, onUnread: options.onUnread, onUnreadCard: options.onUnreadCard, isBusy: options.isBusy });
   latest.current = { unreadRpc, unreadSubagentRpc, toast, language, onUnread: options.onUnread, onUnreadCard: options.onUnreadCard, isBusy: options.isBusy };
-
 
   const setPending = useCallback((agentId: string, pending: boolean) => {
     if (pendingRef.current.has(agentId) === pending) return;
@@ -790,8 +787,11 @@ export function useUnreadControl(options: {
           failed(result.error ?? (latest.current.language === "zh" ? "未知错误。" : "Unknown error."));
           return;
         }
-        const refreshed = await (latest.current.onUnreadCard ? latest.current.onUnreadCard(card) : latest.current.onUnread?.(agentId));
-
+        const refreshed = await withTimeout(
+          Promise.resolve().then(() => (latest.current.onUnreadCard ? latest.current.onUnreadCard(card) : latest.current.onUnread?.(agentId))),
+          READ_RPC_TIMEOUT_MS,
+          timeoutMessage,
+        );
 
         if (mountedRef.current && refreshed === false) {
           failed(latest.current.language === "zh" ? "刷新状态失败。" : "Could not refresh marks.");
@@ -876,7 +876,12 @@ export function useSubagentArchiveControl(options: {
           fail(result.error ?? (zh ? "未知错误。" : "Unknown error."));
           return;
         }
-        const refreshed = await latest.current.onChange?.();
+        const refreshed = await withTimeout(
+          Promise.resolve().then(() => latest.current.onChange?.()),
+          READ_RPC_TIMEOUT_MS,
+          timeoutMessage,
+        );
+
         if (mountedRef.current && refreshed === false) {
           fail(zh ? "刷新状态失败。" : "Could not refresh marks.");
         }
@@ -893,10 +898,8 @@ export function useSubagentArchiveControl(options: {
   const unarchive = useCallback((card: TaskCard) => run(card, "unarchive"), [run]);
   const pending = useCallback((key: string) => pendingRef.current.has(key), [pendingIds]);
 
-
   return useMemo(() => ({ pending, archive, unarchive }), [pending, archive, unarchive]);
 }
-
 
 interface RemoteUnarchiveTarget {
   hostId: string;

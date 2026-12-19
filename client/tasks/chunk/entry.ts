@@ -35,9 +35,12 @@ export function startTasksData(client: PluginClientContext): () => void {
   // Provider subagents (Claude's Agent tool) come from the server, which reads them off the daemon.
   setSubagentLoader((since) => client.rpc(tasksSubagentsRpc, since === undefined ? {} : { since }));
   // Cards marked read from a board, failures included: the server keeps the marks.
-  setReadMarksLoader(() => client.rpc(tasksReadsRpc, {}).then((result) => result.reads));
+  // Modern clients read provider subagent marks via `tasks.subagent-marks`, so pass `agentOnly: true`
+  // to keep regular task mark reads completely independent of provider mark storage.
+  setReadMarksLoader(() => client.rpc(tasksReadsRpc, { agentOnly: true }).then((result) => result.reads));
   // Cards marked unread from a board: the server keeps the marks, and a done card moves back to review.
-  setUnreadMarksLoader(() => client.rpc(tasksUnreadsRpc, {}).then((result) => result.unreads));
+  setUnreadMarksLoader(() => client.rpc(tasksUnreadsRpc, { agentOnly: true }).then((result) => result.unreads));
+
   // Provider subagents archived from a board: the server keeps the marks, and their cards move to archived.
   setSubagentArchiveMarksLoader(() => client.rpc(tasksSubagentArchivesRpc, {}).then((result) => result.archives));
   // Unified atomic snapshot of provider subagent marks (read / unread / archive).

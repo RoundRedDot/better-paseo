@@ -2112,13 +2112,14 @@ describe("Tasks data store", () => {
       { agentId: "daemon-error", readAt: iso(prompt + 30_000) },
       { agentId: "prompted", readAt: iso(prompt + 30_000) },
     ]);
-    setReadMarksLoader(loader);
     const mounted = await mountTasks(fake, "all");
     try {
       expect(mounted.current.lanes.review.cards.map((card) => card.id).sort()).toEqual(["daemon-error", "kept-error", "prompted", "unread"]);
       expect(mounted.current.lanes.review.cards.every((card) => card.readable)).toBe(true);
       expect(mounted.current.lanes.running.cards.some((card) => card.readable)).toBe(false);
 
+      // Supply marks only after observing the board without them, independent of the initial poll.
+      setReadMarksLoader(loader);
       await act(async () => {
         mounted.current.refreshReads();
         for (let index = 0; index < 4; index += 1) await Promise.resolve();
@@ -2186,10 +2187,11 @@ describe("Tasks data store", () => {
       workspaces: [workspace()],
     });
     const loader = vi.fn(async () => [{ agentId: "finished", unreadAt: iso(prompt + 30_000) }]);
-    setUnreadMarksLoader(loader);
     const mounted = await mountTasks(fake, "all");
     try {
       expect(mounted.current.byId.get("finished")).toMatchObject({ lane: "done", status: "done" });
+      // Supply marks only after observing the board without them, independent of the initial poll.
+      setUnreadMarksLoader(loader);
       await act(async () => {
         mounted.current.refreshUnreads();
         for (let index = 0; index < 6; index += 1) await Promise.resolve();
@@ -8406,9 +8408,41 @@ describe("Tasks data store", () => {
         setSubagentLoader(null);
       }
     });
+
+    it("keeps regular agent mark polling running even when subagent marks hang forever", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      let agentUnreadCalls = 0;
+      let agentUnreads: Array<{ agentId: string; unreadAt: string }> = [];
+      setReadMarksLoader(async () => []);
+      setUnreadMarksLoader(async () => {
+        agentUnreadCalls += 1;
+        return agentUnreads;
+      });
+      // Subagent marks loader hangs indefinitely.
+      setSubagentMarksLoader(() => new Promise(() => {}));
+      setSubagentLoader(async () => ({ version: "v1", subagents: [] }));
+      const fake = createFakePaseo({
+        agents: [activeAgent("parent", { status: "idle", lastUserMessageAt: PROMPT })],
+        workspaces: [workspace()],
+      });
+      const mounted = await mountTasks(fake, "all", true, true);
+      try {
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        expect(agentUnreadCalls).toBeGreaterThanOrEqual(1);
+        agentUnreads = [{ agentId: "parent", unreadAt: "2026-10-22T09:20:00.000Z" }];
+        // Independent agent mark polling advances even while `readSubagents` is stalled on `subagentMarksLoader`.
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        expect(mounted.current.byId.get("parent")?.lane).toBe("review");
+      } finally {
+        mounted.unmount();
+        setReadMarksLoader(null);
+        setUnreadMarksLoader(null);
+        setSubagentMarksLoader(null);
+        setSubagentLoader(null);
+        vi.useRealTimers();
+      }
+    });
   });
-
-
 
   describe("subtasks still at work", () => {
     function doneParent(children: TaskCard["children"]): TaskCard {

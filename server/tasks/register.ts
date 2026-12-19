@@ -415,9 +415,7 @@ export function registerTasksServer(
           unarchive: async () => {},
         }
 
-
       : createSubagentMarks();
-
 
   const errorDismissals = createErrorDismissals();
   server.handle(tasksErrorDismissalsRpc, async () => ({ entries: await errorDismissals.list() }));
@@ -600,7 +598,6 @@ export function registerTasksServer(
     return null;
   };
 
-
   server.handle(tasksReadSubagentRpc, async (input) => {
     const key = subagentReadKey(input.parentAgentId, input);
     return withSubagentLock(key, async () => {
@@ -685,7 +682,6 @@ export function registerTasksServer(
     return result;
   });
 
-
   server.handle(tasksUnreadRpc, async ({ agentIds }) => {
     if (!agentIds.every((agentId) => AGENT_ID_PATTERN.test(agentId))) return { ok: false, error: "Invalid agent ID." };
     for (const agentId of agentIds) {
@@ -701,9 +697,14 @@ export function registerTasksServer(
     for (const agentId of agentIds) await unreads.clear(agentId);
     return { ok: true, error: null };
   });
-  server.handle(tasksUnreadsRpc, async () => {
-    // Isolate regular agent unreads from provider subagent mark storage failures:
-    // modern clients read provider marks from `tasks.subagent-marks`, while legacy clients still receive them when readable.
+  server.handle(tasksUnreadsRpc, async (input) => {
+    // Modern clients pass `agentOnly: true` and read provider marks from `tasks.subagent-marks`,
+    // so a slow or hung provider store never stalls regular agent mark reads.
+    if (input?.agentOnly) {
+      return {
+        unreads: (await unreads.list()).map(({ agentId, stoppedAt }) => ({ agentId, unreadAt: stoppedAt })),
+      };
+    }
     const [agentUnreads, subSnapshot] = await Promise.all([
       unreads.list(),
       subagentMarks.snapshot().catch(() => null),
@@ -723,8 +724,12 @@ export function registerTasksServer(
     return renameAgent(host, agentId, title);
   });
   server.handle(tasksProjectIconsRpc, async ({ projectIds }) => ({ icons: await readProjectIcons(host, projectIds) }));
-  server.handle(tasksReadsRpc, async () => {
-    // Isolate regular agent reads from provider subagent mark storage failures.
+  server.handle(tasksReadsRpc, async (input) => {
+    if (input?.agentOnly) {
+      return {
+        reads: (await reads.list()).map(({ stoppedAt, ...mark }) => ({ ...mark, readAt: stoppedAt })),
+      };
+    }
     const [agentReads, subSnapshot] = await Promise.all([
       reads.list(),
       subagentMarks.snapshot().catch(() => null),

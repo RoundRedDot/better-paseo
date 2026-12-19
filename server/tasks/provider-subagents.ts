@@ -628,9 +628,13 @@ export function createSubagentWatch(
       loadedQueue.delete(parentAgentId);
       scannedParents.delete(parentAgentId);
       const pending = seedScan?.pending;
-      if (pending?.delete(parentAgentId) && pending.size === 0) seedScan = null;
+      if (pending?.delete(parentAgentId) && pending.size === 0) {
+        seedScan = null;
+        initialScanComplete = true;
+      }
       registry.dropParent(parentAgentId);
     },
+
   };
 }
 
