@@ -111,7 +111,7 @@ it.each([
 const BUDGET = {
   stringTarget: 6,
   pathTarget: 8,
-  failed: 7,
+  failed: 9,
   reasoning: 6,
   notice: 5,
   /**

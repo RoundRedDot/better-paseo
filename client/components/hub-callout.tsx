@@ -10,7 +10,7 @@ import { renderTerminalOutput } from "./syntax-highlight";
 import { PathContext } from "../ui/path-text";
 import { shortenHome } from "../paths/format-path";
 import { RunningDot } from "../ui/running-dot";
-import { exitMark } from "../ui/exit-mark";
+import { ExitMark } from "../ui/exit-mark";
 import { codeSurface } from "./host-font-escape";
 import { runningDot } from "../ui/tokens/motion";
 import { normalizeProvider } from "./provider-logo";
@@ -1057,9 +1057,13 @@ function DaemonRow({
           </Text>
         ) : null}
         {typeof row.exitCode === "number" ? (
-          <Text selectable {...selectionColorProps()} style={row.exitCode === 0 ? styles.figure : styles.errorText}>
-            {exitMark(row.exitCode)}
-          </Text>
+          <ExitMark
+            code={row.exitCode}
+            color={row.exitCode === 0 ? tokens.foregroundMuted : tokens.danger}
+            iconSize={UI_SCALE.base}
+            selectable
+            textStyle={row.exitCode === 0 ? styles.figure : styles.errorText}
+          />
         ) : null}
       </View>
 

@@ -33,7 +33,7 @@ import { DetailsStickyCard, DetailsStickySourceContext, StickyStepContext, type 
 import { useScrollAnchor } from "../ui/scroll-anchor";
 import { PathContext, PathText } from "../ui/path-text";
 import { RunningDot } from "../ui/running-dot";
-import { exitMark, parseExitMeta } from "../ui/exit-mark";
+import { ExitMark, parseExitMeta } from "../ui/exit-mark";
 import { useCopy } from "../ui/use-copy";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
 import { AlwaysWrapPreview, HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext } from "../ui/hover-preview";
@@ -315,19 +315,29 @@ function ToolCalloutContent({
   );
 
   const meta: React.ReactNode[] = [];
-  let hasFailureMark = false;
+  let failureExitCode: number | undefined;
   for (const entry of provider ? [] : summaryMeta) {
     const exitCode = parseExitMeta(entry);
     if (exitCode === 0) continue;
     if (exitCode !== undefined && failed) {
-      meta.push(<Text style={{ color: tokens.danger }}>{exitMark(exitCode)}</Text>);
-      hasFailureMark = true;
+      failureExitCode = exitCode;
       continue;
     }
     const color = agentStateColor ?? (failed && FAILURE_META.test(entry) ? tokens.danger : undefined);
     meta.push(color ? <Text style={{ color }}>{entry}</Text> : diffCountSpans(entry));
   }
-  if (failed && !hasFailureMark) meta.push(<Text style={{ color: tokens.danger }}>✗</Text>);
+  const metaTrail = failureExitCode !== undefined ? (
+    <ExitMark code={failureExitCode} color={tokens.danger} iconSize={DISCLOSURE_HEADER.icon}
+      textStyle={{
+        color: tokens.danger,
+        fontFamily: summary.agent ? tokens.fontUi : tokens.fontMono,
+        fontSize: tokens.typography.block.meta.size,
+        lineHeight: tokens.typography.block.meta.lineHeight,
+        fontVariant: ["tabular-nums"],
+      }} />
+  ) : failed ? (
+    <RowIcon name="X" size={DISCLOSURE_HEADER.icon} color={tokens.danger} />
+  ) : undefined;
   const metaLead = summary.metaPath ? (
     <MetaPath path={summary.metaPath} tokens={tokens} compact={compact} />
   ) : webQuery ? (
@@ -479,6 +489,7 @@ function ToolCalloutContent({
       count={groupCalls?.length}
       meta={meta}
       metaLead={metaLead}
+      metaTrail={metaTrail}
       actions={actions}
       actionsOnTouch={actionsOnTouch}
       actionsActive={inlineTranslationLoading(translationAction) || copyMenuOpen || rawToggle}
@@ -1447,9 +1458,12 @@ function ToolBodyInner({ data, tokens: given, compact, imageFile, revealFile, di
                 </SelectableText>
                 {step.status === "running" ? <RunningDot color={tokens.accent} /> : null}
                 {step.exitCode !== null && step.status !== "running" ? (
-                  <Text style={[styles.metaText, step.exitCode !== 0 && { color: tokens.danger }]}>
-                    {exitMark(step.exitCode)}
-                  </Text>
+                  <ExitMark
+                    code={step.exitCode}
+                    color={step.exitCode === 0 ? tokens.foregroundMuted : tokens.danger}
+                    iconSize={tokens.typography.block.meta.size}
+                    textStyle={[styles.metaText, step.exitCode !== 0 && { color: tokens.danger }]}
+                  />
                 ) : null}
               </View>
               {step.log ? (
