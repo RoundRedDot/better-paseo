@@ -1,8 +1,9 @@
 import { Lexer, type Token, type Tokens } from "../../../vendor/marked";
 import { openLink } from "../../open-link";
 import { decodeEntities } from "./text";
-import { htmlBreakTokenizer } from "../lex";
-import { mentionBlockTokenizer, mentionInlineStart, mentionInlineTokenizer, mentionLabel, normalizeMentionInlineBreaks, type MentionToken } from "../mention";
+import { bareUrlTokenizer, htmlBreakTokenizer, singleTildeTokenizer } from "../lex";
+import { mentionBlockTokenizer, mentionInlineStart, mentionInlineTokenizer, mentionLabel, type MentionToken } from "../mention";
+import { normalizeInlineRuns } from "./normalize-inline";
 
 const DOM_LEXER_OPTIONS = {
   gfm: true,
@@ -10,7 +11,7 @@ const DOM_LEXER_OPTIONS = {
     renderers: {},
     childTokens: {},
     block: [mentionBlockTokenizer as never],
-    inline: [htmlBreakTokenizer as never, mentionInlineTokenizer as never],
+    inline: [bareUrlTokenizer as never, singleTildeTokenizer as never, htmlBreakTokenizer as never, mentionInlineTokenizer as never],
     startBlock: [],
     startInline: [mentionInlineStart],
   },
@@ -49,7 +50,7 @@ export function renderMarkdownDom(body: HTMLElement, source: string): void {
   }
 
   function render(parent: HTMLElement, tokens: readonly Token[]): void {
-    for (const token of normalizeMentionInlineBreaks(tokens) ?? []) {
+    for (const token of normalizeInlineRuns(tokens) ?? []) {
       switch (token.type) {
         case "paragraph":
           render(element(parent, "p"), (token as Tokens.Paragraph).tokens);

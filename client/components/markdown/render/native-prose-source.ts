@@ -6,7 +6,8 @@ import { localImagePath, localPath } from "./local-path";
 import { lexBlock } from "../lex";
 import { parseWebLink } from "../../../tools/web-link";
 import { publicHost } from "../../../../shared/public-host";
-import { hasMentionInline, mentionLabel, normalizeMentionInlineBreaks, type MentionToken } from "../mention";
+import { hasMentionInline, mentionLabel, type MentionToken } from "../mention";
+import { normalizeInlineRuns } from "./normalize-inline";
 
 export type ProseLink = { kind: "path" | "file" | "url"; target: string; copyLabel?: string };
 export const PROSE_CODE_PATH_PREFIX = "bc-prose://path/";
@@ -33,7 +34,7 @@ export function webLinkSites(tokens: readonly Token[] | undefined): readonly str
   const sites: string[] = [];
   const seen = new Set<string>();
   const visit = (runs: readonly Token[] | undefined) => {
-    for (const token of runs ?? []) {
+    for (const token of normalizeInlineRuns(runs) ?? []) {
       if (token.type === "link") {
         const origin = localPath(token.href) === null ? parseWebLink(token.href)?.origin : undefined;
         // Public sites only: drawing a link never requests this machine or the local network.
@@ -100,7 +101,7 @@ function proseWriter(favicon?: FaviconPolicy) {
   };
   // Links are bold (the native link style has no weight): a label is wrapped
   // once, and `bold` drops the markers of a `strong` inside it.
-  const walk = (runs: readonly Token[] = [], bold = false): string => (normalizeMentionInlineBreaks(runs) ?? []).map((token): string => {
+  const walk = (runs: readonly Token[] = [], bold = false): string => (normalizeInlineRuns(runs) ?? []).map((token): string => {
     switch (token.type) {
       case "text": return token.tokens ? walk(token.tokens, bold) : escapeProse(softBreaks(decodeEntities(token.text)));
       case "escape": return escapeProse(token.text);

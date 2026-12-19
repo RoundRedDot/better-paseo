@@ -15,7 +15,8 @@ import { LocalLink, labelled } from "./local-link";
 import { ProseSpan } from "../../../ui/prose-text";
 import { useCopy } from "../../../ui/use-copy";
 import { citationLabel, codexPath, type CodexToken } from "../codex";
-import { mentionLabel, normalizeMentionInlineBreaks, type MentionToken } from "../mention";
+import { mentionLabel, type MentionToken } from "../mention";
+import { normalizeInlineRuns } from "./normalize-inline";
 import { InlineFollowup } from "./codex-cards";
 import { parseWebLink } from "../../../tools/web-link";
 import { publicHost } from "../../../../shared/public-host";
@@ -38,7 +39,7 @@ export function renderInline(
   /** Inside a heading or `strong`: a code span keeps the bold weight. */
   inBold = false,
 ): React.ReactNode[] {
-  const runs = normalizeMentionInlineBreaks(tokens);
+  const runs = normalizeInlineRuns(tokens);
   if (!runs) return [];
   const { styles } = context;
   const codeStyle = inBold ? styles.codeSpanBold : styles.codeSpan;
@@ -302,7 +303,7 @@ export function inlineWidth(tokens: readonly Token[] | undefined, size: number, 
   let longest = 0;
   let current = 0;
   const walk = (runs: readonly Token[]) => {
-    for (const token of runs) {
+    for (const token of normalizeInlineRuns(runs) ?? []) {
       switch (token.type) {
         case "br":
           if (current > longest) longest = current;

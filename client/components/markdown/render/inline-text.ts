@@ -1,11 +1,12 @@
 import type { Token, Tokens } from "../../../vendor/marked";
 import { citationLabel, type CodexToken } from "../codex";
-import { mentionLabel, normalizeMentionInlineBreaks, type MentionToken } from "../mention";
+import { mentionLabel, type MentionToken } from "../mention";
+import { normalizeInlineRuns } from "./normalize-inline";
 import { decodeEntities, softBreaks } from "./text";
 
 /** The visible text of an inline run, for measuring and summaries. */
 export function inlineText(tokens: readonly Token[] | undefined, literalCodex = false): string {
-  const runs = normalizeMentionInlineBreaks(tokens);
+  const runs = normalizeInlineRuns(tokens);
   if (!runs) return "";
   let out = "";
   for (const token of runs) {

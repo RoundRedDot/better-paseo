@@ -64,7 +64,7 @@ const WIDE_PUNCTUATION = /[\u2014\u2018-\u201f\u2026\u3000-\u303f\uff01-\uff0f\u
  * `，然后看。` too. Only the URL is cut: the rest goes back to the lexer, so its
  * markdown still renders. CJK letters are left in the URL (`/wiki/中文`).
  */
-function bareUrlTokenizer(this: TokenizerThis, src: string): Token | undefined {
+export function bareUrlTokenizer(this: TokenizerThis, src: string): Token | undefined {
   if (this.lexer.state.inLink || !BARE_URL_START.test(src)) return undefined;
   const stop = src.search(WIDE_PUNCTUATION);
   if (stop < 0) return undefined;
@@ -77,7 +77,7 @@ function bareUrlTokenizer(this: TokenizerThis, src: string): Token | undefined {
  * Explicit `~~deleted~~` still falls through to marked's `del` tokenizer, and
  * inline code spans (`\`...\``) are already handled before or outside `~`.
  */
-function singleTildeTokenizer(src: string): Token | undefined {
+export function singleTildeTokenizer(src: string): Token | undefined {
   if (src.startsWith("~") && src[1] !== "~") {
     return { type: "text", raw: "~", text: "~" } as Token;
   }
