@@ -725,8 +725,8 @@ describe("form", () => {
     const frame = flat(byTestId(renderer, "details-floating-frame")!.props.style);
     const bottom = Number(frame.bottom);
     const height = Number(value(flat(byTestId(renderer, "details-floating")!.props.style).height));
-    // In card preview the scroller ends at bottom=850 (50px above window bottom), so the panel stays above it with 12px gap.
-    expect(bottom).toBe(preview ? 62 : 12);
+    // The sidebar preview is a popup flush with the sidebar bottom; outside it the floating panel keeps its 12px gap.
+    expect(bottom).toBe(preview ? 0 : 12);
     expect(screen.height - bottom - height).toBe(preview ? 112 : 24);
   });
 
@@ -750,8 +750,22 @@ describe("form", () => {
     const panelWidth = Math.min(width - 32, 760);
     expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ width: panelWidth, left: (width - panelWidth) / 2 });
     expect(flat(byTestId(renderer, "details-outside")!.props.style).top).toBe(56);
-    expect(flat(byTestId(renderer, "details-floating-scrim")!.props.style).backgroundColor).toBe("rgba(0, 0, 0, 0.2)");
+    // A popup inside the sidebar leaves the chat undimmed and sits on its bottom edge.
+    expect(byTestId(renderer, "details-floating-scrim")).toBeNull();
+    expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ bottom: 0 });
     expect(keys.press("Backspace").defaultPrevented).toBe(true);
+  });
+
+  it("closes the undimmed sidebar popup from its outside catcher", async () => {
+    webDesktop();
+    web.preview = true;
+    web.pane = { left: 1080, right: 1440, contentRight: 1440 };
+    const renderer = render(slot());
+    await act(async () => fake.api.open(AGENT, "a"));
+    layOut(renderer, "details-floating", 220);
+    expect(byTestId(renderer, "details-floating-scrim")).toBeNull();
+    act(() => byTestId(renderer, "details-outside")!.props.onPress());
+    expect(fake.api.close).toHaveBeenCalledWith(AGENT);
   });
 
   it.each([420, 460])("uses the release position after a move to %i and accepts the next click before timers run", async (lastY) => {
@@ -1886,6 +1900,7 @@ describe("closing", () => {
     const outside = byTestId(renderer, "details-outside")!;
     expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 240, width: 760 });
     expect(flat(outside.props.style).top).toBe(100);
+    expect(flat(byTestId(renderer, "details-floating-scrim")!.props.style).backgroundColor).toBe("rgba(0, 0, 0, 0.2)");
     expect(byTestId(renderer, "details-layer")!.props.pointerEvents).toBe("box-none");
     act(() => outside.props.onPress());
     expect(fake.api.close).toHaveBeenCalledWith(AGENT);

@@ -388,6 +388,11 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         expect(box.x + box.width / 2).toBeCloseTo(pane.x + pane.width / 2, 0);
       };
       await checkWidth();
+      expect(await chat.getByTestId("details-floating-scrim").count()).toBe(0);
+      await expect.poll(async () => {
+        const box = (await panel.boundingBox())!;
+        return Math.round(box.y + box.height);
+      }).toBe(page.viewportSize()!.height);
       const handle = chat.getByTestId("details-handle");
       const top = async () => Math.round((await panel.boundingBox())!.y);
       const limit = () => chat.getByTestId("agent-chat-scroll")

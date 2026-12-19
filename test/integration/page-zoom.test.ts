@@ -44,7 +44,7 @@ it.skipIf(!paseoBin() || !webHostAvailable() || !htmlFrame)("scales a rendered p
     await frame.locator("input").fill("retained");
     const sidebar = page.getByTestId("sidebar-file-panel");
     await checkScroll(sidebar.getByTestId("details-floating"));
-    await checkScrim(sidebar);
+    await checkSidebarPopup(sidebar);
     const [text, image] = await widths();
     expect(image).toBe(100);
     await toolbar.getByLabel("Zoom in", { exact: true }).click();
@@ -84,6 +84,17 @@ it.skipIf(!paseoBin() || !webHostAvailable() || !htmlFrame)("scales a rendered p
     if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
   }
 }, 900_000);
+
+async function checkSidebarPopup(stage: Locator) {
+  expect(await stage.getByTestId("details-floating-scrim").count()).toBe(0);
+  const area = (await stage.boundingBox())!;
+  const panel = (await stage.getByTestId("details-floating").boundingBox())!;
+  expect(panel.width).toBeCloseTo(Math.min(area.width - 32, 760), 0);
+  await expect.poll(async () => {
+    const current = (await stage.getByTestId("details-floating").boundingBox())!;
+    return Math.round(area.y + area.height - current.y - current.height);
+  }).toBe(0);
+}
 
 async function checkScrim(stage: Locator) {
   const scrim = stage.getByTestId("details-floating-scrim");

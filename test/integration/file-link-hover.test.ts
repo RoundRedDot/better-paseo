@@ -192,7 +192,7 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await panel.getByText("Sidebar report", { exact: true }).waitFor();
     const floating = panel.getByTestId("details-floating");
     const handle = floating.getByTestId("details-handle");
-    const available = (await panel.boundingBox())!.height - 12;
+    const available = (await panel.boundingBox())!.height;
     const height = async () => (await floating.boundingBox())!.height;
     await expect.poll(height).toBeCloseTo(Math.round(available * 0.5), 0);
     await handle.click();
@@ -209,6 +209,11 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await panel.waitFor({ state: "hidden", timeout: 3000 });
     await reply.getByRole("link", { name: path.join(directory, "notes.md"), exact: true }).click();
     await floating.waitFor();
+    expect(await panel.getByTestId("details-floating-scrim").count()).toBe(0);
+    await expect.poll(async () => {
+      const box = (await floating.boundingBox())!;
+      return Math.round(box.y + box.height);
+    }).toBe(Math.round((await panel.boundingBox())!.y + available));
     await panel.getByTestId("details-outside").click({ position: { x: 40, y: 24 } });
     await panel.waitFor({ state: "hidden", timeout: 3000 });
     const previewLink = reply.getByRole("link", { name: preview, exact: true });

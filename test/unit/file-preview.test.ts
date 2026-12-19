@@ -382,14 +382,14 @@ describe("file links in the timeline", () => {
     expect(StyleSheet.flatten(panel.props.style)).toMatchObject({ top: 0, bottom: 0, left: -12, right: -16 });
     act(() => panel.props.onLayout({ nativeEvent: { layout: { width: 380, height: 800 } } }));
     const drawer = () => panel.findAll((node) => typeof node.type === "string" && node.props.testID === "details-floating")[0]!;
-    expect(StyleSheet.flatten(drawer().props.style).maxHeight).toBe(394);
+    expect(StyleSheet.flatten(drawer().props.style).maxHeight).toBe(400);
     const timing = vi.spyOn(Animated, "timing");
     act(() => drawer().props.onLayout({ nativeEvent: { layout: { height: 300 } } }));
     const frame = panel.findAll((node) => typeof node.type === "string" && node.props.testID === "details-floating-frame")[0]!;
     expect(timing).toHaveBeenCalledWith(StyleSheet.flatten(frame.props.style).transform[0].translateY, expect.objectContaining({ toValue: 0, duration: 280 }));
     timing.mockRestore();
     act(() => panel.props.onLayout({ nativeEvent: { layout: { width: 480, height: 600 } } }));
-    expect(StyleSheet.flatten(drawer().props.style).maxHeight).toBe(294);
+    expect(StyleSheet.flatten(drawer().props.style).maxHeight).toBe(300);
     expect(panel.findAllByProps({ testID: "details-handle" }).length).toBeGreaterThan(0);
     act(() => renderer!.update(React.createElement(SidebarFileBleedContext.Provider, { value: { left: 12, right: 16 } },
       React.createElement(SidebarFilePanel, { taskId: "next" }))));

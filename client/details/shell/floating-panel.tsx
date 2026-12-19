@@ -2,28 +2,29 @@
  * The floating bottom panel has four rounded corners and the drawer's
  * handle. It is centred in its pane and sits above the bottom safe area.
  * The scrim stays within the pane and consumes the dismissing press.
+ * Inside the details sidebar it is a popup over the chat: it sits on the
+ * sidebar's bottom edge and leaves the chat undimmed, catching outside presses.
  */
 import React from "react";
 import { Platform } from "react-native";
 import { floatingWidth } from "../layout-model";
 import { TABLET_SHEET } from "../../ui/tokens/sheet";
 import { OutsideCatcher } from "./scrim";
-import { BottomPanel, availableHeight, floatingBottom } from "./bottom-panel";
+import { BottomPanel, floatingBottom } from "./bottom-panel";
 import type { FormPanelProps } from "./bottom-drawer";
 
 export function FloatingPanel(props: FormPanelProps) {
   const { onOutside, ...panel } = props;
-  const { stage, insets } = props;
+  const { stage, insets, inSidebar } = props;
   const width = floatingWidth(stage.width, stage.gutter);
-  const baseBottom = floatingBottom(insets);
-  const bottom = stage.viewportBottom === undefined ? baseBottom : Math.max(baseBottom, Math.ceil(stage.height - stage.viewportBottom) + baseBottom);
+  const baseBottom = inSidebar ? 0 : floatingBottom(insets);
+  const bottom = inSidebar || stage.viewportBottom === undefined ? baseBottom
+    : Math.max(baseBottom, Math.ceil(stage.height - stage.viewportBottom) + baseBottom);
   // The preview scrolls below the model line, native timelines below the workspace tabs.
   const topGap = Platform.OS === "web" ? 12 : TABLET_SHEET.topGap;
   const maxHeight = stage.viewportTop === undefined ? undefined
     : Math.max(0, Math.floor(stage.height - bottom - Math.max(insets.top, stage.viewportTop) - topGap));
-  const available = stage.viewportBottom === undefined
-    ? availableHeight("floating", stage.height, insets)
-    : Math.max(0, stage.height - insets.top - bottom);
+  const available = Math.max(0, stage.height - insets.top - bottom);
   return (
     <BottomPanel
       {...panel}
@@ -34,7 +35,9 @@ export function FloatingPanel(props: FormPanelProps) {
       bottomPad={0}
       available={available}
       maxHeight={maxHeight}
-      behind={(opacity) => <OutsideCatcher opacity={opacity} top={stage.scrimTop} onPress={onOutside} />}
+      behind={(opacity) => inSidebar
+        ? <OutsideCatcher top={stage.scrimTop} onPress={onOutside} />
+        : <OutsideCatcher opacity={opacity} top={stage.scrimTop} onPress={onOutside} />}
     />
   );
 }
