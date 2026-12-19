@@ -14,7 +14,7 @@
  */
 import { timelineActionFill, timelineActionRadius, useTimelineActionVisibility } from "../ui/timeline-actions";
 import { SHEET_EDGE } from "../ui/tokens/sheet";
-import { TOOLBAR_METRICS, ToolbarButton } from "../ui/toolbar-button";
+import { TOOLBAR_METRICS, TOOLBAR_TOOLTIP_MS, ToolbarButton, TooltipBubble } from "../ui/toolbar-button";
 import { timelineCardSurface } from "../ui/timeline-card";
 import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
@@ -43,6 +43,8 @@ import { FileEditsPreview, ToolCallout } from "./tool-callouts";
 import { useFilePreview } from "../details/file-preview";
 import { UI_SCALE } from "../ui/tokens/typography";
 import type { HoverTipContent } from "../ui/hover-tip";
+import { liftStackingRow, placeTooltipNear, type DomBox, type TooltipPlacement } from "../ui/tooltip-placement";
+import { pinTooltipLayer } from "../web";
 import { unselectable } from "./selection";
 import { BlockPlacementContext, DetailsShellContext, type BlockEntry } from "../details/contracts";
 import { StickyStepContext, StickyStripeContext } from "../details/sticky-step";
@@ -221,6 +223,7 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
   const { language } = useEnhancerPreferences();
   const text = STRINGS[resolveLanguage(language)] ?? STRINGS.en;
   const registration = useRef<{ id: string; liveKey: string; handle: BlockRegistration } | null>(null);
+  const [pillHovered, setPillHovered] = useState(false);
   // A settled turn names the card, then says how many steps folded into it and how many tools it called.
   const counts = !work.running && work.complete
     ? work.steps.length
@@ -309,11 +312,11 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
               detailsMarker={{ agentId, id: entry.id, selected: phase === "on" }}
               tokens={tokens} compact={compact} icon={<RowIcon name="Hammer" />} verb={text.work} verbSuffix={counts} keepVerb
               metaTrail={work.failedCalls > 0 ? (
-                <FailedCallsPill count={work.failedCalls} label={text.failed(work.failedCalls)}
+                <FailedCallsPill count={work.failedCalls} tooltipLabel={text.failed(work.failedCalls)}
                   accessibilityLabel={text.viewFailed(work.failedCalls)} onPress={openFailedSteps}
-                  tokens={tokens} compact={compact} />
+                  onHoverChange={setPillHovered} tokens={tokens} compact={compact} />
               ) : undefined}
-              hoverTip={work.calls.length ? () => kindTip(work.calls, text, tokens) : undefined} />
+              hoverTip={work.calls.length && !pillHovered ? () => kindTip(work.calls, text, tokens) : undefined} />
           </View>
         </BlockPlacementContext.Provider>
       ) : null}
@@ -331,23 +334,64 @@ function failedBadgeInk(tokens: ExtendedThemeTokens): string {
   return mix(tokens.danger, tokens.foreground, tokens.isDark ? 0.22 : 0.15);
 }
 
-const FailedCallsPill = memo(function FailedCallsPill({ count, label, accessibilityLabel, onPress, tokens, compact }: {
-  count: number; label: string; accessibilityLabel: string; onPress(): void; tokens: ExtendedThemeTokens; compact: boolean;
+const FAILED_PILL_TIP_SLOT = 200;
+
+const FailedCallsPill = memo(function FailedCallsPill({ count, tooltipLabel, accessibilityLabel, onPress, onHoverChange, tokens, compact }: {
+  count: number; tooltipLabel: string; accessibilityLabel: string; onPress(): void;
+  onHoverChange(hovered: boolean): void; tokens: ExtendedThemeTokens; compact: boolean;
 }) {
   const styles = useCardStyles(tokens);
-  const { hovered, hoverProps } = useHover();
-  const { touch } = useInputCapabilities(compact);
+  const anchorRef = useRef<View>(null);
+  const tipRef = useRef<View>(null);
+  const { hovered, hoverProps } = useHover(Platform.OS === "web" ? anchorRef : undefined);
+  const { hover: canHover, touch } = useInputCapabilities(compact);
+  const [tipOpen, setTipOpen] = useState(false);
+  const [side, setSide] = useState<TooltipPlacement>("above");
+  useEffect(() => {
+    onHoverChange(hovered);
+  }, [hovered, onHoverChange]);
+  useEffect(() => () => onHoverChange(false), [onHoverChange]);
+  useEffect(() => {
+    if (!canHover || !hovered) {
+      setTipOpen(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setSide(placeTooltipNear(anchorRef.current, Platform.OS, KIND_TIP_LINE + 10 + space.xs));
+      setTipOpen(true);
+    }, TOOLBAR_TOOLTIP_MS);
+    return () => clearTimeout(timer);
+  }, [canHover, hovered]);
+  useLayoutEffect(() => {
+    if (!tipOpen || Platform.OS !== "web") return;
+    return pinTooltipLayer?.(tipRef.current, anchorRef.current);
+  }, [tipOpen]);
+  useEffect(() => {
+    if (!tipOpen || side !== "below" || Platform.OS !== "web") return;
+    return liftStackingRow(anchorRef.current as unknown as DomBox | null);
+  }, [tipOpen, side]);
   const slop = touch ? 10 : 4;
   const ink = failedBadgeInk(tokens);
   return (
-    <Pressable testID="work-failed-pill" accessibilityRole="button" accessibilityLabel={accessibilityLabel}
-      hitSlop={{ top: slop, bottom: slop, left: 6, right: 6 }}
-      onPress={(event) => { event.stopPropagation(); onPress(); }} {...hoverProps}
-      style={({ pressed }) => [styles.failedPill,
-        (hovered || pressed) && { backgroundColor: mix(tokens.v2.surfaceCode, tokens.danger, pressed ? (tokens.isDark ? 0.24 : 0.18) : (tokens.isDark ? 0.2 : 0.14)) }]}>
-      <RowIcon name="CircleX" size={FAILED_PILL_ICON} color={ink} />
-      <Text selectable={false} numberOfLines={1} accessibilityLabel={String(count)} style={styles.failedPillLabel}>{label}</Text>
-    </Pressable>
+    <View ref={anchorRef} collapsable={false} style={[styles.failedPillAnchor, tipOpen && styles.failedPillRaised]}>
+      <Pressable testID="work-failed-pill" accessibilityRole="button" accessibilityLabel={accessibilityLabel}
+        hitSlop={{ top: slop, bottom: slop, left: 6, right: 6 }}
+        onPress={(event) => { event.stopPropagation(); setTipOpen(false); onPress(); }}
+        {...(Platform.OS === "web" ? null : hoverProps)}
+        style={({ pressed }) => [styles.failedPill,
+          (hovered || pressed) && { backgroundColor: mix(tokens.v2.surfaceCode, tokens.danger, pressed ? (tokens.isDark ? 0.24 : 0.18) : (tokens.isDark ? 0.2 : 0.14)) }]}>
+        <RowIcon name="X" size={FAILED_PILL_ICON} color={ink} />
+        <Text selectable={false} numberOfLines={1} style={styles.failedPillLabel}>{count}</Text>
+      </Pressable>
+      {tipOpen ? (
+        <View ref={tipRef} collapsable={false} pointerEvents="none" aria-hidden testID="work-failed-tip"
+          style={[styles.failedPillTipSlot, side === "above" ? styles.failedPillTipAbove : styles.failedPillTipBelow]}>
+          <TooltipBubble tokens={tokens}>
+            <Text selectable={false} numberOfLines={1} style={styles.failedPillTipText}>{tooltipLabel}</Text>
+          </TooltipBubble>
+        </View>
+      ) : null}
+    </View>
   );
 });
 
@@ -1034,15 +1078,21 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     filterBar: { flexDirection: "row", alignItems: "center", gap: space.xs, paddingVertical: space.xs, paddingHorizontal: space.xs + 2 },
 
     filterSideInset: { paddingHorizontal: WORK_SIDE_INSET },
+    failedPillAnchor: { position: "relative", flexShrink: 0 },
+    failedPillRaised: { zIndex: 2 },
     // The border comes out of the padding.
-    failedPill: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: space.xs,
-      minHeight: 20, paddingHorizontal: 7, paddingVertical: 1, borderRadius: 999,
+    failedPill: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 3,
+      minHeight: 20, paddingLeft: 6, paddingRight: 7, paddingVertical: 1, borderRadius: 999,
       borderWidth: StyleSheet.hairlineWidth,
       backgroundColor: mix(tokens.v2.surfaceCode, tokens.danger, tokens.isDark ? 0.14 : 0.1),
       borderColor: mixBorder(tokens.border, tokens.danger, tokens.isDark ? 0.34 : 0.26) },
     failedPillLabel: { color: failedBadgeInk(tokens),
       fontFamily: tokens.fontUi, fontWeight: "500", fontSize: block.meta.size, lineHeight: block.meta.lineHeight + 2,
       fontVariant: ["tabular-nums"], ...unselectable },
+    failedPillTipSlot: { position: "absolute", right: 0, width: FAILED_PILL_TIP_SLOT, zIndex: 10, alignItems: "flex-end" },
+    failedPillTipAbove: { bottom: "100%", marginBottom: space.xs },
+    failedPillTipBelow: { top: "100%", marginTop: space.xs },
+    failedPillTipText: { color: tokens.foreground, fontFamily: tokens.fontUi, fontSize: UI_SCALE.base, lineHeight: KIND_TIP_LINE, ...unselectable },
     chip: { justifyContent: "center", paddingVertical: space.xs - StyleSheet.hairlineWidth,
       paddingHorizontal: space.sm + 2 - StyleSheet.hairlineWidth, borderRadius: 999,
       borderWidth: StyleSheet.hairlineWidth, borderColor: mixBorder(tokens.border, tokens.foreground, tokens.isDark ? 0.08 : 0.05) },

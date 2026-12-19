@@ -522,7 +522,8 @@ describe("turn work card", () => {
       expect(tipText()).toBeNull();
     });
 
-    it("surfaces a failed-calls pill on the card header that opens details pre-filtered to failures", () => {
+    it("surfaces a compact × N failed-calls pill with a 'N 次失败' hover tooltip that opens details pre-filtered to failures", () => {
+      caps.hover = true;
       const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
       const failedRead = { ...tool("f1", { type: "read", filePath: "missing.swift" }, "Read"), status: "failed", error: "not found" } as ToolCallTimelineItem;
       const failedCmd = { ...tool("f2", { type: "shell", command: "python3 - << 'PY'", exitCode: 1 }, "Bash"), status: "failed", error: "Traceback" } as ToolCallTimelineItem;
@@ -530,12 +531,25 @@ describe("turn work card", () => {
       expect(work.failedCalls).toBe(2);
       act(() => { renderer.update(<><Probe /><TurnWorkCard agentId="agent" at={10000} work={work} store={store} tokens={tokens} compact={false} /></>); });
       settleForm("agent", 1000, true);
-      const pill = renderer.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "work-failed-pill");
-      expect(pill.props.accessibilityLabel).toBe("查看 2 次失败调用");
-      expect(texts()).toContain("2 次失败");
+      const pill = () => renderer.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "work-failed-pill");
+      expect(pill().props.accessibilityLabel).toBe("查看 2 次失败调用");
+      expect(pill().findByType("Icon" as unknown as React.ComponentType<{ name: string }>).props.name).toBe("X");
+      expect(texts()).toContain("2");
+      expect(texts()).not.toContain("2 次失败");
+
+      // Hovering the pill reveals its dedicated "2 次失败" tooltip while suppressing the row-wide kind tooltip.
+      const failedTip = () => renderer.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "work-failed-tip")[0] ?? null;
+      act(() => { title().props.onHoverIn(); pill().props.onHoverIn(); });
+      expect(failedTip()).toBeNull();
+      act(() => { vi.advanceTimersByTime(400); });
+      expect(failedTip()).not.toBeNull();
+      expect(collect(failedTip()!)).toBe("2 次失败");
+      expect(tipText()).toBeNull();
+      act(() => { pill().props.onHoverOut(); title().props.onHoverOut(); });
+      expect(failedTip()).toBeNull();
 
       // Pressing the pill opens the work details panel pre-filtered to `failed`.
-      act(() => { pill.props.onPress({ stopPropagation() {} }); });
+      act(() => { pill().props.onPress({ stopPropagation() {} }); });
       expect(openId).toBe("agent:work:r:10000:done:steps");
       const block = getBlock("agent", openId!)!;
       expect(block.title).toBe("工作过程 · 7 步 · 9 次工具调用 · 读取了文件 · 编辑了文件 · 运行了命令 · 2 次失败");
@@ -549,7 +563,7 @@ describe("turn work card", () => {
       act(() => panel.unmount());
 
       // Pressing the pill again while already viewing failures on a side panel closes it.
-      act(() => { pill.props.onPress({ stopPropagation() {} }); });
+      act(() => { pill().props.onPress({ stopPropagation() {} }); });
       expect(openId).toBeNull();
     });
 
@@ -566,7 +580,7 @@ describe("turn work card", () => {
       expect(onlyFailures.steps).toHaveLength(0);
       expect(onlyFailures.failedCalls).toBe(2);
       act(() => { renderer.update(<><Probe /><TurnWorkCard agentId="agent" at={4000} work={onlyFailures} store={store} tokens={tokens} compact={false} /></>); });
-      expect(texts()).toEqual(["工作过程", " · 2 次工具调用", "2 次失败"]);
+      expect(texts()).toEqual(["工作过程", " · 2 次工具调用", "2"]);
       const pill = renderer.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "work-failed-pill");
       act(() => { pill.props.onPress({ stopPropagation() {} }); });
       expect(openId).toBe("agent:work:r:4000:fixed:steps");
