@@ -272,7 +272,8 @@ export function DesktopBoard(props: {
   const [boardInsets, boardInsetProbe] = useSafeInsets("view");
   const boardArea = useRef<View>(null);
   const [bottomClearance, setBottomClearance] = useState(0);
-  const safeBottom = Platform.OS === "ios" ? boardInsets?.bottom ?? 0 : Math.max(0, androidContentBottomPad(0) - bottomClearance);
+  const hostBottomInset = Math.max(0, (props.screen as PluginScreenProps & { readonly safeAreaInsets?: { readonly bottom: number } }).safeAreaInsets?.bottom ?? 0);
+  const safeBottom = Platform.OS === "ios" ? Math.max(hostBottomInset, boardInsets?.bottom ?? 0) : Math.max(hostBottomInset, androidContentBottomPad(0) - bottomClearance);
   const sheetBottom = touch ? TABLET_SHEET.bottomGap + safeBottom : 0;
   const sheetArea = Math.max(0, boardHeight - sheetBottom);
   const lastSheetFit = useRef<number>(SHEET.half);
@@ -905,7 +906,7 @@ export function DesktopBoard(props: {
                 scrollEnabled={layout.scroll || coverRoom > 0}
                 showsHorizontalScrollIndicator={layout.scroll || coverRoom > 0}
                 style={{ flex: 1 }}
-                contentContainerStyle={{ width: layout.contentWidth + coverRoom, gap: touch ? 0 : LANES.gap, paddingLeft: LANES.edge, paddingRight: LANES.edge + coverRoom, paddingTop: 4, paddingBottom: 12 }}
+                contentContainerStyle={{ width: layout.contentWidth + coverRoom, gap: touch ? 0 : LANES.gap, paddingLeft: LANES.edge, paddingRight: LANES.edge + coverRoom, paddingTop: 4, paddingBottom: 12 + hostBottomInset }}
               >
                 {archivedSwitch.drawn.map((id, index) => (
                   <LaneFlashContext.Provider key={id} value={flashFor(id)}>
@@ -941,7 +942,7 @@ export function DesktopBoard(props: {
           {unfilteredEmpty ? <BoardEmpty board={board} theme={theme} /> : null}
         </View>
         {mode === "inline" && !floating ? (
-          <SidebarColumn open={inline} width={panelWidth} theme={theme} label={strings.sidebar.resize} fit={fitInline} onDrag={dragSidebar} onResize={(width) => setPreference((current) => ({ ...current, width }))}>
+          <SidebarColumn open={inline} width={panelWidth} bottomInset={hostBottomInset} theme={theme} label={strings.sidebar.resize} fit={fitInline} onDrag={dragSidebar} onResize={(width) => setPreference((current) => ({ ...current, width }))}>
             {sidebar}
           </SidebarColumn>
         ) : null}
@@ -968,6 +969,7 @@ export function DesktopBoard(props: {
         ) : floating ? (
           <FloatingSidebar
             width={panelWidth}
+            bottomInset={hostBottomInset}
             theme={theme}
             flushRight={tabletFloating}
             resize={tabletFloating ? {
@@ -988,7 +990,7 @@ export function DesktopBoard(props: {
           style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 9 }}
         />
       ) : null}
-      {touch ? <BoardNoticeBanner notice={live.notice} theme={theme} onDismiss={live.dismissNotice} testID="tablet-board-notice" bottom={16 + sheetRoom} /> : null}
+      {touch ? <BoardNoticeBanner notice={live.notice} theme={theme} onDismiss={live.dismissNotice} testID="tablet-board-notice" bottom={16 + (sheetRoom > 0 ? sheetRoom : hostBottomInset)} /> : null}
       <BoardTips root={rootRef} theme={theme} color={colors.foreground} />
     </View>
   );
@@ -1146,6 +1148,7 @@ function SidebarColumn(props: {
   open: boolean;
   floating?: boolean;
   width: number;
+  bottomInset?: number;
   theme: PluginTheme;
   label: string;
   fit(width: number): number;
@@ -1330,7 +1333,7 @@ function SidebarColumn(props: {
         paddingLeft: pad.left,
         paddingRight: pad.right,
         paddingTop: 4,
-        paddingBottom: 12,
+        paddingBottom: 12 + (props.bottomInset ?? 0),
         minHeight: 0,
         ...(Platform.OS === "web" ? sidebarSurface(props.theme.colors.surface0, taskTokens(props.theme).isDark) : { backgroundColor: props.theme.colors.surface0 }),
         zIndex: 1,
@@ -1373,6 +1376,7 @@ function SidebarColumn(props: {
 /** A narrow board's sidebar: over the lanes' right side, on the board's surface with the menus' shadow. */
 function FloatingSidebar(props: {
   width: number;
+  bottomInset?: number;
   theme: PluginTheme;
   flushRight?: boolean;
   resize?: { label: string; max: number; onDrag(width: number | null): void; onResize(width: number): void };
@@ -1461,7 +1465,7 @@ function FloatingSidebar(props: {
           padding: 8,
           paddingLeft: left,
           paddingRight: right,
-          ...(props.flushRight ? { paddingTop: 4, paddingBottom: 12 } : null),
+          ...(props.flushRight ? { paddingTop: 4, paddingBottom: 12 + (props.bottomInset ?? 0) } : null),
           borderRadius: props.flushRight ? 0 : 16,
           borderWidth: props.flushRight ? 0 : HAIRLINE,
           borderColor: chrome.border,

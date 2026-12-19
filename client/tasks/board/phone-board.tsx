@@ -81,9 +81,11 @@ const SHEET_FILTER_BODY = { ...SHEET_BODY, flex: 1, minHeight: 0 } as const;
 type Sheet = { kind: "filters"; focus?: "sort" } | { kind: "details"; selection: SidebarSelection; scrollBack: DetailScrollOffsets[]; initialScroll?: DetailScrollOffsets } | null;
 type DetailNavigation = Exclude<SelectionAction, { type: "jump" }> | { type: "jump"; id: string; offsets: DetailScrollOffsets };
 
+type ScreenSafeAreaProps = PluginScreenProps & { readonly safeAreaInsets?: { readonly bottom: number } };
+
 /** The phone board (prototype 04): one lane at a time behind a tab bar, swiped or tapped. */
 export function PhoneBoard(props: {
-  screen: PluginScreenProps;
+  screen: ScreenSafeAreaProps;
   board: BoardController;
   rootRef: RefObject<View | null>;
   handlers: RefObject<BoardLayoutHandlers | null>;
@@ -92,6 +94,7 @@ export function PhoneBoard(props: {
   const theme = screen.theme;
   const colors = theme.colors;
   const hostId = screen.host.id;
+  const bottomInset = Math.max(0, screen.safeAreaInsets?.bottom ?? 0);
   const { lanes, tasks, strings, laneOrder } = board;
   const reduced = useReducedMotion();
   const palette = boardPalette(theme);
@@ -602,6 +605,7 @@ export function PhoneBoard(props: {
               breathing={breathing}
               reduced={reduced}
               locked={pagerLocked}
+              bottomInset={bottomInset}
               onDrag={markSwiped}
               onSettle={settle}
               turn={turnPager}
@@ -617,6 +621,7 @@ export function PhoneBoard(props: {
               listRef={listRef}
               scrollToTop={scrollToTop}
               breathing={breathing}
+              bottomInset={bottomInset}
             />
           </Animated.View>
           )}
@@ -642,7 +647,7 @@ export function PhoneBoard(props: {
           <LaneMotionLayer store={motion} renderCard={renderCopy} />
         </LaneMotionProvider>
       </View>
-      <BoardNoticeBanner notice={board.notice} theme={theme} onDismiss={board.dismissNotice} testID="phone-board-notice" />
+      <BoardNoticeBanner notice={board.notice} theme={theme} onDismiss={board.dismissNotice} testID="phone-board-notice" bottom={16 + bottomInset} />
       {/* The host draws a sheet in its own portal, outside the board's type scale: each sheet carries its own. */}
       <Modal title={strings.more} open={sheet?.kind === "filters"} onOpenChange={(open) => !open && setSheet(null)}>
         <Modal.Content contentContainerStyle={SHEET_FILTER_BODY} scrollable={false}>
@@ -895,6 +900,7 @@ export const LanePager = memo(function LanePager(props: {
   reduced: boolean;
   /** A long press holds the touch: the pager stays where it is. */
   locked: boolean;
+  bottomInset?: number;
   onDrag(): void;
   /** The pager came to rest on another lane. */
   onSettle(lane: LaneId): void;
@@ -992,6 +998,7 @@ export const LanePager = memo(function LanePager(props: {
               listRef={at === index ? props.listRef : undefined}
               scrollToTop={at === index ? props.scrollToTop : undefined}
               breathing={props.breathing}
+              bottomInset={props.bottomInset}
               active={at === index}
             />
           ) : null}
@@ -1011,10 +1018,12 @@ const PhoneLane = memo(function PhoneLane(props: {
   listRef?: RefObject<NativeFlatList<TaskCard> | null>;
   scrollToTop?: RefObject<(() => void) | null>;
   breathing: Animated.Value;
+  bottomInset?: number;
   /** The lane on screen; a neighbour in the pager loads no more. */
   active?: boolean;
 }) {
   const { lane, board, theme } = props;
+  const bottomInset = props.bottomInset ?? 0;
   const [refreshing, setRefreshing] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(0);
   // The list's content height without the end space it was measured with. Each batch of
@@ -1113,7 +1122,7 @@ const PhoneLane = memo(function PhoneLane(props: {
   }
   const filtered = activeFilterCount(board.params, board.defaults) > 0;
   const scrollActions = props.active !== false && viewportHeight > 0 && tall;
-  const endSpace = scrollActions ? LANE_END_SPACE_WITH_ACTIONS : LANE_END_SPACE;
+  const endSpace = (scrollActions ? LANE_END_SPACE_WITH_ACTIONS : LANE_END_SPACE) + bottomInset;
   // A history lane with more pages ends at its loaded cards, and reaching them loads one more page as scrolling there does.
   const loadedEnd = isHistoryLane(lane.id) && (lane.hasMore || lane.loading);
   const onRefresh = () => {
@@ -1222,7 +1231,7 @@ const PhoneLane = memo(function PhoneLane(props: {
     <NewCardsPill
       count={props.active === false ? 0 : unseen.length}
       direction={pillDirection(lane.cards, unseen, seen.firstShown())}
-      inset={pillDirection(lane.cards, unseen, seen.firstShown()) === "up" ? 10 : 16}
+      inset={pillDirection(lane.cards, unseen, seen.firstShown()) === "up" ? 10 : 16 + bottomInset}
       hue={laneHue(theme, lane.id)}
       theme={theme}
       strings={strings}
@@ -1239,7 +1248,7 @@ const PhoneLane = memo(function PhoneLane(props: {
       testID={`phone-new-pill-${lane.id}`}
     />
     {scrollActions ? (
-      <View testID="phone-scroll-actions" style={{ position: "absolute", right: 12, bottom: SCROLL_ACTION.bottom }}>
+      <View testID="phone-scroll-actions" style={{ position: "absolute", right: 12, bottom: SCROLL_ACTION.bottom + bottomInset }}>
         {!atBottom ? <ActionPressable motion pressedScale={isNative() ? 1.1 : 1.03} testID="phone-scroll-bottom" accessibilityRole="button" accessibilityLabel={loadedEnd ? strings.scrollLoadedEnd : strings.scrollBottom} onPress={() => {
           cancelScroll();
           if (count === 0) return;

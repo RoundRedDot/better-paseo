@@ -292,15 +292,16 @@ const sidebarThemeColors = (theme as { colors: { accent: string; border: string 
 let renderer: ReturnType<typeof TestRenderer.create> | undefined;
 const openAgent = vi.fn();
 
-function screen(compact: boolean, params: Record<string, string> = {}, boardTheme: unknown = theme, setTitle?: (title: string | null) => void) {
+function screen(compact: boolean, params: Record<string, string> = {}, boardTheme: unknown = theme, setTitle?: (title: string | null) => void, safeAreaInsets?: { bottom: number }) {
   return React.createElement(TasksBoardScreen, {
     ...(setTitle ? { setTitle } : {}),
+    ...(safeAreaInsets ? { safeAreaInsets } : {}),
     theme: boardTheme as never,
     host: { id: "host-1", label: "Local" },
     layout: { compact, platform: compact ? "ios" : "web" },
     navigation: { openAgent, openWorkspace: vi.fn() },
     params,
-  });
+  } as React.ComponentProps<typeof TasksBoardScreen>);
 }
 
 function textOf(node: ReactTestInstance | string): string {
@@ -8140,6 +8141,24 @@ describe("Tasks board, phone", () => {
     expect(scrollToIndex).not.toHaveBeenCalled();
     act(() => container().props.onLayout({ nativeEvent: { layout: { height: 600 } } }));
     expect(hostsById("phone-scroll-actions")).toHaveLength(0);
+  });
+
+  it("pads phone list end space and floating scroll action by safeAreaInsets.bottom for edge-to-edge hosts", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
+    act(() => { renderer = TestRenderer.create(screen(true, {}, theme, undefined, { bottom: 34 })); });
+    const list = () => renderer!.root.findAll((node) => (node.type as unknown) === "FlatList")[0]!;
+    const container = () => hostParentOf(list())!;
+    const endSpace = () => (list().props.contentContainerStyle as { paddingBottom: number }).paddingBottom;
+    act(() => container().props.onLayout({ nativeEvent: { layout: { height: 500 } } }));
+    // Base end space (46) + safeAreaInsets.bottom (34) = 80.
+    expect(endSpace()).toBe(80);
+    act(() => list().props.onContentSizeChange(390, 1080));
+    expect(hostsById("phone-scroll-actions")).toHaveLength(0);
+    act(() => list().props.onContentSizeChange(390, 1081));
+    expect(hostsById("phone-scroll-actions")).toHaveLength(1);
+    const actions = StyleSheet.flatten(hostsById("phone-scroll-actions")[0]!.props.style) as { bottom: number };
+    expect(actions.bottom).toBe(24 + 34);
+    expect(endSpace()).toBe(24 + 48 + 12 + 34);
   });
 
   it("names the bottom shortcut for the loaded end of a lane with more pages, and loads no page itself", () => {

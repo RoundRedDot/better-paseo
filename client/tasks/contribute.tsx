@@ -124,10 +124,16 @@ export function contributeTasks(client: PluginClientContext): () => void {
   // board route (a reload, a restored tab, a link) once, before the startup
   // read could register it, and a registration costs nothing until the screen
   // is open. Its title is a function, so it follows the language in place.
-  const removeScreen = client.addScreen({
+  // `safeAreaBottom: false` lets the board paint its lane tint to the screen
+  // edge on mobile hosts that support it, clearing `safeAreaInsets.bottom`
+  // inside scrollable lists and floating controls instead.
+  const removeScreen = (
+    client.addScreen as (contribution: Parameters<PluginClientContext["addScreen"]>[0] & { safeAreaBottom?: boolean }) => ReturnType<PluginClientContext["addScreen"]>
+  )({
     id: TASKS_SCREEN_ID,
     title: () => BOARD_STRINGS[resolveTasksLanguage()].name,
     Component: TasksBoardScreen,
+    safeAreaBottom: false,
   });
   // The off board's "Open settings" lands on the Tasks half of the page.
   setTasksSettingsOpener(() => {
