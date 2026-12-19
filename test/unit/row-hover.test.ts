@@ -93,6 +93,17 @@ describe("row hover recovery", () => {
     expect(row().props.disabled).toBe(true);
     expect(row().props.accessibilityRole).toBeUndefined();
   });
+  it("paints no hover state, actions, chevron or preview on an indicator row", () => {
+    act(() => renderer.update(React.createElement(DisclosureHeader, { expanded: false, indicator: true, onToggle() {}, tokens,
+      verb: "Compacted context", target: "from 973K tokens", actions: React.createElement("Action"), previewContent: () => "body" })));
+    fire(node, "pointerenter");
+    expect(lit()).toBe(false);
+    expect(renderer.root.findAllByType("Icon" as never)).toHaveLength(0);
+    expect(renderer.root.findAllByProps({ testID: "timeline-row-actions" })).toHaveLength(0);
+    expect(renderer.root.findAllByProps({ testID: "hover-preview" })).toHaveLength(0);
+    fire(node, "pointerleave");
+    expect(lit()).toBe(false);
+  });
   it("lets the mouse select the words of a row that has nothing to open", () => {
     const texts = () => renderer.root.findAllByType("Text" as never).filter((text) => typeof text.props.children === "string");
     const userSelect = (text: { props: { style?: unknown } }) =>

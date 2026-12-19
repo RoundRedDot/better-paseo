@@ -268,6 +268,8 @@ function ToolCalloutContent({
   const { language } = useEnhancerPreferences();
   useHostLanguageVersion();
   const compaction = data.name === "compaction" && data.tool === "activity";
+  const indicator = Boolean(data.activity?.indicator);
+  const card = timelineCard && !indicator;
   const verb = cursorPlan ? planTitle : summary.agent || data.tool === "activity" || summary.translateVerb ? toolbarLabel(summary.verb, language) : summary.verb;
   const summaryMeta = compaction ? summary.meta.map((entry) => toolbarLabel(entry, language)) : summary.meta;
   const iconName = useMemo(() => toolCallIconName(data), [data]);
@@ -375,8 +377,8 @@ function ToolCalloutContent({
     icon={stepList ? (showsRaw ? "ListChecks" : "FileJson") : showsRaw ? "LayoutList" : "Code"}
     label={stepList ? (showsRaw ? "Show steps" : "Show raw data") : showsRaw ? "Show formatted view" : "Show raw text"} /> : null;
   const actionCount = rowCopies.length + Number(Boolean(translationAction)) + Number(rawToggle);
-  const actionsOnTouch = Boolean(translationAction);
-  const actions = actionCount ? <>
+  const actionsOnTouch = !indicator && Boolean(translationAction);
+  const actions = !indicator && actionCount ? <>
     {rawButton}
     {timelineCard
       ? rowCopies.map((action) => <ToolbarCopyButton key={action.id} text={action.text} label={action.label} tokens={tokens} />)
@@ -465,7 +467,8 @@ function ToolCalloutContent({
       onToggle={onToggle}
       expandOnBodyPress={fileRow && !drawsImage && !groupCalls && Boolean(filePath && previewsAsText(filePath))}
       scrollAnchor={scrollAnchor}
-      card={timelineCard}
+      card={card}
+      indicator={indicator}
       tokens={tokens}
       compact={compact}
       leading={leading}
@@ -487,7 +490,7 @@ function ToolCalloutContent({
       metaTrail={metaTrail}
       actions={actions}
       actionsOnTouch={actionsOnTouch}
-      actionsActive={inlineTranslationLoading(translationAction) || rawToggle}
+      actionsActive={!indicator && (inlineTranslationLoading(translationAction) || rawToggle)}
       onLongPress={viewsImage ? openViewer : capabilities.touch ? onLongPress : undefined}
       accessibilityLabel={[verb, displayTarget, ...summaryMeta].filter(Boolean).join(" ")}
       onPreviewOpen={requestImage}
@@ -521,7 +524,7 @@ function ToolCalloutContent({
   const startsWithCommand = !groupCalls && (data.tool === "bash" || data.tool === "shell" || data.tool === "git")
     && Boolean(data.shell?.command || data.command);
   const body = expanded ? (
-    <FadeIn style={[styles.body, leading && !sideWorkStep && { marginLeft: leading.width }, !timelineCard && { backgroundColor: tokens.row.outputBg },
+    <FadeIn style={[styles.body, leading && !sideWorkStep && { marginLeft: leading.width }, !card && { backgroundColor: tokens.row.outputBg },
       summary.tone === "warning" && { borderWidth: 1, borderColor: permissionBorder(tokens) }]}>
       <View ref={scopeData ? bindSelectionScope : undefined}
         {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface)} style={[styles.bodyInner, startsWithCommand && styles.commandBodyInner, sideWorkStep && !readUserQuestions(data) && { paddingHorizontal: 0 }]}>
@@ -559,12 +562,12 @@ function ToolCalloutContent({
 
   // An opened card on a host with the sticky header API pins its row while it
   // scrolls past (S6). Collapsed rows never reach the hook.
-  const Frame = timelineCard ? View : React.Fragment;
-  const frameProps = timelineCard ? { style: timelineCardSurface(tokens) } : {};
+  const Frame = card ? View : React.Fragment;
+  const frameProps = card ? { style: timelineCardSurface(tokens) } : {};
   if (expanded && STICKY_SUPPORTED) {
     return (
       <Frame {...frameProps}>
-        <StickyCard tokens={tokens} compact={compact} card={timelineCard} header={header}>
+        <StickyCard tokens={tokens} compact={compact} card={card} header={header}>
           {viewer}
           {body}
         </StickyCard>

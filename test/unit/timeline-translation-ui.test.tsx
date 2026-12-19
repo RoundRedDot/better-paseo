@@ -1065,22 +1065,13 @@ describe("timeline translation", () => {
   });
 
   it.each([
-    { name: "task_notification", label: 'Background command "Wait for build" completed (exit code 0)',
-      source: "Wait for build", original: "Wait for build", translated: "等待构建", inert: true },
-    { name: "task_notification", label: 'Monitor "Watch the build" stream ended',
-      source: "Watch the build", original: "Watch the build", translated: "监视构建", inert: true },
-    { name: "task_notification", label: 'Monitor event: "Build progress"',
-      source: "Build progress", original: 'Monitor event: "Build progress"', translated: "构建进度",
-      translatedTarget: 'Monitor event: "构建进度"', inert: true },
     { name: "Monitor", label: "Wait for logs",
       source: "Wait for logs", original: "Wait for logs", translated: "等待日志", inert: false },
-  ])("translates and restores the tool title $label without opening the card", async ({ name, label, source, original, translated, translatedTarget, inert }) => {
+  ])("translates and restores the tool title $label without opening the card", async ({ name, label, source, original, translated, inert }) => {
     mocks.hover = false;
     const command = "tail -f /tmp/build.log";
     const data = classifyTool({
-      name, status: "completed", detail: name === "Monitor"
-        ? { type: "unknown", input: { description: label, command }, output: "Monitor started" }
-        : { type: "plain_text", label, text: `<task-notification><summary>${label}</summary></task-notification>` },
+      name, status: "completed", detail: { type: "unknown", input: { description: label, command }, output: "Monitor started" },
     });
     const originalCopy = name === "Monitor" ? command : original;
     mocks.rpc.mockResolvedValue(doneState(translated));
@@ -1108,7 +1099,7 @@ describe("timeline translation", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
     await act(async () => button().props.onPress({ stopPropagation() {} }));
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: source, sourceKind: "tool_output" }));
-    expect(header.props).toMatchObject({ target: translatedTarget ?? translated, inert, expanded: false });
+    expect(header.props).toMatchObject({ target: translated, inert, expanded: false });
     expect(header.props.copyItems()[0].text).toBe(originalCopy);
     expect(button().props.accessibilityLabel).toBe("Show original");
     await act(async () => button().props.onPress({ stopPropagation() {} }));
@@ -1116,10 +1107,27 @@ describe("timeline translation", () => {
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
   });
 
-  it("overlays the title translation slot without reflowing the row", async () => {
+  it("draws a task notification as a bare indicator row with no hover actions or card surface", async () => {
+    const tokens = makeTokens();
     const label = 'Background command "Wait for build" completed (exit code 0)';
     const data = classifyTool({ name: "task_notification", status: "completed", detail: { type: "plain_text", label } });
-    mocks.rpc.mockResolvedValue(doneState("等待构建"));
+    await act(async () => {
+      renderer = TestRenderer.create(<SelectionTranslationScope agentId="agent-1" kind="tool_output" streaming={false}>
+        <ToolCallout timelineCard compact tokens={tokens} data={data} />
+      </SelectionTranslationScope>);
+    });
+    const header = renderer!.root.findByType(DisclosureHeader);
+    expect(header.props).toMatchObject({ card: false, indicator: true, actions: undefined });
+    expect(renderer!.root.findAllByProps({ testID: "timeline-row-actions" })).toHaveLength(0);
+    expect(renderer!.root.findAll((node) => String(node.type) === "View" &&
+      StyleSheet.flatten(node.props.style)?.backgroundColor === tokens.v2.surfaceCode)).toHaveLength(0);
+  });
+
+  it("overlays the title translation slot without reflowing the row", async () => {
+    const command = "tail -f /tmp/build.log";
+    const data = classifyTool({ name: "Monitor", status: "completed",
+      detail: { type: "unknown", input: { description: "Wait for logs", command }, output: "Monitor started" } });
+    mocks.rpc.mockResolvedValue(doneState("等待日志"));
     await act(async () => {
       renderer = TestRenderer.create(<SelectionTranslationScope agentId="agent-1" kind="tool_output" streaming={false}>
         <ToolCallout timelineCard tokens={makeTokens()} data={data} />
@@ -1145,7 +1153,7 @@ describe("timeline translation", () => {
     await act(async () => wrapper.props.onPointerLeave());
     expect(slot.props.pointerEvents).toBe("none");
     expect(StyleSheet.flatten(slot.props.style).opacity).toBe(0);
-    expect(header.props.target).toBe("等待构建");
+    expect(header.props.target).toBe("等待日志");
     await act(async () => wrapper.props.onPointerEnter());
     expect(slot.props.pointerEvents).toBe("auto");
     expect(button.props.accessibilityLabel).toBe("Show original");
@@ -2099,12 +2107,11 @@ describe("notice translation", () => {
     const frames = measureHostTree(renderer!.root, { width: 375, textScale: 1.3 });
     const rowFrame = frames.get(row)!;
     const slotFrame = frames.get(slot)!;
-    expect(rowFrame.left + rowFrame.width).toBe(375);
+    // The row bleeds 8 pt into the gutter on each side and paints no card surface.
+    expect(rowFrame.left).toBe(-8);
+    expect(rowFrame.left + rowFrame.width).toBe(383);
     expect(slotFrame.left + slotFrame.width).toBe(375);
-    const surface = renderer!.root.find((node) => String(node.type) === "View" && node.props.pointerEvents === "none"
-      && StyleSheet.flatten(node.props.style)?.backgroundColor === tokens.v2.surfaceCode);
-    const backdrop = frames.get(surface)!;
-    expect(backdrop.left + backdrop.width).toBe(375);
+    expect(renderer!.root.findAll((node) => StyleSheet.flatten(node.props.style)?.backgroundColor === tokens.v2.surfaceCode)).toHaveLength(0);
     // On touch the button stays up, so the row keeps room for it instead of
     // fading its end: the message and the time end before the button starts.
     expect(slot.findAll((node) => node.props.testID === "row-action-fade")).toHaveLength(0);
@@ -2125,7 +2132,7 @@ describe("notice translation", () => {
     expect(renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "notice-translate")).toHaveLength(0);
   });
 
-  it("reveals the translate slot on hover on desktop web, hides it after translating and leaving the row, and opens the block context menu", async () => {
+  it("opens the block context menu on desktop web and translates a notice without hover reveal", async () => {
     const source = "snapcompact disabled: no installed font covers the whole transcript; trying the next preferred compaction method.";
     mocks.rpc.mockResolvedValue(doneState("已翻译警告"));
     vi.stubGlobal("window", { getSelection: () => null, innerWidth: 1280, innerHeight: 800 });
@@ -2145,19 +2152,14 @@ describe("notice translation", () => {
       };
       await act(async () => {
         renderer = TestRenderer.create(React.createElement(LiveNoticeRenderer, noticeProps(source, "warning", "web") as never), {
-          createNodeMock: (el) => (el.type === "View" && Boolean((el.props as Record<string, unknown> | undefined)?.onPointerEnter) ? hostNode : null),
+          createNodeMock: (el) => (el.type === "View" ? hostNode : null),
         });
       });
-      const container = renderer!.root.find((node) => String(node.type) === "View" && typeof node.props.onPointerEnter === "function");
       const slot = () => renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "notice-translation-slot");
+      expect(renderer!.root.findAll((node) => String(node.type) === "View" && typeof node.props.onPointerEnter === "function")).toHaveLength(0);
       expect(slot().props.pointerEvents).toBe("none");
       expect(StyleSheet.flatten(slot().props.style).opacity).toBe(0);
-
-      act(() => container.props.onPointerEnter());
-      expect(slot().props.pointerEvents).toBe("auto");
-      expect(StyleSheet.flatten(slot().props.style).opacity).toBe(1);
-      // With a pointer the button only shows on hover, so it floats over the row's end behind a fade.
-      expect(slot().findAll((node) => node.props.testID === "row-action-fade").length).toBeGreaterThan(0);
+      expect(slot().findAll((node) => node.props.testID === "row-action-fade")).toHaveLength(0);
 
       // Right-click opens the block context menu with Copy, Quote, and Translate.
       const preventDefault = vi.fn();
@@ -2178,7 +2180,11 @@ describe("notice translation", () => {
       const translateItem = menu.find((node) => String(node.type) === "Pressable" && collectTexts(node).includes("Translate"));
       await act(async () => translateItem.props.onPress());
       await vi.waitFor(() => expect(JSON.stringify(renderer!.toJSON())).toContain("已翻译警告"));
-      act(() => container.props.onPointerLeave());
+      expect(slot().props.pointerEvents).toBe("auto");
+      expect(StyleSheet.flatten(slot().props.style).opacity).toBe(1);
+      const restore = renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "notice-translate");
+      await act(async () => restore.props.onPress({ stopPropagation() {} }));
+      expect(JSON.stringify(renderer!.toJSON())).toContain(source);
       expect(slot().props.pointerEvents).toBe("none");
       expect(StyleSheet.flatten(slot().props.style).opacity).toBe(0);
     } finally {

@@ -455,10 +455,14 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   `TriangleAlert` when blocked, a 10 pt `foregroundSubtle` ring when pending. A done item is
   muted, never struck through.
 - **User message**: Paseo draws its native bubble with attachments and the rewind menu.
-- **Notice**: a row. Info is a muted `Info`, warning `TriangleAlert`, error `CircleX`, fatal
-  `OctagonX` at weight 500; error and fatal add a 2 pt left rule. Long or technical text opens in
-  a mono block on `surfaceCode`. The host's own background-job notice and error item both transform
-  into this row; nothing about a notice is drawn as a tinted card.
+ - **Notice**: a row. Info is a muted `Info`, warning `TriangleAlert`, error `CircleX`, fatal
+   `OctagonX` at weight 500; error and fatal add a 2 pt left rule. Long or technical text opens in
+   a mono block on `surfaceCode`. The host's own background-job notice and error item both transform
+   into this row; nothing about a notice is drawn as a tinted card.
+- **Indicator rows**: compaction rows, task notifications, notices and system cards report a
+  status rather than a tool to open. They paint no card surface and no hover state: no fill,
+  chevron, preview or hover-revealed actions. A notice's Translate stays in its desktop context
+  menu, and its button stays visible on touch and while translation is active.
 - The **reply block translation** control (`InlineReplyBlock`) is an icon-only 24 × 24 pt button
   in a reserved 32 pt right gutter. The button's right edge is flush with the reply content
   column's right edge. Its centre follows the first visible line of the original or translated

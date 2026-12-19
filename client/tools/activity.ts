@@ -39,6 +39,8 @@ export interface ActivityData {
   success?: boolean;
   /** The failure to show in place of the host's, or null when the row already says it. */
   error?: string | null;
+  /** A status row rather than a tool to open: drawn flat, with no hover state or card surface. */
+  indicator?: boolean;
   sections: ActivitySection[];
   /** The call as it came, for a "Show raw text" view: its arguments and the tool's own answer. */
   raw?: ActivityRaw;
@@ -500,7 +502,7 @@ function readCompaction({ status, detail }: ActivityInput): ActivityData {
       ...(detail.trigger === "manual" ? ["manual"] : []),
       ...(before ? [`from ${formatTokens(before)}`] : []),
     ],
-    icon: "FoldVertical", sections: [],
+    icon: "FoldVertical", indicator: true, sections: [],
   };
 }
 

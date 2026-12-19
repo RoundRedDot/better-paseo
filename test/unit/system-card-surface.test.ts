@@ -13,6 +13,7 @@ await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");
 const { SystemCard } = await import("../../client/components/system-card");
+const { DisclosureHeader } = await import("../../client/ui/disclosure-header");
 const { parseSystemEnvelope } = await import("../../client/system-envelope");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -29,6 +30,7 @@ describe("a system card in the timeline", () => {
       .filter((node) => [node.props.style].flat(Infinity).some((style: { backgroundColor?: string } | null | false) =>
         Boolean(style) && (style as { backgroundColor?: string }).backgroundColor === tokens.v2.surfaceCode));
     expect(filled).toHaveLength(0);
+    expect(renderer.root.findByType(DisclosureHeader).props.indicator).toBe(true);
     act(() => renderer.unmount());
   });
 });

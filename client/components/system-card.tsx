@@ -120,6 +120,7 @@ export function SystemCard({ envelope, tokens, compact = false }: SystemCardProp
         expanded={open}
         onToggle={() => setExpanded((prev) => !prev)}
         inert={!hasBody}
+        indicator
         tokens={tokens}
         compact={compact}
         icon={icon}

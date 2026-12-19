@@ -65,6 +65,7 @@ export function readTaskNotification({ status, detail, metadata }: ActivityInput
     failed: failed || (exit !== undefined && exit !== "0"), success: !failed && !stopped && (exit ?? "0") === "0",
     // The host's error is the whole summary, which the row already reads.
     error: reason ?? null,
+    indicator: true,
     sections,
   };
 }
