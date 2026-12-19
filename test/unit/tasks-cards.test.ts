@@ -1014,7 +1014,7 @@ describe("TaskCardView rows", () => {
     const rails = root.findAll((node) => typeof node.type === "string" && node.props.testID === "todo-rail");
     const marks = root.findAll((node) => typeof node.type === "string" && node.props.testID === "todo-mark-mask");
     const rows = root.findAll((node) => typeof node.type === "string" && node.props.testID === "todo-row-pending");
-    expect(frames.get(rows[0]!)!.height).toBeGreaterThan(compact ? 32 : 24);
+    expect(frames.get(rows[0]!)!.height).toBeGreaterThan(compact ? 28 : 22);
     for (let index = 0; index < rails.length; index++) {
       const rail = frames.get(rails[index]!)!;
       const nextMark = frames.get(marks[index + 1]!)!;
@@ -1083,7 +1083,7 @@ describe("TaskCardView rows", () => {
     const scrolls = () => hostByTestId(tree.root, "task-card-todo").findAll((node) => String(node.type) === "ScrollView");
     expect(scrolls()).toHaveLength(0);
     expect(flat(hostByTestId(tree.root, "task-card-todo-panel").props.style).marginRight).toBe(-6);
-    const heights = compact ? [[1, 52], [1.5, 72]] as const : [[1, 42], [1.5, 60]] as const;
+    const heights = compact ? [[1, 48], [1.5, 68]] as const : [[1, 40], [1.5, 58]] as const;
     for (const [factor, height] of heights) {
       await act(async () => tree.update(element(13, factor)));
       expect(scrolls()).toHaveLength(1);
@@ -1095,7 +1095,7 @@ describe("TaskCardView rows", () => {
       expect(flat(scroll.props.contentContainerStyle)).toMatchObject({ paddingLeft: 6, paddingRight: rightBleed });
       const rows = scroll.findAllByType(TodoRow);
       expect(rows.map((row) => row.props.item.id)).toEqual(items.map((item) => item.id));
-      for (const row of rows) expect(flat(row.find((node) => typeof node.type === "string" && String(node.props.testID).startsWith("todo-row-")).props.style).minHeight).toBe(Math.round((compact ? 32 : 24) * Math.max(1, factor)));
+      for (const row of rows) expect(flat(row.find((node) => typeof node.type === "string" && String(node.props.testID).startsWith("todo-row-")).props.style).minHeight).toBe(Math.round((compact ? 28 : 22) * Math.max(1, factor)));
     }
     await act(async () => tree.update(element(8)));
     expect(scrolls()).toHaveLength(0);
@@ -1145,7 +1145,7 @@ describe("TaskCardView rows", () => {
       completed: i === 0,
       status: i === 0 ? "completed" as const : "pending" as const,
     }));
-    const rowH = compact ? 52 : 42;
+    const rowH = compact ? 48 : 40;
     const viewportH = 8 * rowH;
     const contentH = 13 * rowH;
     const tree = await render(cardElement(card, {
