@@ -938,6 +938,10 @@ describe("whole detail translations", () => {
         data, tokens, defaultExpanded: true, timelineCard: true,
       })));
     });
+    // The question's own switch and translate share the card header's title row.
+    const rowActions = renderer!.root.findByProps({ testID: "timeline-row-actions" });
+    expect(rowActions.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Show raw data")).toHaveLength(1);
+    expect(rowActions.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "question-translate")).toHaveLength(1);
     await press("Show raw data");
     expect(textOf(renderer!.toJSON())).toContain(rawText);
     await act(async () => translateButton("question-translate").props.onPress({ stopPropagation() {} }));

@@ -38,7 +38,7 @@ import { useInputCapabilities } from "../ui/use-input-capabilities";
 import { AlwaysWrapPreview, HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext } from "../ui/hover-preview";
 import { ToolPager } from "../ui/tool-pager";
 import { readUserQuestions } from "../tools/user-questions";
-import { UserQuestions } from "./user-questions";
+import { UserQuestions, UserQuestionsState, type UserQuestionView } from "./user-questions";
 import { readStepList } from "../tools/step-list";
 import { StepListView } from "./step-list-view";
 import { RawToggleView } from "./raw-toggle-view";
@@ -376,15 +376,11 @@ function ToolCalloutContent({
   const rawButton = rawToggle ? <ToolbarButton timelineAction checked={showsRaw} onPress={toggleRaw} tokens={tokens}
     icon={stepList ? (showsRaw ? "ListChecks" : "FileJson") : showsRaw ? "LayoutList" : "Code"}
     label={stepList ? (showsRaw ? "Show steps" : "Show raw data") : showsRaw ? "Show formatted view" : "Show raw text"} /> : null;
-  const actionCount = rowCopies.length + Number(Boolean(translationAction)) + Number(rawToggle);
-  const actionsOnTouch = !indicator && Boolean(translationAction);
-  const actions = !indicator && actionCount ? <>
-    {rawButton}
-    {timelineCard
-      ? rowCopies.map((action) => <ToolbarCopyButton key={action.id} text={action.text} label={action.label} tokens={tokens} />)
-      : <CopyButtons actions={rowCopies} tokens={tokens} />}
-    {translationAction ? <InlineTranslateButtonWithTokens state={translationAction} tokens={tokens} testID="tool-card-translate" timeline /> : null}
-  </> : undefined;
+  const questions = useMemo(() => groupCalls ? undefined : readUserQuestions(data), [data, groupCalls]);
+  const rawQuestionText = !data.questionData && data.tool === "plain_text" ? data.text : undefined;
+  const questionTranslationAgentId = timelineCard ? selectionScope?.agentId : undefined;
+  // A question's switch and translate button join the opened card's title row.
+  const questionControls = Boolean(expanded && timelineCard && questions);
 
   // A read of an image is drawn as the picture, which has no lines to wrap.
   const drawsImage =
@@ -461,6 +457,16 @@ function ToolCalloutContent({
       displayTarget
     );
   // The error line, copy menu and opened body are siblings of the header.
+  const renderCard = (questionView?: UserQuestionView) => {
+  const actionsOnTouch = !indicator && (Boolean(translationAction) || Boolean(questionView?.translate) || Boolean(questionView?.toggle));
+  const actions = !indicator && (rawButton || questionView?.toggle || rowCopies.length > 0 || translationAction || questionView?.translate) ? <>
+    {rawButton}
+    {questionView?.toggle}
+    {timelineCard
+      ? rowCopies.map((action) => <ToolbarCopyButton key={action.id} text={action.text} label={action.label} tokens={tokens} />)
+      : <CopyButtons actions={rowCopies} tokens={tokens} />}
+    {translationAction ? <InlineTranslateButtonWithTokens state={translationAction} tokens={tokens} testID="tool-card-translate" timeline /> : questionView?.translate}
+  </> : undefined;
   const header = (
     <DisclosureHeader
       expanded={expanded}
@@ -483,14 +489,14 @@ function ToolCalloutContent({
       verbColor={agentStateColor}
       metaFont={summary.agent ? "ui" : "mono"}
       target={target}
-      targetTruncation={!groupCalls && readUserQuestions(data) ? "tail" : "middle"}
+      targetTruncation={!groupCalls && questions ? "tail" : "middle"}
       count={groupCalls?.length}
       meta={meta}
       metaLead={metaLead}
       metaTrail={metaTrail}
       actions={actions}
       actionsOnTouch={actionsOnTouch}
-      actionsActive={!indicator && (inlineTranslationLoading(translationAction) || rawToggle)}
+      actionsActive={!indicator && (inlineTranslationLoading(translationAction) || rawToggle || Boolean(questionView))}
       onLongPress={viewsImage ? openViewer : capabilities.touch ? onLongPress : undefined}
       accessibilityLabel={[verb, displayTarget, ...summaryMeta].filter(Boolean).join(" ")}
       onPreviewOpen={requestImage}
@@ -527,7 +533,7 @@ function ToolCalloutContent({
     <FadeIn style={[styles.body, leading && !sideWorkStep && { marginLeft: leading.width }, !card && { backgroundColor: tokens.row.outputBg },
       summary.tone === "warning" && { borderWidth: 1, borderColor: permissionBorder(tokens) }]}>
       <View ref={scopeData ? bindSelectionScope : undefined}
-        {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface)} style={[styles.bodyInner, startsWithCommand && styles.commandBodyInner, sideWorkStep && !readUserQuestions(data) && { paddingHorizontal: 0 }]}>
+        {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface)} style={[styles.bodyInner, startsWithCommand && styles.commandBodyInner, sideWorkStep && !questions && { paddingHorizontal: 0 }]}>
         {titleTranslationNotice}
         {translate ? <InlineTranslationNoticeWithTokens state={translate} tokens={tokens} /> : null}
         {groupCalls ? (
@@ -538,7 +544,8 @@ function ToolCalloutContent({
             data={bodyData}
             inToggle={rawToggle}
             raw={showsRaw}
-            questionTranslationAgentId={timelineCard ? selectionScope?.agentId : undefined}
+            questionView={questionView}
+            questionTranslationAgentId={questionTranslationAgentId}
             tokens={tokens}
             compact={compact}
             imageFile={imageFile}
@@ -603,6 +610,14 @@ function ToolCalloutContent({
       {body}
     </Frame>
   );
+  };
+
+  if (questionControls && questions) {
+    return <UserQuestionsState questions={questions} rawText={rawQuestionText} translationAgentId={questionTranslationAgentId} tokens={tokens}>
+      {(view) => renderCard(view)}
+    </UserQuestionsState>;
+  }
+  return renderCard();
 }
 
 /** The look of text whose translation is on its way (`live-renderers.tsx` dims a block the same). */
@@ -1035,6 +1050,8 @@ const styles = StyleSheet.create({
 
 interface ToolBodyProps {
   questionTranslationAgentId?: string;
+  /** Controls lifted into the timeline card header for a question. */
+  questionView?: UserQuestionView;
   data: ToolCallView;
   tokens: ExtendedThemeTokens;
   compact: boolean;
@@ -1153,7 +1170,7 @@ function ToolBody(props: ToolBodyProps) {
   return <ToolBodyInner {...props} />;
 }
 
-function ToolBodyInner({ data, tokens: given, compact, imageFile, revealFile, displayPath, preview = false, raw = false, inToggle = false, onViewImage, questionTranslationAgentId }: ToolBodyProps) {
+function ToolBodyInner({ data, tokens: given, compact, imageFile, revealFile, displayPath, preview = false, raw = false, inToggle = false, onViewImage, questionTranslationAgentId, questionView }: ToolBodyProps) {
   // In the phone drawer, its pinch zoom: the styles and every child below read these.
   const tokens = useZoomedTokens(given);
   const styles = useBodyStyles(tokens, compact);
@@ -1164,7 +1181,7 @@ function ToolBodyInner({ data, tokens: given, compact, imageFile, revealFile, di
   if (questions) {
     const rawQuestionText = !data.questionData && data.tool === "plain_text" ? data.text : undefined;
     return <UserQuestions key={data.callId ?? data.id} questions={questions} tokens={tokens} translationAgentId={questionTranslationAgentId}
-      rawText={rawQuestionText}
+      rawText={rawQuestionText} view={questionView}
       rawBody={(translatedText) => <ToolBody data={translatedText !== undefined ? { ...data, text: translatedText } : data} tokens={tokens} compact={compact} preview={preview} raw />} />;
   }
   const steps = raw ? undefined : readStepList(data);
