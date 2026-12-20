@@ -151,7 +151,7 @@ describe("redundant parenthesized link destinations", () => {
     expect(linkNodes).toHaveLength(1);
     expect(linkNodes[0]!.props.dataSet).toMatchObject({
       bclink: "",
-      bchtmllink: "",
+      bclinkarrow: "",
       bclinkhref: "file:/tmp/fix-toolbar/index.html",
     });
 

@@ -56,10 +56,10 @@ const favicons = (node: { findAll(test: (node: Found) => boolean): unknown[] }) 
   node.findAll((child) => typeof child.type === "string" && child.props.testID === "inline-favicon");
 
 describe("prose web links", () => {
-  it("marks HTML files and loopback previews without changing their text", async () => {
+  it("marks every markdown link for the arrow without changing their text", async () => {
     os.__rnMockOS = "web";
     const renderer = await render("[查看前后对比](file:///tmp/page.html) · [Better Design 设计稿](http://127.0.0.1:8080/d/demo/) [preview](https://localhost:3000/) [notes](./notes.md) [site](https://example.com/page.html)");
-    expect(links(renderer).map(node => node.props.dataSet.bchtmllink)).toEqual(["", "", "", undefined, undefined]);
+    expect(links(renderer).map(node => node.props.dataSet.bclinkarrow)).toEqual(["", "", "", "", ""]);
     expect(favicons(links(renderer)[1]!)).toHaveLength(0);
     expect(JSON.stringify(renderer.toJSON())).not.toContain("↗");
     await act(async () => renderer.unmount());
@@ -169,7 +169,7 @@ describe("prose web links", () => {
     const renderer = await render("[docs](https://example.com/docs)");
     const link = links(renderer)[0]!;
     // The link names its pane, so the card asks this pane's daemon.
-    expect(link.props.dataSet).toEqual({ bclink: "", bcdash: "2f5fb3", bclinkhref: "https://example.com/docs", bclinkpane: "pane-test" });
+    expect(link.props.dataSet).toEqual({ bclink: "", bcdash: "2f5fb3", bclinkarrow: "", bclinkhref: "https://example.com/docs", bclinkpane: "pane-test" });
     const label = link.findAll((node) => typeof node.type === "string" && (node.props.dataSet as { bclinklabel?: string } | undefined)?.bclinklabel === "");
     expect(label).toHaveLength(1);
     expect(favicons(label[0]!)).toHaveLength(0);
@@ -245,7 +245,7 @@ describe("prose web links", () => {
       legacy.textContent = "[data-bclink] { cursor: pointer; }";
       ensureLinkHoverStyle("#2F5FB3");
       const css = [...styles.values()].map(style => style.textContent).join(" ");
-      expect(css).toContain("[data-bclink][data-bchtmllink]::after");
+      expect(css).toContain("[data-bclink][data-bclinkarrow]::after");
       expect(css).toContain("[data-bcpathhover] { background-image: linear-gradient(to right, currentColor 0px, currentColor 3px, transparent 3px, transparent 5px); background-size: 5px 0.5px;");
       for (const color of ["#2F5FB3", "#7AA7F5"]) expect(css.split(linkHoverRule(color))).toHaveLength(2);
       expect(styles.size).toBe(2);
@@ -425,7 +425,7 @@ describe("favicon updates reach only what shows that site", () => {
   it("gives a mailto link no card", async () => {
     os.__rnMockOS = "web";
     const renderer = await render("[mail](mailto:a@example.com)");
-    expect(links(renderer)[0]!.props.dataSet).toEqual({ bclink: "", bcdash: "2f5fb3" });
+    expect(links(renderer)[0]!.props.dataSet).toEqual({ bclink: "", bcdash: "2f5fb3", bclinkarrow: "" });
     await act(async () => renderer.unmount());
   });
 

@@ -87,7 +87,7 @@ export function LocalLink({
       }}
       {...(web ? { dataSet: {
         ...linkHoverProps.dataSet,
-        ...(markdownLink && html && { bchtmllink: "" }),
+        ...(markdownLink && { bclinkarrow: "" }),
         bcdash: dashKey(context.tokens.link),
         ...(context.links && !foreign && fileLinkCardData(absolutePath, pathContext.home, context.links.pane)),
       } } : null)}
