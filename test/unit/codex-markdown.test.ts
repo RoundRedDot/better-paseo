@@ -30,6 +30,21 @@ describe("Codex directives", () => {
       expect(token).toMatchObject({ type: "codex", kind, raw: source });
     }
   });
+  it("parses browser-complete alone in browser mode and leaves the Codex set literal", () => {
+    expect(lexBlock(browser, false, "browser")[0]).toMatchObject({ type: "codex", kind: "browser", attrs: { title: "验证候选版翻译成功" } });
+    for (const source of [review, template, citation, memory, '::code-comment{title="Check this" file="a.ts"}']) {
+      expect(JSON.stringify(lexBlock(source, false, "browser"))).not.toContain('"type":"codex"');
+    }
+    expect(lexBlock(browser, false, "none")[0]?.type).not.toBe("codex");
+    // The inline form a harness appends after prose.
+    const inline = lexBlock(`Done. ${browser}`, false, "browser")[0];
+    expect(inline).toMatchObject({ type: "paragraph", tokens: [expect.objectContaining({ type: "text" }), expect.objectContaining({ type: "codex", kind: "browser" })] });
+    expect(JSON.stringify(lexBlock(`Done. ${review}`, false, "browser"))).not.toContain('"type":"codex"');
+    // Code and unfinished directives stay literal.
+    for (const source of [`\`${browser}\``, `\`\`\`text\n${browser}\n\`\`\``, '::browser-complete{title="unfinished']) {
+      expect(JSON.stringify(lexBlock(source, false, "browser"))).not.toContain('"type":"codex"');
+    }
+  });
   it("parses citations inside prose", () => {
     expect(lexBlock(`See ${citation} now`)[0]).toMatchObject({ type: "paragraph", tokens: [
       { type: "text" }, { type: "codex", kind: "citation", attrs: { path: "/repo/report.pdf", page_number: "4" } }, { type: "text" },

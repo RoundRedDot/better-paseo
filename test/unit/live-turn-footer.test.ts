@@ -49,8 +49,8 @@ vi.mock("../../client/components/selection-actions", () => ({ useSelectionAction
 vi.mock("../../client/components/tool-callouts", () => ({ ToolCallout: () => null }));
 vi.mock("../../client/components/markdown/markdown-view", async () => {
   const rn = await import("./helpers/rn-mock");
-  return { MarkdownView: ({ text, codexDirectives, tone, streaming }: { text: string; codexDirectives?: boolean; tone?: string; streaming?: boolean }) =>
-    React.createElement(rn.Text, { testID: "reply-markdown", codexDirectives, tone, streaming }, text) };
+  return { MarkdownView: ({ text, codexDirectives, assistantReply, tone, streaming }: { text: string; codexDirectives?: boolean; assistantReply?: boolean; tone?: string; streaming?: boolean }) =>
+    React.createElement(rn.Text, { testID: "reply-markdown", codexDirectives, assistantReply, tone, streaming }, text) };
 });
 
 import { LiveAssistantRenderer, LiveToolCallRenderer, type LiveAssistantPayload, type LiveToolCallPayload } from "../../client/live-renderers";
@@ -102,7 +102,10 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
         data: { text: '::browser-complete{title="Done"}', phase: "complete", ...(split ? { blockIndex: 0 } : {}) } },
     } satisfies PluginTimelineItemProps<LiveAssistantPayload>)); });
     try {
-      expect(renderer.root.findByProps({ testID: "reply-markdown" }).props.codexDirectives).toBe(["codex", "my-codex", "gemini", "grok"].includes(provider));
+      expect(renderer.root.findByProps({ testID: "reply-markdown" }).props).toMatchObject({
+        codexDirectives: ["codex", "my-codex", "gemini", "grok"].includes(provider),
+        assistantReply: true,
+      });
     } finally { await act(async () => renderer.unmount()); }
   });
   // b3128cb2 dropped `streaming` from the reply's MarkdownView. The view then

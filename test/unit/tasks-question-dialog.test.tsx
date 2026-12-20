@@ -5,6 +5,7 @@ import "./helpers/quiet-renderer";
 
 vi.hoisted(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
 const translateRpc = vi.hoisted(() => vi.fn());
+const familyRpc = vi.hoisted(() => vi.fn(async () => ({ codex: false })));
 const clipboard = vi.hoisted(() => ({ copyText: vi.fn(async (_text: string) => {}), show: vi.fn() }));
 const providerHost = vi.hoisted(() => ({}));
 const modalRenders = vi.hoisted(() => ({ count: 0 }));
@@ -20,7 +21,7 @@ vi.mock("react-native", async () => {
 vi.mock("@getpaseo/plugin/client", () => ({
   useSettings: () => ({ status: "loading" }),
   usePaseo: () => providerHost,
-  useRpc: () => translateRpc,
+  useRpc: (rpc?: { name?: string }) => rpc?.name === "provider.family" ? familyRpc : translateRpc,
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
@@ -626,7 +627,7 @@ describe("agent note above the question", () => {
     await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
   }
 
-  it.each(["codex", "claude"])("renders the question note using the %s timeline rules", async (provider) => {
+  it.each(["codex", "claude", "antigravity"])("renders the question note using the %s timeline rules", async (provider) => {
     const directive = '::browser-complete{title="Finished"}';
     const entries = [rows[0], { item: { type: "assistant_message", text: directive } }, rows[2]];
     const { paseo } = timeline([{ error: null, entries }]);
@@ -635,7 +636,7 @@ describe("agent note above the question", () => {
     await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
     expect(shown()).toContain("Finished");
     expect(tree!.root.findByType(MarkdownView).props).toMatchObject({ text: directive, codexDirectives: provider === "codex", assistantReply: true });
-    if (provider === "codex") expect(shown()).not.toContain("::browser-complete");
+    expect(shown()).not.toContain("::browser-complete");
   });
 
   it("shows what the agent wrote before an async question, not the reply after it", async () => {

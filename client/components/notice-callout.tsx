@@ -365,7 +365,7 @@ function NoticeCalloutContent({
           selection={menu.data.selection}
           plainText={shown}
           markdown={shown}
-          codexDirectives={false}
+          directives={false}
           translation={translateEnabled && inline ? inline : null}
           element={rootRef.current as unknown as Element | null}
           tokens={tokens}

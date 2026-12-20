@@ -6,7 +6,7 @@ import { codeSurface } from "../host-font-escape";
 import { surfaceProps } from "../view-props";
 import { perfOn, probeMarkdown } from "../../debug/perf";
 import { createBlockCache, splitBlocks, type BlockCache } from "./blocks";
-import { blockKind, lexBlock, warmLexer } from "./lex";
+import { blockKind, directiveMode, lexBlock, warmLexer, type DirectiveMode } from "./lex";
 import { repairTail } from "./repair";
 import type { RenderContext } from "./render/context";
 import { useLinkServices } from "../use-link-card";
@@ -92,8 +92,8 @@ interface Split {
   tail: string;
 }
 
-function split(text: string, cache: BlockCache, streaming: boolean, codex: boolean): Split {
-  const blocks = splitBlocks(text, cache, codex);
+function split(text: string, cache: BlockCache, streaming: boolean, directives: DirectiveMode): Split {
+  const blocks = splitBlocks(text, cache, directives);
   const last = blocks[blocks.length - 1] ?? "";
   return { blocks, tail: streaming ? repairTail(last) : last };
 }
@@ -130,10 +130,13 @@ export function MarkdownView({
 }: MarkdownViewProps) {
   // The phone drawer's pinch zoom, when inside it.
   const tokens = useZoomedTokens(given);
+  // Any assistant reply may carry `::browser-complete`; the rest of the Codex
+  // directive set stays gated on a Codex-family provider.
+  const directives = directiveMode(codexDirectives, assistantReply);
   // One cache per message, owned by this component: never shared with
   // another reply that streams at the same time.
-  const cacheRef = useRef<{ codex: boolean; cache: BlockCache } | null>(null);
-  if (cacheRef.current === null || cacheRef.current.codex !== codexDirectives) cacheRef.current = { codex: codexDirectives, cache: createBlockCache() };
+  const cacheRef = useRef<{ directives: DirectiveMode; cache: BlockCache } | null>(null);
+  if (cacheRef.current === null || cacheRef.current.directives !== directives) cacheRef.current = { directives, cache: createBlockCache() };
   const cache = cacheRef.current.cache;
   // The flip probe compares a view with its own previous parse. `probeId`
   // names the message by timestamp, and several replies can share a
@@ -147,14 +150,14 @@ export function MarkdownView({
   const instance = probeId === undefined ? undefined : instanceRef.current?.instance;
 
   const { blocks, tail } = useMemo(() => {
-    if (!perfOn()) return split(text, cache, streaming, codexDirectives);
+    if (!perfOn()) return split(text, cache, streaming, directives);
     let result: Split = { blocks: [], tail: "" };
     probeMarkdown(instance, text, (source) => {
-      result = split(source, cache, streaming, codexDirectives);
+      result = split(source, cache, streaming, directives);
       const last = result.blocks.length - 1;
       const kinds = result.blocks.map((raw, index) => ({
         kind: blockKind(
-          index === last ? lexBlock(result.tail, streaming, codexDirectives) : lexBlock(raw, false, codexDirectives),
+          index === last ? lexBlock(result.tail, streaming, directives) : lexBlock(raw, false, directives),
         ),
       }));
       // A tail the repair held back entirely (a lone `#` or `-`) draws
@@ -163,7 +166,7 @@ export function MarkdownView({
       return kinds;
     });
     return result;
-  }, [text, cache, streaming, instance, codexDirectives]);
+  }, [text, cache, streaming, instance, directives]);
 
   // Sizes follow the host's content size (S7 §2.3); the metrics object is
   // cached per input, so the context — and every finished block — stays put
@@ -188,7 +191,7 @@ export function MarkdownView({
       variant,
       collapseCode,
       plainProse,
-      codexDirectives,
+      directives,
       assistantReply,
       blockSelection,
       replyGutter,
@@ -197,7 +200,7 @@ export function MarkdownView({
       renderText,
       links,
     }),
-    [styles, tokens, metrics, variant, collapseCode, plainProse, codexDirectives, assistantReply, blockSelection, replyGutter, onRevealPath, imagePaths, renderText, links],
+    [styles, tokens, metrics, variant, collapseCode, plainProse, directives, assistantReply, blockSelection, replyGutter, onRevealPath, imagePaths, renderText, links],
   );
 
   // A streamed chunk changes the tail and leaves every block before it as it
@@ -213,10 +216,10 @@ export function MarkdownView({
     const last = displayBlocks.length - 1;
     const openingRule = openingRuleMargin !== 0 ? displayBlocks.findIndex((block) => block.trim() !== "") : -1;
     const leadingContent = displayBlocks.findIndex((raw, index) =>
-      lexBlock(raw, streaming && index === last, codexDirectives).some((token) =>
+      lexBlock(raw, streaming && index === last, directives).some((token) =>
         token.type !== "space" && token.type !== "def" && token.type !== "hr"));
     const actionIndex = replyProseAction ? displayBlocks.findIndex((raw, index) =>
-      lexBlock(raw, streaming && index === last, codexDirectives).some(anchorsReplyTranslation)) : -1;
+      lexBlock(raw, streaming && index === last, directives).some(anchorsReplyTranslation)) : -1;
     const next = displayBlocks.map((raw, index): DrawnBlock => {
       const open = streaming && index === last;
       const ruleMargin = index === openingRule ? openingRuleMargin : 0;
@@ -238,7 +241,7 @@ export function MarkdownView({
     });
     drawn.current = { context, firstBlock, blocks: next };
     return next.map((block) => block.node);
-  }, [displayBlocks, streaming, context, firstBlock, openingRuleMargin, replyProseAction, codexDirectives]);
+  }, [displayBlocks, streaming, context, firstBlock, openingRuleMargin, replyProseAction, directives]);
 
   // On web the selection bar is DOM and reads the conversation a selection
   // belongs to from the surface it was made in.

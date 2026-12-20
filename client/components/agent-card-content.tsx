@@ -172,8 +172,8 @@ const FADE_HEIGHT = 48;
  * Markdown the card is about. Inline, a long body folds to 200px under a fade
  * with "Show all - N lines"; a hover preview never folds, its panel scrolls.
  */
-export function AgentMarkdown({ text, tokens, mobile, raw = false, testID, codexDirectives = false }: {
-  text: string; tokens: ExtendedThemeTokens; mobile: boolean; raw?: boolean; testID?: string; codexDirectives?: boolean;
+export function AgentMarkdown({ text, tokens, mobile, raw = false, testID, codexDirectives = false, assistantReply = false }: {
+  text: string; tokens: ExtendedThemeTokens; mobile: boolean; raw?: boolean; testID?: string; codexDirectives?: boolean; assistantReply?: boolean;
 }) {
   const inPreview = usePreviewPanel() !== null;
   const lines = useMemo(() => text.split("\n"), [text]);
@@ -188,7 +188,7 @@ export function AgentMarkdown({ text, tokens, mobile, raw = false, testID, codex
     lineHeight: tokens.typography.mono.lineHeight,
   }), [tokens.foreground, tokens.fontMono, tokens.typography.mono.size, tokens.typography.mono.lineHeight]);
   const content = raw ? <PreviewLines text={text} lines={lines} tokens={tokens} style={rawStyle} /> :
-    <MarkdownView text={text} codexDirectives={codexDirectives} tokens={tokens} variant="document" compact={mobile} size={blockProseBase(tokens.typography)} />;
+    <MarkdownView text={text} codexDirectives={codexDirectives} assistantReply={assistantReply} tokens={tokens} variant="document" compact={mobile} size={blockProseBase(tokens.typography)} />;
   return <View testID={testID}>
     <View testID={folded ? "agent-body-folded" : undefined} style={folded ? styles.folded : undefined}>
       {content}

@@ -3,7 +3,7 @@ import { isNetworkOrDevicePath } from "../../../../shared/network-path";
 import { previewsAsText } from "../../../../shared/text-file-rpc";
 import { isImagePath } from "../../../image-file";
 import { normalizePath } from "../../../paths/format-path";
-import { lexBlock } from "../lex";
+import { lexBlock, type DirectiveMode } from "../lex";
 
 /** Resolve a Markdown destination without stripping characters that may belong to its filename. */
 export function resolveLocalLink(path: string, cwd?: string): string {
@@ -113,7 +113,7 @@ export function cellImagePath(cell: Tokens.TableCell) {
 const NO_IMAGES: readonly string[] = [];
 
 /** The file images the reply renders, in Markdown order. */
-export function replyImagePaths(text: string, codexDirectives: boolean): readonly string[] {
+export function replyImagePaths(text: string, codexDirectives: boolean | DirectiveMode): readonly string[] {
   if (!text.includes("![")) return NO_IMAGES;
   const paths = new Set<string>();
   const visit = (tokens: readonly Token[]) => {

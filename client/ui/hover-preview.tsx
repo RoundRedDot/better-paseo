@@ -1091,7 +1091,7 @@ function DetailsSelectionMenu({ body, tokens }: { body: React.RefObject<View | n
     return element && selectionMenuTarget(point, { body: element, tokens });
   });
   if (!menu) return null;
-  return <ReplyBlockMenu point={menu.point} selection={menu.data} plainText="" markdown="" codexDirectives={false}
+  return <ReplyBlockMenu point={menu.point} selection={menu.data} plainText="" markdown="" directives={false}
     translation={null} element={null} tokens={tokens} onClose={close} />;
 }
 

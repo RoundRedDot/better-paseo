@@ -11,9 +11,11 @@ export function inlineText(tokens: readonly Token[] | undefined, literalCodex = 
   let out = "";
   for (const token of runs) {
     switch (token.type) {
-      case "codex":
-        out += literalCodex ? token.raw : citationLabel(token as unknown as CodexToken);
+      case "codex": {
+        const codex = token as unknown as CodexToken;
+        out += literalCodex ? token.raw : codex.kind === "browser" ? "" : citationLabel(codex);
         break;
+      }
       case "mention":
         out += mentionLabel(token as unknown as MentionToken);
         break;

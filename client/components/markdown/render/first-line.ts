@@ -5,14 +5,14 @@
  */
 import type { Token, TokenizerThis, Tokens } from "../../../vendor/marked";
 import { space } from "../../theme-tokens";
-import { lexBlockTokens } from "../lex";
+import { directiveModeOf, lexBlockTokens, type DirectiveMode } from "../lex";
 import type { VariantMetrics } from "./styles";
 import { CODE_HEADER_HEIGHT, codeBlockFirstLineCenter, looksLikeUnifiedDiff } from "../../syntax-highlight";
 import { tableFirstLineCenter } from "./table";
 import { parseFeishuDecision } from "./feishu-decision";
 import { codeLanguage, isTextFence } from "./text";
-import { codexBlockTokenizer, type CodexToken } from "../codex";
-import { fileRowFirstLineCenter, FOLLOWUP_HEIGHT, THREAD_NOTE_HEIGHT, WRITING_HEADER_HEIGHT } from "./codex-metrics";
+import { browserCompleteBlockTokenizer, codexBlockTokenizer, type CodexToken } from "../codex";
+import { BROWSER_CARD_PADDING, BROWSER_LABEL_LINE_DROP, fileRowFirstLineCenter, FOLLOWUP_HEIGHT, THREAD_NOTE_HEIGHT, WRITING_HEADER_HEIGHT } from "./codex-metrics";
 
 export interface FirstLineLayout {
   metrics: VariantMetrics;
@@ -24,7 +24,8 @@ export interface FirstLineLayout {
   monoLineHeight: number;
   /** Whether the Markdown is the start of its reply, where a heading drops its top margin. */
   first?: boolean;
-  codexDirectives?: boolean;
+  /** Which directives the source may carry; omitted keeps the legacy Codex default. */
+  directives?: boolean | DirectiveMode;
 }
 
 /**
@@ -32,11 +33,17 @@ export interface FirstLineLayout {
  * paragraph or fence keeps its block kind, and a streaming reply past it gives
  * a memo the same source and is not lexed again per chunk.
  */
-export function firstLineSource(text: string, codexDirectives = true): string {
+const CODEX_DIRECTIVE_START = /^ {0,3}(?:::browser-complete\{|::code-comment\{|::artifact-template\{|::created-thread\{|:::writing\{|:codex-file-citation\{|[-*+][ \t]+:codex-followup\[|<oai-mem-citation>)/;
+const BROWSER_DIRECTIVE_START = /^ {0,3}::browser-complete\{/;
+
+export function firstLineSource(text: string, codexDirectives: boolean | DirectiveMode = true): string {
+  const mode = directiveModeOf(codexDirectives);
   if (text.includes("\r")) text = text.replace(/\r\n|\r/g, "\n");
-  if (codexDirectives && /^ {0,3}(?:::browser-complete\{|::code-comment\{|::artifact-template\{|::created-thread\{|:::writing\{|:codex-file-citation\{|[-*+][ \t]+:codex-followup\[|<oai-mem-citation>)/.test(text)) {
+  if (mode !== "none" && (mode === "codex" ? CODEX_DIRECTIVE_START : BROWSER_DIRECTIVE_START).test(text)) {
     const prefix = text.slice(0, 16_384);
-    const token = codexBlockTokenizer.call({} as TokenizerThis, prefix);
+    const token = mode === "codex"
+      ? codexBlockTokenizer.call({} as TokenizerThis, prefix)
+      : browserCompleteBlockTokenizer.call({} as TokenizerThis, prefix);
     if (token) return prefix.slice(0, token.raw.length);
   }
   // A decision owns translation only once its entire payload and closing fence are valid.
@@ -81,7 +88,7 @@ export function bleedsReplyGutter(token: Token): boolean {
   if (token.type === "code" || token.type === "table" || token.type === "blockquote" || token.type === "hr") return true;
   if (token.type === "codex") {
     const codex = token as unknown as CodexToken;
-    return codex.kind === "review" || codex.kind === "template" || codex.kind === "citation";
+    return codex.kind === "review" || codex.kind === "template" || codex.kind === "citation" || codex.kind === "browser";
   }
   return false;
 }
@@ -94,7 +101,8 @@ export function anchorsReplyTranslation(token: Token): boolean {
 
 /** The first line's center and the top of the content after any opening rules. */
 export function firstLinePosition(text: string, layout: FirstLineLayout) {
-  const tokens = lexBlockTokens(firstLineSource(text, layout.codexDirectives ?? true), layout.codexDirectives ?? true);
+  const mode = directiveModeOf(layout.directives ?? true);
+  const tokens = lexBlockTokens(firstLineSource(text, mode), mode);
   let leadingRuleOffset = 0;
   let openingCard: ReturnType<typeof replyTranslationCard> = null;
   for (const token of tokens) {
@@ -156,8 +164,8 @@ function centerIn(tokens: readonly Token[], layout: FirstLineLayout, gap: number
         if (codex.kind === "citation") return offset + fileRowFirstLineCenter(metrics.bodyLineHeight);
         if (codex.kind === "followups") return offset + FOLLOWUP_HEIGHT / 2;
         if (codex.kind === "thread") return offset + THREAD_NOTE_HEIGHT / 2;
-        const padding = codex.kind === "browser" ? 3 : 13;
-        return offset + padding + metrics.bodyLineHeight / 2;
+        if (codex.kind === "browser") return offset + BROWSER_CARD_PADDING + (metrics.bodyLineHeight - BROWSER_LABEL_LINE_DROP) / 2;
+        return offset + 13 + metrics.bodyLineHeight / 2;
       }
       default:
         return offset + metrics.bodyLineHeight / 2;

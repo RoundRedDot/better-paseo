@@ -16,6 +16,8 @@ import { ProseSpan } from "../../../ui/prose-text";
 import { useCopy } from "../../../ui/use-copy";
 import { citationLabel, codexPath, type CodexToken } from "../codex";
 import { mentionLabel, type MentionToken } from "../mention";
+import { useEnhancerPreferences } from "../../../preferences";
+import { resolveLanguage } from "../../../i18n/settings-strings";
 import { normalizeInlineRuns } from "./normalize-inline";
 import { InlineFollowup } from "./codex-cards";
 import { parseWebLink } from "../../../tools/web-link";
@@ -26,6 +28,17 @@ import { LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE } from "../../link-card-model"
 import { dashKey, ensureLinkHoverStyle, linkHoverProps } from "./link-hover";
 
 export { inlineText } from "./inline-text";
+
+/** The inline form harnesses append to prose, drawn like the completion card's label and title. */
+function InlineBrowserComplete({ token, context }: { token: CodexToken; context: RenderContext }) {
+  const { language } = useEnhancerPreferences();
+  const zh = resolveLanguage(language) === "zh";
+  const title = token.attrs.title ?? "";
+  return <ProseSpan selectable style={{ color: context.tokens.foregroundMuted }}>
+    {zh ? "浏览器操作已结束" : "Browser operation ended"}
+    <ProseSpan style={{ color: context.tokens.foreground }}>{` · ${title}`}</ProseSpan>
+  </ProseSpan>;
+}
 
 /**
  * Inline runs as `ProseSpan`s (nested `Text` off iOS). Every node is
@@ -52,6 +65,10 @@ export function renderInline(
       case "codex": {
         const citation = token as unknown as CodexToken;
         if (context.literalCodex) { out.push(citation.raw); return; }
+        if (citation.kind === "browser") {
+          out.push(<InlineBrowserComplete key={key} token={citation} context={context} />);
+          return;
+        }
         if (citation.kind === "followup") {
           const item = citation.items?.[0];
           if (item) out.push(<InlineFollowup key={key} item={item} context={context} />);

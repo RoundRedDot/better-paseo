@@ -21,9 +21,10 @@ vi.mock("react-native", async () => {
     </rn.ScrollView>,
   };
 });
+const family = vi.hoisted(() => vi.fn(async () => ({ codex: false })));
 vi.mock("@getpaseo/plugin/client", () => {
   const paseo = {};
-  return { useRpc: () => vi.fn(), usePaseo: () => paseo };
+  return { useRpc: (rpc?: { name?: string }) => rpc?.name === "provider.family" ? family : vi.fn(), usePaseo: () => paseo };
 });
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("react-native");
@@ -939,15 +940,15 @@ describe("detail message typography", () => {
     }
   });
 
-  it.each(["codex", "claude"])("enables directives for %s latest replies only", async (provider) => {
+  it.each(["codex", "claude", "antigravity"])("enables directives for %s latest replies only", async (provider) => {
     const detailProps = props(false);
     const message = { prompt: { state: "ready" as const, text: '::browser-complete{title="Done"}' }, load() {} };
     const human = { prompt: { state: "ready" as const, text: "Follow-up" }, load() {} };
     await act(async () => { renderer = TestRenderer.create(<TaskDetailCards {...detailProps} card={{ ...detailProps.card, provider }} columns={false}
       firstPrompt={message} humanMessage={human} lastMessage={message} />); });
-    expect(host(renderer!.root, "detail-message").findByType(MarkdownView).props.codexDirectives).toBe(provider === "codex");
-    expect(host(renderer!.root, "detail-prompt").findByType(MarkdownView).props.codexDirectives).toBe(false);
-    expect(host(renderer!.root, "detail-human").findByType(MarkdownView).props.codexDirectives).toBe(false);
+    expect(host(renderer!.root, "detail-message").findByType(MarkdownView).props).toMatchObject({ codexDirectives: provider === "codex", assistantReply: true });
+    expect(host(renderer!.root, "detail-prompt").findByType(MarkdownView).props).toMatchObject({ codexDirectives: false, assistantReply: false });
+    expect(host(renderer!.root, "detail-human").findByType(MarkdownView).props).toMatchObject({ codexDirectives: false, assistantReply: false });
   });
 });
 

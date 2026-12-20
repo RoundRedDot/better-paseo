@@ -1,5 +1,6 @@
 import React from "react";
 import type { Token } from "../vendor/marked";
+import type { DirectiveMode } from "./markdown/lex";
 import type { ExtendedThemeTokens } from "./theme-tokens";
 import { insertIntoComposer, type SelectionMenuTarget } from "./selection-actions";
 import { blockSelectionText } from "./markdown/render/block-selection";
@@ -30,8 +31,8 @@ export interface ReplyBlockMenuActions {
 }
 
 /** The block's text as read: what Copy and Quote put out, without formatting marks, link targets or fences. */
-export function replyBlockCopy(markdown: string, codexDirectives: boolean): { text: string } {
-  const tokens = lexBlock(markdown, false, codexDirectives);
+export function replyBlockCopy(markdown: string, directives: boolean | DirectiveMode): { text: string } {
+  const tokens = lexBlock(markdown, false, directives);
   if (tokensSpanClosedBracketMath(tokens)) return { text: markdown.trimEnd() };
   const blocks: Token[] = tokens.filter((token) => token.type !== "space" && token.type !== "def");
   return { text: blockSelectionText(blocks) };
@@ -58,7 +59,7 @@ export function replyBlockMenu(input: {
   plainText?: string;
   /** The Markdown the block shows, original or translated. */
   markdown: string;
-  codexDirectives: boolean;
+  directives: boolean | DirectiveMode;
   /**
    * An image block's Quote: attaches its images to the composer instead of
    * writing its text, whose only words are the images' labels. Resolves
@@ -84,7 +85,7 @@ export function replyBlockMenu(input: {
       } }] : []),
     ], selection.translate ? [{ key: "block-menu-translate", leading: mark(TRANSLATE_ICON), label: label("Translate selected"), shortcut: TRANSLATE_KEY, onSelect: selection.translate }] : []);
   }
-  const copy = input.plainText !== undefined ? { text: input.plainText } : replyBlockCopy(input.markdown, input.codexDirectives);
+  const copy = input.plainText !== undefined ? { text: input.plainText } : replyBlockCopy(input.markdown, input.directives);
   if (!copy.text.trim()) return [];
   const state = input.translation;
   const translate: MenuItem[] = [];
@@ -120,7 +121,7 @@ export function ReplyBlockMenu(props: {
   /** Plain visible text for non-Markdown blocks; overrides `markdown` when set. */
   plainText?: string;
   markdown: string;
-  codexDirectives: boolean;
+  directives: boolean | DirectiveMode;
   quoteImages?: () => Promise<boolean>;
   translation: InlineTranslationState | null;
   /** Where Quote looks for the chat's composer. */
@@ -134,7 +135,7 @@ export function ReplyBlockMenu(props: {
   const theme = props.tokens.hostTheme;
   const sections = replyBlockMenu({
     canQuote: !props.element?.closest?.("[data-bcnocomposer]"),
-    language, selection: props.selection, plainText: props.plainText, markdown: props.markdown, codexDirectives: props.codexDirectives, quoteImages: props.quoteImages, translation: props.translation,
+    language, selection: props.selection, plainText: props.plainText, markdown: props.markdown, directives: props.directives, quoteImages: props.quoteImages, translation: props.translation,
     iconColor: theme.colors.foregroundMuted,
     actions: {
       copy: (text) => { void copy(text, { feedback: "toast", label: "Copy" }); },

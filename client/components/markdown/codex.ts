@@ -138,15 +138,50 @@ function followup(src: string): { raw: string; item: CodexFollowup } | undefined
   return { raw: src.slice(0, close + 1 + parsed.raw.length), item: { label, prompt } };
 }
 
+const BROWSER_COMPLETE_PREFIX = "::browser-complete";
+
+/** `::browser-complete{title="…"}`: CUA/browser activity ended, from Codex and other harnesses. */
+function browserComplete(src: string, requireLineEnd: boolean): CodexToken | undefined {
+  const parsed = directive(src, BROWSER_COMPLETE_PREFIX);
+  if (!parsed || !parsed.attrs.title) return undefined;
+  if (requireLineEnd && !/^[ \t]*(?:\n|$)/.test(src.slice(parsed.raw.length))) return undefined;
+  return { type: "codex", kind: "browser", ...parsed };
+}
+
+/** The browser-complete block tokenizer on its own, for replies from any provider. */
+export function browserCompleteBlockTokenizer(this: TokenizerThis, src: string): CodexToken | undefined {
+  const indent = /^ {0,3}/.exec(src)?.[0] ?? "";
+  const text = src.slice(indent.length);
+  if (!text.startsWith(BROWSER_COMPLETE_PREFIX + "{")) return undefined;
+  const token = browserComplete(text, true);
+  return token ? { ...token, raw: indent + token.raw } : undefined;
+}
+
+export function browserCompleteBlockStart(src: string): number | undefined {
+  const match = /(?:^|\n) {0,3}::browser-complete\{/.exec(src);
+  return match ? match.index + (match[0].startsWith("\n") ? 1 : 0) : undefined;
+}
+
+/** The inline form some harnesses append to prose: `… done. ::browser-complete{title="Done"}`. */
+export function browserCompleteInlineStart(src: string): number | undefined {
+  const index = src.indexOf(BROWSER_COMPLETE_PREFIX + "{");
+  return index >= 0 ? index : undefined;
+}
+
+export function browserCompleteInlineTokenizer(src: string): CodexToken | undefined {
+  if (!src.startsWith(BROWSER_COMPLETE_PREFIX + "{")) return undefined;
+  return browserComplete(src, false);
+}
+
 export function codexInlineStart(src: string): number | undefined {
-  const starts = [src.indexOf(":codex-file-citation{"), src.indexOf(FOLLOWUP_PREFIX)].filter((index) => index >= 0);
+  const starts = [src.indexOf(":codex-file-citation{"), src.indexOf(FOLLOWUP_PREFIX), src.indexOf(BROWSER_COMPLETE_PREFIX + "{")].filter((index) => index >= 0);
   return starts.length ? Math.min(...starts) : undefined;
 }
 
 export function codexInlineTokenizer(src: string): CodexToken | undefined {
   const next = followup(src);
   if (next) return { type: "codex", kind: "followup", raw: next.raw, attrs: {}, items: [next.item] };
-  return citation(src);
+  return citation(src) ?? browserCompleteInlineTokenizer(src);
 }
 
 const FOLLOWUP_ITEM = /^ {0,3}[-*+][ \t]+(?=:codex-followup\[)/;
@@ -304,11 +339,14 @@ export function codexBlockTokenizer(this: TokenizerThis, src: string): CodexToke
     if (entries.some((entry) => !entry)) return undefined;
     return { type: "codex", kind: "memory", attrs: {}, raw, entries: entries as Array<{ source: string; note: string }> };
   }
-  for (const [prefix, kind] of [["::browser-complete", "browser"], ["::code-comment", "review"], ["::artifact-template", "template"], ["::created-thread", "thread"]] as const) {
+  if (text.startsWith(BROWSER_COMPLETE_PREFIX + "{")) {
+    const token = browserComplete(text, true);
+    return token ? { ...token, raw: indent + token.raw } : undefined;
+  }
+  for (const [prefix, kind] of [["::code-comment", "review"], ["::artifact-template", "template"], ["::created-thread", "thread"]] as const) {
     const parsed = directive(text, prefix);
     if (!parsed) continue;
     const attrs = parsed.attrs;
-    if (kind === "browser" && !attrs.title) return undefined;
     if (kind === "thread" && !attrs.threadId && !attrs.clientThreadId) return undefined;
     if (kind === "template" && (!attrs.display_name || !attrs.artifact_kind || !attrs.skill_name)) return undefined;
     if (kind === "review" && !attrs.file) return undefined;
@@ -347,6 +385,7 @@ export function urlFileName(url: string): string {
 
 export function citationLabel(token: CodexToken): string {
   if (token.kind === "followup") return token.items?.[0]?.label ?? "";
+  if (token.kind === "browser") return token.attrs.title ?? "";
   const path = token.attrs.path!;
   const name = token.target === "url" ? urlFileName(path)
     : codexFileName(/^file:\/\//i.test(path) && token.target !== "name" ? codexPath(path)! : path);

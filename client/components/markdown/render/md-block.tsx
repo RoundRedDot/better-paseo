@@ -49,7 +49,7 @@ function MdBlockBody({ raw, open, first, leading, openingRuleMargin, replyAction
   // others, not only Codex).
   const phase = first && context.assistantReply === true ? turnPhaseTag(raw) : null;
   const source = phase ? phase.rest : raw;
-  const tokens = lexBlock(source, open, context.codexDirectives === true);
+  const tokens = lexBlock(source, open, context.directives ?? "none");
   // While the block is the open tail, the parts a chunk left alone keep what
   // was drawn for them. A link definition or a footnote changes how text
   // before it reads, so a block holding one is drawn whole every time.
@@ -73,7 +73,7 @@ function MdBlockBody({ raw, open, first, leading, openingRuleMargin, replyAction
     : nodes;
   const position = replyAction ? firstLinePosition(raw, {
     metrics: context.metrics, ruleHeight: Number(hairline(context.tokens.platform).height ?? 1),
-    monoLineHeight: context.tokens.typography.mono.lineHeight, first, codexDirectives: context.codexDirectives,
+    monoLineHeight: context.tokens.typography.mono.lineHeight, first, directives: context.directives,
   }) : null;
   const framed = bleed || position ? <View style={{ position: "relative", marginRight: bleed ? -gutter : undefined }}>
     {content}

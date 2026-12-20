@@ -47,7 +47,7 @@ import { isSystemErrorReply } from "./assistant-text";
 import { HOST_REWIND_MENU } from "./ui/host-rewind";
 import { publishHubSnapshot } from "./hub-activity";
 import { MarkdownView } from "./components/markdown/markdown-view";
-import { lexBlock } from "./components/markdown/lex";
+import { directiveMode, lexBlock, type DirectiveMode } from "./components/markdown/lex";
 import { replyImagePaths, splitLocalImages } from "./components/markdown/render/local-path";
 import { variantMetrics } from "./components/markdown/render/styles";
 import { anchorsReplyTranslation, bleedsReplyGutter, firstLinePosition, firstLineSource, replyTranslationCard } from "./components/markdown/render/first-line";
@@ -590,9 +590,9 @@ const REPLY_BOUNDARY_GAP = 12;
 // How far the right-click menu's tint reaches past the block's text.
 const BLOCK_MENU_HIGHLIGHT_OUTSET = 4;
 
-function isImageOnlyReply(text: string, codexDirectives: boolean): boolean {
+function isImageOnlyReply(text: string, directives: DirectiveMode): boolean {
   if (!text.includes("![")) return false;
-  const blocks = lexBlock(text, false, codexDirectives).filter((token) => token.type !== "space" && token.type !== "def");
+  const blocks = lexBlock(text, false, directives).filter((token) => token.type !== "space" && token.type !== "def");
   return blocks.length > 0 && blocks.every((block) => {
     if (block.type !== "paragraph") return false;
     const parts = splitLocalImages(block.tokens);
@@ -605,12 +605,12 @@ const WARNING_ACTION_INSET = space.sm;
 // Horizontal room reserved inside the warning card so text does not run under the button.
 const WARNING_ACTION_CLEARANCE = WARNING_ACTION_INSET + timelineActionSize + space.sm;
 
-function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text, originalText, firstBlock, listContinuation, codexDirectives, warningCard = false, children }: {
+function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text, originalText, firstBlock, listContinuation, directives, warningCard = false, children }: {
   state: InlineTranslationState;
   /** The reply this block belongs to: the footer's whole-message translation dims it too. */
   replyKey: string; theme: PluginTheme; tokens: ReturnType<typeof useThemeTokens>; compact: boolean;
   /** The Markdown the block shows, original or translated: the button centers on its first line. */
-  text: string; originalText: string; firstBlock: boolean; listContinuation?: boolean; codexDirectives: boolean;
+  text: string; originalText: string; firstBlock: boolean; listContinuation?: boolean; directives: DirectiveMode;
   /** System/API error replies draw a full-width warning card with the translate button inside its top-right corner. */
   warningCard?: boolean;
   children: (openingRuleMargin: number, replyGutter: number, proseAction?: ReactNode, warningActionInset?: number) => ReactNode;
@@ -627,19 +627,19 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const hasReplyBoundary = text.startsWith(CODEX_REPLY_BOUNDARY);
   const openingRuleMargin = hasReplyBoundary ? REPLY_BOUNDARY_GAP - metrics.blockGap : 0;
   const ruleHeight = Number(hairline(tokens.platform).height ?? 1);
-  const source = firstLineSource(text, codexDirectives);
+  const source = firstLineSource(text, directives);
   const monoLineHeight = tokens.typography.mono.lineHeight;
-  const { center, leadingRuleOffset, openingCard } = useMemo(() => firstLinePosition(source, { metrics, ruleHeight, openingRuleMargin, monoLineHeight, first: firstBlock, codexDirectives }),
-    [source, metrics, ruleHeight, openingRuleMargin, monoLineHeight, firstBlock, codexDirectives]);
+  const { center, leadingRuleOffset, openingCard } = useMemo(() => firstLinePosition(source, { metrics, ruleHeight, openingRuleMargin, monoLineHeight, first: firstBlock, directives }),
+    [source, metrics, ruleHeight, openingRuleMargin, monoLineHeight, firstBlock, directives]);
   // Center on the first line when the card's vertical padding leaves enough
   // room; otherwise pin at the card's top-right corner inset.
   const top = warningCard
     ? gap + Math.max(WARNING_ACTION_INSET, Math.round(space.md + center - timelineActionSize / 2))
     : gap + center - REPLY_TRANSLATE_GUTTER / 2;
-  const imageOnly = useMemo(() => isImageOnlyReply(originalText, codexDirectives), [originalText, codexDirectives]);
+  const imageOnly = useMemo(() => isImageOnlyReply(originalText, directives), [originalText, directives]);
   const supportsTranslation = (settings.status !== "ready" || settings.values.enabled) && !imageOnly;
-  const hasSeparateProse = useMemo(() => !warningCard && openingCard !== null && lexBlock(originalText, false, codexDirectives).some(anchorsReplyTranslation),
-    [warningCard, openingCard, originalText, codexDirectives]);
+  const hasSeparateProse = useMemo(() => !warningCard && openingCard !== null && lexBlock(originalText, false, directives).some(anchorsReplyTranslation),
+    [warningCard, openingCard, originalText, directives]);
   const enabled = supportsTranslation && (warningCard || openingCard === null || hasSeparateProse);
   const wholePending = useWholeReplyTranslationPending(replyKey);
   const replyPending = useReplyTranslationPending(replyKey) || wholePending;
@@ -647,8 +647,8 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const dimmed = replyPending || (translating && !inlineTranslationText(state));
   const gutter = !warningCard && supportsTranslation && (openingCard !== "card" || hasSeparateProse) ? REPLY_TRANSLATE_GUTTER : 0;
   const warningActionInset = warningCard && enabled ? WARNING_ACTION_CLEARANCE : undefined;
-  const actionInProse = useMemo(() => hasSeparateProse && lexBlock(text, false, codexDirectives).some(anchorsReplyTranslation),
-    [hasSeparateProse, text, codexDirectives]);
+  const actionInProse = useMemo(() => hasSeparateProse && lexBlock(text, false, directives).some(anchorsReplyTranslation),
+    [hasSeparateProse, text, directives]);
   // A translation can return only cards. Keep its restore action outside those cards.
   const actionBelow = hasSeparateProse && !actionInProse;
   const { visible: showTranslateSlot, focusProps } = useTimelineActionVisibility(hovered || input.touch || translating);
@@ -658,11 +658,11 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const rootRef = useRef<View>(null);
   const [menu, closeMenu] = useBlockContextMenu(rootRef, (point) => {
     const selection = selectionMenuTarget(point);
-    return selection || replyBlockCopy(text, codexDirectives).text.trim() ? { selection } : null;
+    return selection || replyBlockCopy(text, directives).text.trim() ? { selection } : null;
   });
   const menuTarget = menu ? menu.data.selection ? "selection" : imageOnly ? "image" : "block" : null;
   const fullWidthHighlight = menuTarget === "block" && gutter > 0 && (() => {
-    const tokens = lexBlock(text, false, codexDirectives);
+    const tokens = lexBlock(text, false, directives);
     const leadingIndex = tokens.findIndex((token) => token.type !== "space" && token.type !== "def" && token.type !== "hr");
     const anchorIndex = actionInProse ? tokens.findIndex(anchorsReplyTranslation) : -1;
     return tokens.some((token, index) =>
@@ -672,12 +672,12 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const loadImage = useRpc(imageRpc);
   // Quote on an image block attaches the images it shows, as pasting them would.
   const quoteImages = useMemo(() => imageOnly ? async () => {
-    const paths = replyImagePaths(text, codexDirectives);
+    const paths = replyImagePaths(text, directives);
     const files = await Promise.all(paths.map((path) => readShownImage(loadImage, imageCwd ?? null, path, imageAgentId, imageBatch, imageReplyAt)
       .then((file) => file.dataUri ? dataUriFile(file.dataUri, path) : null)));
     const ready = files.filter((file): file is File => file !== null);
     return ready.length > 0 && pasteImagesIntoComposer(ready, rootRef.current as unknown as Element | null);
-  } : undefined, [imageOnly, text, codexDirectives, imageCwd, imageAgentId, imageBatch, imageReplyAt, loadImage]);
+  } : undefined, [imageOnly, text, directives, imageCwd, imageAgentId, imageBatch, imageReplyAt, loadImage]);
   const translateSlot = useMemo(() => (enabled && (!actionBelow || state.active) ? <View testID="reply-translation-slot" {...focusProps}
     style={[{ opacity: showTranslateSlot ? 1 : 0 }, actionBelow ? { alignSelf: "flex-end", marginRight: -gutter } : !actionInProse && { position: "absolute", right: warningCard ? WARNING_ACTION_INSET : 0, top }]}
     pointerEvents={showTranslateSlot ? "auto" : "none"}>
@@ -696,7 +696,7 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
         style={{ position: "absolute", left: -BLOCK_MENU_HIGHLIGHT_OUTSET, right: (fullWidthHighlight ? 0 : gutter) - BLOCK_MENU_HIGHLIGHT_OUTSET, top: gap + leadingRuleOffset - BLOCK_MENU_HIGHLIGHT_OUTSET, bottom: -BLOCK_MENU_HIGHLIGHT_OUTSET,
           borderRadius: radiusV2.block, backgroundColor: tokens.blockSelection }} /> : null}
       <View style={dimmed ? { opacity: 0.55 } : undefined}>{children(openingRuleMargin, gutter, actionInProse ? translateSlot : undefined, warningActionInset)}</View>
-      {menu ? <ReplyBlockMenu point={menu.point} selection={menu.data.selection} markdown={text} codexDirectives={codexDirectives}
+      {menu ? <ReplyBlockMenu point={menu.point} selection={menu.data.selection} markdown={text} directives={directives}
         quoteImages={quoteImages} translation={enabled ? state : null} element={rootRef.current as unknown as Element | null} tokens={tokens} onClose={closeMenu} /> : null}
       {actionInProse ? null : translateSlot}
     </View>
@@ -724,23 +724,23 @@ function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inlin
   const translationStreaming = inlineTranslationStreaming(inline);
   const splitImagePaths = translated === null ? item.data.imagePaths : undefined;
   const imagePathsRef = useRef<readonly string[] | undefined>(undefined);
+  const directives = directiveMode(codex, true);
   const imagePaths = useMemo(() => {
-    const next = splitImagePaths ?? replyImagePaths(shown, codex);
+    const next = splitImagePaths ?? replyImagePaths(shown, directives);
     const prev = imagePathsRef.current;
     if (prev && prev.length === next.length && prev.every((value, index) => value === next[index])) return prev;
     imagePathsRef.current = next;
     return next;
-  }, [splitImagePaths, shown, codex]);
+  }, [splitImagePaths, shown, directives]);
   const replyPaths = useReplyPaths(imagePaths, timestamp.getTime());
   if (wholeShown) return null;
-  const codexDirectives = codex;
   return <View {...surfaceProps(itemRootFont(preferences.uiFont), pluginRoot)} {...probe.viewProps}
     style={assistantBlockStyles.continuation}>
     {probe.node}
     <PreferenceSyncSlot />
     <PathContext.Provider value={replyPaths}>
       <SelectionTranslationScope agentId={agentId} kind="assistant_message" streaming={item.data.phase === "streaming"}>
-        <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={shown} originalText={item.data.text} codexDirectives={codexDirectives} firstBlock={item.data.blockIndex === 0} listContinuation={item.data.listContinuation}>{(openingRuleMargin, replyGutter, replyProseAction) => <MarkdownView replyProseAction={replyProseAction} codexDirectives={codexDirectives} assistantReply text={shown} tokens={tokens} variant={preferences.markdownVariant} replyGutter={replyGutter}
+        <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={shown} originalText={item.data.text} directives={directives} firstBlock={item.data.blockIndex === 0} listContinuation={item.data.listContinuation}>{(openingRuleMargin, replyGutter, replyProseAction) => <MarkdownView replyProseAction={replyProseAction} codexDirectives={codex} assistantReply text={shown} tokens={tokens} variant={preferences.markdownVariant} replyGutter={replyGutter}
           compact={layout.compact} firstBlock={item.data.blockIndex === 0} openingRuleMargin={openingRuleMargin} onRevealPath={onRevealPath}
           listContinuation={item.data.listContinuation} imagePaths={imagePaths} streaming={translationStreaming}
           probeId={`assistant:${timestamp.getTime()}:${item.data.blockIndex}`} />}</InlineReplyBlock>
@@ -778,7 +778,7 @@ function LiveAssistantMessageRenderer({
     : inlineTranslationStreaming(inline);
   const provider = useAgent(agentId, (agent) => agent.provider);
   const codex = useCodexProvider(provider);
-  const codexDirectives = codex;
+  const directives = directiveMode(codex, true);
   const probe = probeCard(
     "assistant",
     textItemKey("assistant", item.data.text),
@@ -820,12 +820,12 @@ function LiveAssistantMessageRenderer({
   const splitImagePaths = translated === null ? item.data.imagePaths : undefined;
   const imagePathsRef = useRef<readonly string[] | undefined>(undefined);
   const imagePaths = useMemo(() => {
-    const next = splitImagePaths ?? replyImagePaths(imageSource, codexDirectives);
+    const next = splitImagePaths ?? replyImagePaths(imageSource, directives);
     const prev = imagePathsRef.current;
     if (prev && prev.length === next.length && prev.every((value, index) => value === next[index])) return prev;
     imagePathsRef.current = next;
     return next;
-  }, [splitImagePaths, imageSource, codexDirectives]);
+  }, [splitImagePaths, imageSource, directives]);
   const replyPaths = useReplyPaths(imagePaths, timestamp.getTime());
   // A path in the prose reveals like a path in a tool card: one daemon RPC,
   // relative to the agent's directory.
@@ -871,7 +871,7 @@ function LiveAssistantMessageRenderer({
       ) : (
         <PathContext.Provider value={replyPaths}>
           <SelectionTranslationScope agentId={agentId} kind="assistant_message" streaming={streaming}>
-            {inline ? <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={translated ?? revealed} originalText={item.data.text} codexDirectives={codexDirectives} warningCard={warningReply} firstBlock={wholeTranslated !== null || item.data.blockIndex === undefined || item.data.blockIndex === 0} listContinuation={wholeTranslated !== null ? false : item.data.listContinuation}>{(openingRuleMargin, replyGutter, replyProseAction, warningActionInset) => <MarkdownView replyProseAction={replyProseAction} codexDirectives={codexDirectives} assistantReply
+            {inline ? <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={translated ?? revealed} originalText={item.data.text} directives={directives} warningCard={warningReply} firstBlock={wholeTranslated !== null || item.data.blockIndex === undefined || item.data.blockIndex === 0} listContinuation={wholeTranslated !== null ? false : item.data.listContinuation}>{(openingRuleMargin, replyGutter, replyProseAction, warningActionInset) => <MarkdownView replyProseAction={replyProseAction} codexDirectives={codex} assistantReply
               text={translated ?? revealed}
               firstBlock={wholeTranslated !== null || item.data.blockIndex === undefined || item.data.blockIndex === 0}
               openingRuleMargin={openingRuleMargin}

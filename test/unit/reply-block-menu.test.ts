@@ -12,7 +12,7 @@ type View = NonNullable<State["view"]>;
 const actions = () => ({ copy: vi.fn(), quote: vi.fn(() => true), quoteFallback: vi.fn(), quoted: vi.fn(), quoteImagesFailed: vi.fn() });
 const state = (active: boolean, view: Partial<View> | null): State => ({ active, view: view as View | null, toggle: vi.fn() });
 const menu = (input: Partial<Parameters<typeof replyBlockMenu>[0]> = {}) => replyBlockMenu({
-  language: "zh", canQuote: true, selection: null, markdown: "这些 **grok** 进程都是 `daemon` 的子进程。", codexDirectives: false,
+  language: "zh", canQuote: true, selection: null, markdown: "这些 **grok** 进程都是 `daemon` 的子进程。", directives: false,
   translation: state(false, null), iconColor: "#737373", actions: actions(), ...input,
 });
 const rows = (sections: ReturnType<typeof replyBlockMenu>) => sections.flatMap((section) => section.items);

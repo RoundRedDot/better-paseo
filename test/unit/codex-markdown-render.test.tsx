@@ -16,6 +16,8 @@ const { blockSelectionText } = await import("../../client/components/markdown/re
 const { rangeText } = await import("../../client/components/markdown/render/table-range");
 const { firstLineCenter, firstLineSource } = await import("../../client/components/markdown/render/first-line");
 const { variantMetrics } = await import("../../client/components/markdown/render/styles");
+const { BROWSER_CARD_PADDING, BROWSER_LABEL_LINE_DROP } = await import("../../client/components/markdown/render/codex-metrics");
+const { StyleSheet } = await import("./helpers/rn-mock");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => { (globalThis as { __rnMockOS?: string }).__rnMockOS = undefined; });
 const colors = { surface0: "#ffffff", surface1: "#f6f6f7", surface2: "#ececee", border: "#e2e2e6",
@@ -153,4 +155,87 @@ describe("Codex messages", () => {
       } finally { act(() => tree.unmount()); }
     });
   }
+
+  for (const platform of ["web", "ios", "android"] as const) {
+    it(`renders browser-complete in a non-Codex assistant reply on ${platform}`, () => {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+      const tokens = buildThemeTokens(colors);
+      const text = '::browser-complete{title="Captured seven Alipay VPS screenshots"}\n\n::code-comment{title="Fix" file="/repo/a.ts"}';
+      let tree!: ReturnType<typeof TestRenderer.create>;
+      act(() => { tree = TestRenderer.create(<MarkdownView assistantReply text={text} tokens={tokens} variant="document" />); });
+      try {
+        expect(tree.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "codex-browser")).toHaveLength(1);
+        expect(tree.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "codex-review")).toHaveLength(0);
+        const rendered = JSON.stringify(tree.toJSON());
+        expect(rendered).toContain("Captured seven Alipay VPS screenshots");
+        if (platform !== "ios") expect(rendered).toContain("::code-comment");
+        expect(rendered).not.toContain("::browser-complete");
+      } finally { act(() => tree.unmount()); }
+    });
+
+    it(`draws a browser-complete marker appended after prose inline on ${platform}`, () => {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+      const tokens = buildThemeTokens(colors);
+      const text = 'Final reconciliation balances the records. ::browser-complete{title="Reconciled all eleven paid invoices"}';
+      let tree!: ReturnType<typeof TestRenderer.create>;
+      act(() => { tree = TestRenderer.create(<MarkdownView assistantReply text={text} tokens={tokens} variant="document" />); });
+      try {
+        expect(tree.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "codex-browser")).toHaveLength(0);
+        const rendered = JSON.stringify(tree.toJSON());
+        expect(rendered).toContain("Final reconciliation balances the records.");
+        expect(rendered).toContain("Reconciled all eleven paid invoices");
+        expect(rendered).not.toContain("::browser-complete");
+      } finally { act(() => tree.unmount()); }
+    });
+  }
+
+  it("styles the browser-complete card with its neutral icon tile, label and original title", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const tokens = buildThemeTokens(colors);
+    let tree!: ReturnType<typeof TestRenderer.create>;
+    act(() => { tree = TestRenderer.create(<MarkdownView assistantReply text={'::browser-complete{title="Captured seven Alipay VPS screenshots"}'} tokens={tokens} variant="document" />); });
+    try {
+      const card = tree.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "codex-browser");
+      expect(StyleSheet.flatten(card.props.style)).toMatchObject({ paddingVertical: BROWSER_CARD_PADDING, flexDirection: "row", alignItems: "flex-start" });
+      const icon = card.find((node) => (node.type as unknown) === "View" && node.props.testID === "codex-browser-icon");
+      expect(icon.findAll((node) => (node.type as unknown) === "Icon")[0]!.props).toMatchObject({ name: "AppWindow", size: 15 });
+      expect(JSON.stringify(tree.toJSON())).toContain("Captured seven Alipay VPS screenshots");
+    } finally { act(() => tree.unmount()); }
+  });
+
+  it("keeps quoted, inline-code and unfinished browser-complete text literal in an assistant reply", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const tokens = buildThemeTokens(colors);
+    for (const text of ['> ::browser-complete{title="Example"}', '`::browser-complete{title="Example"}`', '::browser-complete{title="unfinished']) {
+      let tree!: ReturnType<typeof TestRenderer.create>;
+      act(() => { tree = TestRenderer.create(<MarkdownView assistantReply text={text} tokens={tokens} variant="document" />); });
+      try {
+        expect(tree.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "codex-browser")).toHaveLength(0);
+        expect(JSON.stringify(tree.toJSON())).toContain("::browser-complete");
+      } finally { act(() => tree.unmount()); }
+    }
+  });
+
+  it("centers a reply's translation control on the browser card's label line", () => {
+    const tokens = buildThemeTokens(colors);
+    const metrics = variantMetrics("document", tokens.typography.content.size);
+    expect(firstLineCenter('::browser-complete{title="Done"}', { metrics, ruleHeight: 1, monoLineHeight: 20 }))
+      .toBe(BROWSER_CARD_PADDING + (metrics.bodyLineHeight - BROWSER_LABEL_LINE_DROP) / 2);
+  });
+
+  it("matches a fresh render across a streamed browser-complete reply from any provider", () => {
+    const tokens = buildThemeTokens(colors);
+    const text = 'Before\n\n::browser-complete{title="Finished"}\n\nAfter. ::browser-complete{title="Done"}';
+    let current!: ReturnType<typeof TestRenderer.create>;
+    act(() => { current = TestRenderer.create(<MarkdownView assistantReply text="" tokens={tokens} variant="document" streaming />); });
+    try {
+      for (let end = 1; end <= text.length; end++) {
+        let fresh!: ReturnType<typeof TestRenderer.create>;
+        const view = <MarkdownView assistantReply text={text.slice(0, end)} tokens={tokens} variant="document" streaming />;
+        act(() => { current.update(view); fresh = TestRenderer.create(view); });
+        expect(JSON.stringify(current.toJSON()), `prefix ${end}`).toBe(JSON.stringify(fresh.toJSON()));
+        act(() => fresh.unmount());
+      }
+    } finally { act(() => current.unmount()); }
+  });
 });

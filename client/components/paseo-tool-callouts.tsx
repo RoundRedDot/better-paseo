@@ -147,7 +147,7 @@ export function AgentStatusView({ data, tokens, raw = false, compact = false, tr
     {permission ? <PermissionAnswerNote tokens={tokens} /> : null}
     {permission?.requestId ? <PermissionRequestId requestId={permission.requestId} tokens={tokens} /> : null}
     {rest ? <AgentSection label={data.status === "finished" && !raw ? "Reply" : undefined} tokens={tokens}>
-      <AgentMarkdown testID="agent-status-body" text={rest} tokens={tokens} raw={raw} mobile={mobile} codexDirectives={codex} /></AgentSection> : null}
+      <AgentMarkdown testID="agent-status-body" text={rest} tokens={tokens} raw={raw} mobile={mobile} codexDirectives={codex} assistantReply={data.status === "finished" && !raw} /></AgentSection> : null}
   </View>;
 }
 
