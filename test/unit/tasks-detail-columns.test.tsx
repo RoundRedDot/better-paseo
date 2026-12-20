@@ -922,6 +922,23 @@ describe("detail message typography", () => {
     }
   });
 
+  it.each([[390, 844, 16], [844, 390, 20]])("uses the conversation size in the Android phone sheet at %ix%i with content %i", async (width, height, content) => {
+    vi.stubGlobal("__rnMockOS", "android");
+    vi.spyOn(Dimensions, "get").mockReturnValue({ width, height, scale: 2, fontScale: 1 });
+    const theme = { ...THEME, typography: { fontSize: { ui: 14, content } } };
+    const message = (text: string) => ({ prompt: { state: "ready" as const, text }, load() {} });
+    await act(async () => {
+      renderer = TestRenderer.create(<TaskDetailCards {...props(false)} theme={theme} columns={false} touch compact tabs scrollHeader sheetEdge
+        firstPrompt={message("# Title\n\nFirst paragraph")} humanMessage={message("Follow-up")} lastMessage={message("Reply")} />);
+    });
+    for (const id of ["detail-prompt", "detail-human", "detail-message"]) {
+      expect(host(renderer!.root, id).findByType(MarkdownView).props.size).toBe(content);
+    }
+    expect(host(renderer!.root, "detail-prompt-text").props.style).toMatchObject({
+      maxHeight: 10 * variantMetrics("document", content, true).bodyLineHeight,
+    });
+  });
+
   it.each([
     ["android", 1200, 800, true, true, 1],
     ["ios", 800, 1200, true, true, 1],

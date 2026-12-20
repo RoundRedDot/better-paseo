@@ -2168,7 +2168,8 @@ function TimelineTextBody(props: Inner & {
   const bridgeExpanded = bridgeHit ? !(bridgeSearchFold.query === query && bridgeSearchFold.closed) : bridgeOpen;
   if (!first) return null;
   const tabletSidebar = props.touch === true && props.tabs === true && Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter;
-  const font = Math.round(prose.typography.content.size * (tabletSidebar ? 1 : 0.9) * adjustment);
+  const androidPhoneSheet = Platform.OS === "android" && props.sheetEdge;
+  const font = Math.round(prose.typography.content.size * (tabletSidebar || androidPhoneSheet ? 1 : 0.9) * adjustment);
   const line = variantMetrics(preferences.markdownVariant, font, props.touch === true).bodyLineHeight;
   const small = F.sm;
   const prompt = first.prompt;
