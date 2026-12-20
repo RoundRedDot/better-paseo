@@ -318,8 +318,9 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
       key={props.tabs ? searchMessageKey(card) : undefined}
 
       chat={chat}
-      // Translation reads the agent on this plugin's server's daemon: not another host's.
-      translationAgentId={remoteCard(card) ? undefined : card.subagent ? card.parent?.id : card.id}
+      // Translation runs through this plugin's server (free service or the configured endpoint)
+      // and does not read the card's daemon, so another host's card translates too.
+      translationAgentId={card.subagent ? card.parent?.id ?? card.id : card.id}
       {...detailActions(board, card)}
       searchQuery={board.params.query}
       theme={props.theme}

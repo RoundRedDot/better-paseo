@@ -261,6 +261,7 @@ const DEFAULT_TASKS_SETTINGS = { ...STOCK_SETTINGS, enabled: true, board: { ...S
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { questionDialogStore } from "../../client/tasks/actions/question-dialog";
 import { SidebarFileBleed } from "../../client/details/file-preview";
+import { SelectionTranslationScope } from "../../client/translation/ui";
 
 // The bars are memoized: a rendered instance's type is the component inside the memo.
 const DesktopFilterBar = (DesktopFilterBarMemo as unknown as { type: React.ComponentType }).type;
@@ -8771,6 +8772,42 @@ describe("Tasks board, phone", () => {
       handle.workspaces = saved.workspaces;
       handle.providers = saved.providers;
       handle.labels = saved.labels;
+    }
+  });
+
+  it.each([false, true])("offers translation for another host's card details (phone: %s)", async (phone) => {
+    const handle = (data as unknown as { __handle: { lanes: Record<string, { id: string; cards: TaskCard[] }>; byId: Map<string, TaskCard> } }).__handle;
+    const saved = { lanes: handle.lanes, byId: handle.byId };
+    const base = handle.byId.get("sample-running")!;
+    const remote: TaskCard = { ...base, id: "remote-translation", host: { id: "srv-studio", label: "Studio", local: false, online: true } };
+    const lane = handle.lanes[remote.lane]!;
+    handle.lanes = { ...handle.lanes, [remote.lane]: { ...lane, cards: [remote, ...lane.cards.filter((card) => card.id !== base.id)] } };
+    handle.byId = new Map(handle.byId).set(remote.id, remote);
+    const timeline = paseo.agents.ref().timeline;
+    const read = vi.spyOn(timeline, "refetch").mockResolvedValue({
+      error: null,
+      entries: [
+        { seqStart: 0, timestamp: "2026-10-20T11:40:00.000Z", item: { type: "user_message", text: "Please check" } },
+        { seqStart: 1, timestamp: "2026-10-20T11:50:00.000Z", item: { type: "assistant_message", text: "Here is the reply" } },
+      ],
+      epoch: "test", endCursor: null, window: { nextSeq: 2 },
+    } as never);
+    const ref = vi.spyOn(paseo.agents, "ref").mockReturnValue({ timeline } as never);
+    try {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = phone ? "ios" : "web";
+      await act(async () => { renderer = TestRenderer.create(screen(phone)); });
+      layOut(phone ? 390 : 1600);
+      const card = cards().find((node) => node.props.card.id === remote.id)!;
+      await act(async () => { card.props.onSelect(card.props.card); });
+      for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); await vi.advanceTimersByTimeAsync(0); });
+      expect(hostsById("detail-message-translate")).toHaveLength(1);
+      expect(renderer!.root.findByType(TaskDetailCards).props.translationAgentId).toBe(remote.id);
+      expect(renderer!.root.findAllByType(SelectionTranslationScope).some((node) => node.props.agentId === remote.id)).toBe(true);
+    } finally {
+      handle.lanes = saved.lanes;
+      handle.byId = saved.byId;
+      read.mockRestore();
+      ref.mockRestore();
     }
   });
 
