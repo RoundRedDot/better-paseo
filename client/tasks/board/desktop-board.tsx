@@ -29,7 +29,7 @@ import { menuChrome } from "../../ui/menu/menu-model";
 import { DetailsSidebar } from "./details-sidebar";
 import { selectedCard, selectionReady, useSelectionGone } from "./selected-card";
 import { SidebarFileBleed } from "../../details/file-preview";
-import { BoardTips } from "../cards/card-hints";
+import { BoardTips, tipProps } from "../cards/card-hints";
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
 import { laneChurn } from "./lane-motion-plan";
 import { LaneSwap, useLaneSlide, useLaneWidth } from "./lane-resize";
@@ -1925,6 +1925,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
         <HoverPressable hoverTheme={theme}
           accessibilityRole="button"
           accessibilityLabel={strings.collapse}
+          {...tipProps(strings.collapseTip)}
           {...collapseTap.pressIn}
           onPress={collapseTap.tap(props.onToggle)}
           style={(hovered, pressed) => ({
