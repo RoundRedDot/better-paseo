@@ -34,10 +34,8 @@ function InlineBrowserComplete({ token, context }: { token: CodexToken; context:
   const { language } = useEnhancerPreferences();
   const zh = resolveLanguage(language) === "zh";
   const title = token.attrs.title ?? "";
-  return <ProseSpan selectable style={{ color: context.tokens.foregroundMuted }}>
-    {zh ? "浏览器操作已结束" : "Browser operation ended"}
-    <ProseSpan style={{ color: context.tokens.foreground }}>{` · ${title}`}</ProseSpan>
-  </ProseSpan>;
+  const label = zh ? "浏览器操作已结束" : "Browser operation ended";
+  return <ProseSpan selectable style={{ color: context.tokens.foregroundMuted }}>{title ? `${label} · ${title}` : label}</ProseSpan>;
 }
 
 /**

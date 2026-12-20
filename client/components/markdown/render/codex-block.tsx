@@ -10,13 +10,7 @@ import type { CodexToken } from "../codex";
 import type { RenderContext } from "./context";
 import { MarkdownProse } from "./prose";
 import { CodexFileGroup, CodexFollowups, CodexThreadNote, CodexWritingCard } from "./codex-cards";
-import {
-  BROWSER_CARD_PADDING,
-  BROWSER_ICON_BOX,
-  BROWSER_LABEL_LINE_DROP,
-  BROWSER_LABEL_SIZE_DROP,
-  BROWSER_TITLE_LINE_DROP,
-} from "./codex-metrics";
+import { BROWSER_ROW_PADDING } from "./codex-metrics";
 import { timelineCardSurface } from "../../../ui/timeline-card";
 import { TimelineToolbarContext } from "../../../ui/toolbar-button";
 import { inlineTranslationText, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, MarkdownCardTranslation, type InlineTranslationState } from "../../../translation/inline";
@@ -47,18 +41,9 @@ export function CodexBlock({ token, context, renderBody, renderTokens, open = fa
     const title = token.attrs.title ?? "";
     const label = zh ? "浏览器操作已结束" : "Browser operation ended";
     return <View testID="codex-browser" accessibilityLabel={`${label}: ${title}`}
-      style={[card, { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingHorizontal: 12, paddingVertical: BROWSER_CARD_PADDING },
-        !timeline && { alignSelf: "flex-start", maxWidth: "100%" }]}>
-      <View testID="codex-browser-icon" style={{ width: BROWSER_ICON_BOX, height: BROWSER_ICON_BOX, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: tokens.v2.surface2 }}>
-        <Icon name="AppWindow" size={15} color={tokens.foregroundMuted} />
-      </View>
-      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-        <Text selectable={false} style={{ color: tokens.foregroundMuted, fontFamily: tokens.fontUi,
-          fontSize: metrics.bodySize - BROWSER_LABEL_SIZE_DROP, lineHeight: metrics.bodyLineHeight - BROWSER_LABEL_LINE_DROP, fontWeight: "500" }}>
-          {label}
-        </Text>
-        <ProseText style={[textStyle, { lineHeight: metrics.bodyLineHeight - BROWSER_TITLE_LINE_DROP, fontWeight: "500" }]}>{title}</ProseText>
-      </View>
+      style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: BROWSER_ROW_PADDING }}>
+      <Icon name="AppWindow" size={15} color={tokens.foregroundMuted} />
+      <ProseText style={[muted, { flexShrink: 1 }]}>{title ? `${label} · ${title}` : label}</ProseText>
     </View>;
   }
   if (token.kind === "memory") return <View testID="codex-memory" style={{ gap: 8 }}>

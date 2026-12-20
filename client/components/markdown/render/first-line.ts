@@ -12,7 +12,7 @@ import { tableFirstLineCenter } from "./table";
 import { parseFeishuDecision } from "./feishu-decision";
 import { codeLanguage, isTextFence } from "./text";
 import { browserCompleteBlockTokenizer, codexBlockTokenizer, type CodexToken } from "../codex";
-import { BROWSER_CARD_PADDING, BROWSER_LABEL_LINE_DROP, fileRowFirstLineCenter, FOLLOWUP_HEIGHT, THREAD_NOTE_HEIGHT, WRITING_HEADER_HEIGHT } from "./codex-metrics";
+import { BROWSER_ROW_PADDING, fileRowFirstLineCenter, FOLLOWUP_HEIGHT, THREAD_NOTE_HEIGHT, WRITING_HEADER_HEIGHT } from "./codex-metrics";
 
 export interface FirstLineLayout {
   metrics: VariantMetrics;
@@ -164,7 +164,7 @@ function centerIn(tokens: readonly Token[], layout: FirstLineLayout, gap: number
         if (codex.kind === "citation") return offset + fileRowFirstLineCenter(metrics.bodyLineHeight);
         if (codex.kind === "followups") return offset + FOLLOWUP_HEIGHT / 2;
         if (codex.kind === "thread") return offset + THREAD_NOTE_HEIGHT / 2;
-        if (codex.kind === "browser") return offset + BROWSER_CARD_PADDING + (metrics.bodyLineHeight - BROWSER_LABEL_LINE_DROP) / 2;
+        if (codex.kind === "browser") return offset + BROWSER_ROW_PADDING + metrics.bodyLineHeight / 2;
         return offset + 13 + metrics.bodyLineHeight / 2;
       }
       default:

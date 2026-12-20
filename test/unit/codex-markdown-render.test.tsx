@@ -16,7 +16,7 @@ const { blockSelectionText } = await import("../../client/components/markdown/re
 const { rangeText } = await import("../../client/components/markdown/render/table-range");
 const { firstLineCenter, firstLineSource } = await import("../../client/components/markdown/render/first-line");
 const { variantMetrics } = await import("../../client/components/markdown/render/styles");
-const { BROWSER_CARD_PADDING, BROWSER_LABEL_LINE_DROP } = await import("../../client/components/markdown/render/codex-metrics");
+const { BROWSER_ROW_PADDING } = await import("../../client/components/markdown/render/codex-metrics");
 const { StyleSheet } = await import("./helpers/rn-mock");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => { (globalThis as { __rnMockOS?: string }).__rnMockOS = undefined; });
@@ -189,16 +189,21 @@ describe("Codex messages", () => {
     });
   }
 
-  it("styles the browser-complete card with its neutral icon tile, label and original title", () => {
+  it("styles the browser-complete marker as a single-line muted row", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const tokens = buildThemeTokens(colors);
     let tree!: ReturnType<typeof TestRenderer.create>;
     act(() => { tree = TestRenderer.create(<MarkdownView assistantReply text={'::browser-complete{title="Captured seven Alipay VPS screenshots"}'} tokens={tokens} variant="document" />); });
     try {
-      const card = tree.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "codex-browser");
-      expect(StyleSheet.flatten(card.props.style)).toMatchObject({ paddingVertical: BROWSER_CARD_PADDING, flexDirection: "row", alignItems: "flex-start" });
-      const icon = card.find((node) => (node.type as unknown) === "View" && node.props.testID === "codex-browser-icon");
-      expect(icon.findAll((node) => (node.type as unknown) === "Icon")[0]!.props).toMatchObject({ name: "AppWindow", size: 15 });
+      const row = tree.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "codex-browser");
+      const style = StyleSheet.flatten(row.props.style);
+      expect(style).toMatchObject({ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: BROWSER_ROW_PADDING });
+      expect(style.backgroundColor).toBeUndefined();
+      expect(style.borderWidth).toBeUndefined();
+      expect(style.borderRadius).toBeUndefined();
+      expect(style.paddingHorizontal).toBeUndefined();
+      expect(row.findAll((node) => node.props.testID === "codex-browser-icon")).toHaveLength(0);
+      expect(row.findAll((node) => (node.type as unknown) === "Icon")[0]!.props).toMatchObject({ name: "AppWindow", size: 15 });
       expect(JSON.stringify(tree.toJSON())).toContain("Captured seven Alipay VPS screenshots");
     } finally { act(() => tree.unmount()); }
   });
@@ -216,11 +221,11 @@ describe("Codex messages", () => {
     }
   });
 
-  it("centers a reply's translation control on the browser card's label line", () => {
+  it("centers a reply's translation control on the browser-complete row", () => {
     const tokens = buildThemeTokens(colors);
     const metrics = variantMetrics("document", tokens.typography.content.size);
     expect(firstLineCenter('::browser-complete{title="Done"}', { metrics, ruleHeight: 1, monoLineHeight: 20 }))
-      .toBe(BROWSER_CARD_PADDING + (metrics.bodyLineHeight - BROWSER_LABEL_LINE_DROP) / 2);
+      .toBe(BROWSER_ROW_PADDING + metrics.bodyLineHeight / 2);
   });
 
   it("matches a fresh render across a streamed browser-complete reply from any provider", () => {
