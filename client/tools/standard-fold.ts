@@ -35,6 +35,13 @@ export function foldedWorkVerb(item: FoldInput): WorkVerb | null {
   if (item.name.toLowerCase() === "apply_patch") return null;
   const detail = item.detail;
   switch (detail.type) {
+    case "unknown": {
+      if (item.name.toLowerCase() !== "edit") return null;
+      // Multi-file results represent one step without a single file-card path.
+      const output = detail.output as { details?: { perFileResults?: unknown } } | null;
+      const results = output?.details?.perFileResults;
+      return Array.isArray(results) && results.length > 1 ? "edit" : null;
+    }
     case "read": return pathOf(detail) ? "read" : null;
     case "edit": return pathOf(detail) ? "edit" : null;
     case "write": return pathOf(detail) ? "write" : null;
@@ -112,6 +119,7 @@ export function standardFoldActive(preferences: Pick<EnhancerPreferences,
  */
 export function foldsIntoWorkCard(item: FoldInput): boolean {
   if (item.status === "running") {
+    if (item.detail.type === "unknown") return false;
     const pending = foldedWorkVerb({ ...item, status: "completed" });
     return pending === "edit" || pending === "write";
   }

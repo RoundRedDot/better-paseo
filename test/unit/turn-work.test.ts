@@ -40,6 +40,22 @@ function setup(entries: TimelineEntry[]) {
 const flush = async () => { for (let index = 0; index < 5; index++) await Promise.resolve(); await new Promise((resolve) => setTimeout(resolve, 0)); };
 
 describe("turn work store", () => {
+  it("counts each multi-file edit once and keeps the original calls without changing file totals", async () => {
+    const batch = (id: string, paths: string[]) => tool(id, {
+      type: "unknown", input: {}, output: { details: { perFileResults: paths.map((path) => ({ path })) } },
+    }, "completed", "edit");
+    const calls = [edit("one", "a.ts"), batch("two", ["a.ts", "b.ts", "c.ts"]), batch("three", ["a.ts", "d.ts"])];
+    const { store } = setup([prompt(1, "t"), ...calls.map((item, i) => at(item, i + 2, "t")), reply(5, "done", "t")]);
+    const stop = store.retain(5000, "done");
+    await store.refresh();
+    const work = store.work(replyAnchor(5, "done"), ownsAll)!;
+    expect(work.steps.map((step) => step.item)).toEqual(calls);
+    expect(work.calls).toEqual(calls);
+    expect(work.toolCalls).toBe(3);
+    expect(work.files).toEqual([{ path: "a.ts", callIds: ["one"] }]);
+    stop();
+  });
+
   it("keeps edits on their own reply when a follow-up shares the runtime turn", async () => {
     const { store } = setup([prompt(1, "t"), at(edit("e1", "a.ts"), 2, "t"), reply(3, "a", "t"),
       prompt(4, "t"), at(edit("e2", "b.ts"), 5, "t"), reply(6, "b", "t")]);
