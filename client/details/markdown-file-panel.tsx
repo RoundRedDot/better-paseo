@@ -11,7 +11,7 @@ import { registerDocumentPanel, type DocumentProps } from "./text-file-panel";
 export function registerMarkdownFilePanel(client: unknown) {
   return registerDocumentPanel(client, {
     id: "markdown-preview",
-    title: "Better Paseo Markdown",
+    title: "Markdown",
     files: { extensions: [...MARKDOWN_EXTENSIONS] },
     maxMiB: 5,
     Content: MarkdownContent,

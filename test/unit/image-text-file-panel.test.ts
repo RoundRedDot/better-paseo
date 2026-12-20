@@ -50,7 +50,7 @@ vi.mock("../../client/components/image-viewer", () => ({ ImageViewer: () => null
 it.each(["web", "ios", "android"])("offers image and text viewers without expanding chat permissions on %s", (os) => {
   platform.__rnMockOS = os;
   const remove = vi.fn();
-  type Panel = { id: string; files: { extensions: string[]; filenames?: string[] }; Component: React.ComponentType<any> };
+  type Panel = { id: string; title: string; files: { extensions: string[]; filenames?: string[] }; Component: React.ComponentType<any> };
   const addFilePanel = vi.fn((_panel: Panel) => remove);
   const cleanup = registerImageFilePanel({ addFilePanel });
   const cleanupText = registerTextFilePanel({ addFilePanel });
@@ -59,6 +59,14 @@ it.each(["web", "ios", "android"])("offers image and text viewers without expand
   expect(text.files).toEqual({ extensions: ["json", "csv", "tsv", "mermaid", "mmd"] });
   const other = [registerPdfFilePanel, registerHtmlFilePanel, registerMarkdownFilePanel].map(register => register({ addFilePanel }));
   const all = addFilePanel.mock.calls.map(([panel]) => panel.files);
+  expect(addFilePanel.mock.calls.map(([panel]) => [panel.id, panel.title])).toEqual([
+    ["image-preview", "Image"],
+    ...(os === "web" ? [] : [["svg-preview", "SVG"]]),
+    ["text-preview", "Text"],
+    ["pdf-preview", "PDF"],
+    ["html-preview", "HTML"],
+    ["markdown-preview", "Markdown"],
+  ]);
   expect(all.flatMap(files => files.filenames ?? [])).toEqual([]);
   expect(all.flatMap(files => files.extensions).sort()).toEqual([
     "avif", "bmp", "csv", "gif", "htm", "html", "ico", "jpeg", "jpg", "json", "markdown",

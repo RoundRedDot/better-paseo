@@ -25,7 +25,7 @@ export function registerHtmlFilePanel(client: unknown) {
   const useFileText = pluginClient.useFileText as UseFileText;
   const unregister: () => void = client.addFilePanel({
     id: "html-preview",
-    title: "Better Paseo HTML",
+    title: "HTML",
     icon: "FileText",
     files: { extensions: ["html", "htm"] },
     Component(props: PanelProps) {

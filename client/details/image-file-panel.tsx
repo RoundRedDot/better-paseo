@@ -34,7 +34,7 @@ export function registerImageFilePanel(client: unknown) {
   if (!useFileUrl) return;
   const web = Platform.OS === "web";
   const removeImage = client.addFilePanel({
-    id: "image-preview", title: "Better Paseo Image", icon: "Image",
+    id: "image-preview", title: "Image", icon: "Image",
     files: { extensions: [...IMAGE_EXTENSIONS].filter(ext => web || ext !== "svg") },
     Component({ file, theme }: { file: { path: string }; theme: PluginTheme }) {
       const preferences = useEnhancerPreferences();
@@ -50,7 +50,7 @@ export function registerImageFilePanel(client: unknown) {
   // Native Image cannot decode SVG. Use an image document to keep SVG scripts inert.
   const Frame = hostHtmlFrame();
   const removeSvg = !web && Frame ? registerDocumentPanel(client, {
-    id: "svg-preview", title: "Better Paseo SVG", files: { extensions: ["svg"] },
+    id: "svg-preview", title: "SVG", files: { extensions: ["svg"] },
     Content({ text }) {
       return <Frame fill scrollEnabled html={`<!doctype html><style>body{margin:0}img{width:100%;height:100vh;object-fit:contain}</style><img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}">`} />;
     },

@@ -102,7 +102,7 @@ function PlainText({ text, tokens }: DocumentProps) {
 export function registerTextFilePanel(client: unknown) {
   return registerDocumentPanel(client, {
     maxMiB: TEXT_PREVIEW_MIB,
-    id: "text-preview", title: "Better Paseo Text",
+    id: "text-preview", title: "Text",
     files: { extensions: ["json", "csv", "tsv", "mermaid", "mmd"] },
     Content: TextContent,
   });
