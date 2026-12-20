@@ -1,6 +1,6 @@
 import { pluginRoot } from "../../components/focus-ring";
 import { surfaceProps } from "../../components/view-props";
-import React, { type ComponentType, useCallback, useRef, useState } from "react";
+import React, { type ComponentType, useCallback, useContext, useRef, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, View, type ViewProps } from "react-native";
 import * as ui from "@getpaseo/plugin/client/ui";
 import { useHover } from "../../ui/use-hover";
@@ -18,6 +18,7 @@ import { contextRatio } from "./format";
 import { modeIcon, THINKING_ICON } from "./mode-icons";
 import { tipChrome } from "./panel";
 import type { TaskTokens } from "./tokens";
+import { SidebarFileBleed, SidebarFileBleedContext, SidebarFilePanel } from "../../details/file-preview";
 
 // The build SDK predates Paseo 0.20. Only the host owns the conversation.
 interface ChatFacts {
@@ -120,6 +121,10 @@ export function DetailChat(props: {
   const tabLabel = zh ? "打开标签页" : "Open in tab";
   const hint = zh ? "对话预览 · 不自动标为已读" : "Preview · Keeps unread status";
   const rootProps = phone ? pluginRoot : surfaceProps(pluginRoot, sidebarPreview);
+  const bleed = useContext(SidebarFileBleedContext);
+  // The board's own panel sits underneath this preview inside a modal, a board
+  // sheet or a floating sidebar: its links open a drawer of their own on top.
+  const ownDrawer = phone || !bleed || bleed.inPlace === true;
   const content = (
     <View {...rootProps} ref={pageRef} testID="detail-chat-page" style={{ flex: 1, minHeight: 0, backgroundColor: phone ? tokens.card.background : undefined }}>
       <View style={{ flexDirection: "row", alignItems: "center", zIndex: 1, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
@@ -156,7 +161,10 @@ export function DetailChat(props: {
       {phone && Platform.OS === "web" ? <BoardTips root={pageRef} theme={props.theme} color={tokens.foreground} /> : null}
     </View>
   );
-  if (!phone) return content;
+  const framed = ownDrawer
+    ? <SidebarFileBleed insets={{ left: 0, right: 0 }}><SidebarFilePanel taskId={`${hostId}\u0000${card.id}`}>{content}</SidebarFilePanel></SidebarFileBleed>
+    : content;
+  if (!phone) return framed;
   const backKey = Platform.OS === "web" ? {
     onKeyDown(event: React.KeyboardEvent<HTMLElement>) {
       if (event.key !== "Backspace" || event.defaultPrevented || event.nativeEvent.isComposing || event.repeat) return;
@@ -171,7 +179,7 @@ export function DetailChat(props: {
   return (
     <Modal {...backKey} visible statusBarTranslucent animationType="slide" onRequestClose={onBack} testID="detail-chat-modal">
       <SafeInset style={{ flex: 1, backgroundColor: tokens.card.background }}>
-        <View style={{ flex: 1, paddingBottom: androidContentBottomPad(0) }}>{content}</View>
+        <View style={{ flex: 1, paddingBottom: androidContentBottomPad(0) }}>{framed}</View>
       </SafeInset>
     </Modal>
   );

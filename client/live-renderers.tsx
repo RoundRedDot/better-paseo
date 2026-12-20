@@ -69,7 +69,7 @@ import { isImagePath, readShownImage, useImageFile } from "./image-file";
 import { imageRpc } from "../shared/image-rpc";
 import { classifyTool } from "./tools/classify";
 import { defaultToolExpanded, toolDisclosureKey } from "./tools/disclosure";
-import { PathContext, usePathContextValue } from "./ui/path-text";
+import { PathContext, useAgentPathContext } from "./ui/path-text";
 import { probeCard, textItemKey } from "./debug/perf";
 import { SelectionTranslationScope } from "./translation/ui";
 import { inlineTranslationLoading, inlineTranslationStreaming, inlineTranslationText, InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "./translation/inline";
@@ -256,7 +256,7 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
     [revealPath, toast],
   );
   // Roots for relative paths (plan §3.9): workspace, project, agent cwd.
-  const pathContext = usePathContextValue(agentId, handleRevealPath);
+  const pathContext = useAgentPathContext(agentId, handleRevealPath);
   pathCwdRef.current = pathContext.cwd;
 
   // The dock has no access to the job manager, so the timeline is its only
@@ -1381,8 +1381,10 @@ export function LiveTodoRenderer(props: PluginTimelineItemProps<LiveTodoPayload>
   </BlockPlacement>;
 }
 
-function AgentPaths({ agentId, children }: { agentId: string; children: React.ReactNode }) {
-  return <PathContext.Provider value={usePathContextValue(agentId)}>{children}</PathContext.Provider>;
+function AgentPaths({ agentId, hostId, children }: { agentId: string; hostId?: string; children: React.ReactNode }) {
+  const paths = useAgentPathContext(agentId);
+  const scoped = useMemo(() => (hostId && paths.hostId !== hostId ? { ...paths, hostId } : paths), [paths, hostId]);
+  return <PathContext.Provider value={scoped}>{children}</PathContext.Provider>;
 }
 
 export function LiveAssistantRenderer(props: PluginTimelineItemProps<LiveAssistantPayload>) {
@@ -1391,7 +1393,7 @@ export function LiveAssistantRenderer(props: PluginTimelineItemProps<LiveAssista
   // The agent's directory, so a relative path in the reply (a link, or inline
   // code) resolves to the file it names and can open in the details panel.
   return <BlockPlacement agentId={props.agentId} timestamp={props.timestamp} kind="activity">
-    <AgentPaths agentId={props.agentId}>
+    <AgentPaths agentId={props.agentId} hostId={props.host?.id}>
       <ChatActions source={props}><AssistantMemo {...props} /></ChatActions>
     </AgentPaths>
   </BlockPlacement>;

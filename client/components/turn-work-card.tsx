@@ -28,7 +28,7 @@ import { scrollEdgeShadow } from "../ui/tokens/float";
 import { RunningDot } from "../ui/running-dot";
 import { HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext } from "../ui/hover-preview";
 import { TextZoomContext } from "../ui/text-zoom";
-import { PathContext, usePathContextValue } from "../ui/path-text";
+import { PathContext, useAgentPathContext } from "../ui/path-text";
 import { formatPath, shortenHome } from "../paths/format-path";
 import { useEnhancerPreferences } from "../preferences";
 import { useDisclosure } from "../state/disclosure-store";
@@ -697,8 +697,7 @@ function WorkSteps({ agentId, at, calls, callKinds: kindList, kinds, filterKey, 
   if (floor.layoutKey !== layoutKey) setFloor({ filter, layoutKey, height: 0 });
   else if (floor.filter !== filter) setFloor({ filter, layoutKey, height: measured });
   const onListLayout = useCallback((event: LayoutChangeEvent) => setMeasured(event.nativeEvent.layout.height), []);
-  const outerPathContext = useContext(PathContext);
-  const pathContext = usePathContextValue(agentId, outerPathContext.reveal);
+  const pathContext = useAgentPathContext(agentId);
   const placement = useMemo(() => ({ agentId, at, kind: "tool" as const }), [agentId, at]);
   const stripe = tokens.row.stripe;
   let shownIndex = 0;
@@ -779,8 +778,7 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
   const [expanded, setExpanded] = useState(false);
   const [inlinePath, setInlinePath] = useState<string | null>(null);
   // Paths read relative to the workspace, as a tool row's do.
-  const outerPathContext = useContext(PathContext);
-  const pathContext = usePathContextValue(agentId, outerPathContext.reveal);
+  const pathContext = useAgentPathContext(agentId);
   // A path opens the whole file from here, as a tool row's path does.
   const placement = useMemo(() => ({ agentId, at, kind: "tool" as const }), [agentId, at]);
   const items = useMemo(() => new Map(work.steps.map((step) => [step.callId, step.item])), [work.steps]);
@@ -958,8 +956,7 @@ function Stat({ count, tokens }: { count: { added: number; removed: number }; to
 const FileChanges = memo(function FileChanges({ agentId, at, calls, tokens, compact }: {
   agentId: string; at: number; calls: readonly ToolCallTimelineItem[]; tokens: ExtendedThemeTokens; compact: boolean;
 }) {
-  const outerPathContext = useContext(PathContext);
-  const pathContext = usePathContextValue(agentId, outerPathContext.reveal);
+  const pathContext = useAgentPathContext(agentId);
   const placement = useMemo(() => ({ agentId, at, kind: "tool" as const }), [agentId, at]);
   const views = useMemo(() => calls.map(viewOf), [calls]);
   const resolvePath = useCallback((path: string) => formatPath(path, pathContext).absolutePath, [pathContext]);
@@ -978,8 +975,7 @@ const FileChanges = memo(function FileChanges({ agentId, at, calls, tokens, comp
 function InlineFileChanges({ agentId, file, items, tokens, compact }: {
   agentId: string; file: WorkFile; items: ReadonlyMap<string, ToolCallTimelineItem>; tokens: ExtendedThemeTokens; compact: boolean;
 }) {
-  const outerPathContext = useContext(PathContext);
-  const pathContext = usePathContextValue(agentId, outerPathContext.reveal);
+  const pathContext = useAgentPathContext(agentId);
   const views = useMemo(() => file.callIds.map((callId) => items.get(callId))
     .filter((item): item is ToolCallTimelineItem => Boolean(item)).map(viewOf), [file, items]);
   return (

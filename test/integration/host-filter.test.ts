@@ -280,4 +280,57 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the host filter, in the rea
     }
   }, 360_000);
 
+  it("opens a file link in another host's task conversation preview on that host", async () => {
+    await installDirectoryPlugin(b, path.resolve(__dirname, "footer-provider"), "bp-footer");
+    // The user's deployments carry Better Paseo on every host, so the second host's own copy draws its timeline rows.
+    await paseo(["plugin", "install", plugin, "--home", b.home], 600_000);
+    await b.restart();
+    const remoteCwd = path.join(b.home, "remote-work");
+    fs.mkdirSync(remoteCwd, { recursive: true });
+    const report = "remote-report.md";
+    fs.writeFileSync(path.join(remoteCwd, report), "# Remote report\n\nBody from the second host");
+    const remote = await connect(b.host);
+    let agentId: string;
+    try {
+      agentId = (await remote.api.agents.create({
+        config: { provider: "bp-footer/footer" }, cwd: remoteCwd, title: "Remote file link",
+        prompt: "reply:见[报告](remote-report.md) runcmd:60000",
+      })).id;
+    } finally {
+      await remote.close();
+    }
+    const second = await connectPage(browser, web.url, b.host);
+    const entry = {
+      ...(await second.page.evaluate(() => JSON.parse(localStorage.getItem("@paseo:daemon-registry") ?? "[]")[0])),
+      label: "Second host",
+    };
+    await second.page.context().close();
+    const { page, serverId, errors } = await connectPage(browser, web.url, a.host, { width: 1600, height: 1000 });
+    try {
+      await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
+      await allowPlugin(page, 60_000);
+      await page.evaluate((entry) => {
+        const registry = JSON.parse(localStorage.getItem("@paseo:daemon-registry") ?? "[]");
+        registry.push(entry);
+        localStorage.setItem("@paseo:daemon-registry", JSON.stringify(registry));
+      }, entry);
+      await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+      await allowPlugin(page, 10_000);
+      const card = page.getByTestId(`task-card-${agentId}`);
+      await card.waitFor({ timeout: 120_000 });
+      await card.click();
+      await page.getByTestId("detail-chat-open").click({ timeout: 10_000 });
+      const chat = page.getByTestId("detail-chat");
+      const link = chat.getByRole("link", { name: path.join(remoteCwd, report), exact: true });
+      await link.waitFor({ timeout: 30_000 });
+      await link.click();
+      const floating = page.getByTestId("sidebar-file-panel").getByTestId("details-floating");
+      await floating.waitFor({ timeout: 5_000 });
+      await floating.getByText("Remote report", { exact: true }).waitFor({ timeout: 5_000 });
+      expect(errors).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  }, 240_000);
+
 });

@@ -81,6 +81,21 @@ export function PathProvider({
   return <PathContext.Provider value={value}>{children}</PathContext.Provider>;
 }
 
+/**
+ * The path context for a timeline row's agent. Another host's paths (the
+ * all-hosts board's task sidebar) stay foreign: reading them through the
+ * local agent would target the wrong machine. A local row uses the host
+ * hooks, keeping any reveal the enclosing panel passed down.
+ */
+export function useAgentPathContext(
+  agentId: string,
+  reveal?: (absolutePath: string, onMissing?: () => void) => void,
+): PathContextValue {
+  const outer = useContext(PathContext);
+  const local = usePathContextValue(agentId, reveal ?? outer.reveal);
+  return useMemo(() => (outer.foreign ? outer : local), [outer, local]);
+}
+
 /** Full path appears after the pointer rests this long (plan §3.9 item 4). */
 const TOOLTIP_DELAY_MS = 400;
 const BUDGET = { desktop: 72, compact: 40 } as const;

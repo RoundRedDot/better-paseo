@@ -20,6 +20,8 @@ export interface PathContextValue {
    */
   foreign?: boolean;
   remoteHostId?: string;
+  /** The host whose plugin runtime drew these paths. */
+  hostId?: string;
 }
 
 const NO_ROOTS: PathContextValue = { roots: [], mode: "relative" };

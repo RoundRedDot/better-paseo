@@ -66,7 +66,7 @@ vi.mock("../../client/timeline-order", () => ({
 vi.mock("../../client/host-row-gap", () => ({ useHostStacksRows: () => false }));
 vi.mock("../../client/ui/path-text", async () => {
   const ReactModule = await import("react");
-  return { PathContext: ReactModule.createContext(null), usePathContextValue: () => ({ roots: [], cwd: null, mode: "relative" }) };
+  return { PathContext: ReactModule.createContext(null), usePathContextValue: () => ({ roots: [], cwd: null, mode: "relative" }), useAgentPathContext: () => ({ roots: [], cwd: null, mode: "relative" }) };
 });
 vi.mock("../../client/image-file", () => ({ isImagePath: () => false, useImageFile: () => null }));
 vi.mock("../../client/tools/classify", () => ({ classifyTool: () => ({ title: "Read", tool: "read", status: "completed", filePath: null }) }));

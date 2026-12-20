@@ -216,6 +216,33 @@ describe("file links in the timeline", () => {
     React.createElement(PathContext.Provider, { value: { roots: [], cwd: "/repo", mode: "relative", foreign: true, remoteHostId: host } },
       React.createElement(MarkdownView, { text: "[Page](file:///repo/page.html) `internal/bridge/config.go` [Archive](/repo/app.zip)", tokens, variant: "document" })));
 
+  it("opens another host's task link in the task sidebar drawer through the bridge", async () => {
+    platform.__rnMockOS = "web";
+    state.hover = true;
+    updateEnhancerPreferences({ blockDetails: true });
+    state.read.mockResolvedValueOnce({ path: "/remote/report.md", text: "# Remote report\n\nBridge body", bytes: 28, error: null });
+    let taskPanel!: ReturnType<typeof TestRenderer.create>;
+    let remoteRow!: ReturnType<typeof TestRenderer.create>;
+    act(() => { taskPanel = TestRenderer.create(React.createElement(SidebarFilePanel, { taskId: "secondary\u0000remote-agent" }, React.createElement("SidebarChildren"))); });
+    try {
+      act(() => {
+        remoteRow = TestRenderer.create(
+          React.createElement(PathContext.Provider, { value: { roots: [], cwd: "/remote", mode: "relative", hostId: "secondary", agentId: "remote-agent" } },
+            React.createElement(BlockPlacementContext.Provider, { value: { agentId: "remote-agent", at: 1, kind: "activity" } },
+              React.createElement(MarkdownView, { text: "[报告](report.md)", tokens, variant: "document" }))));
+      });
+      const link = remoteRow.root.findAll((node) => node.props.accessibilityRole === "link" && node.props.accessibilityLabel === "/remote/report.md")[0]!;
+      await act(async () => { link.props.onPress(); });
+      expect(state.read).toHaveBeenCalledWith({ cwd: "/remote", path: "/remote/report.md" });
+      const panel = taskPanel.root.findAllByProps({ testID: "sidebar-file-panel" })[0]!;
+      expect(texts(panel)).toContain("Remote report");
+      expect(texts(panel)).toContain("Bridge body");
+    } finally {
+      act(() => remoteRow?.unmount());
+      act(() => taskPanel.unmount());
+    }
+  });
+
   it.each(["web", "ios", "android"])("previews HTML and code files on its task host on %s", async (os) => {
     platform.__rnMockOS = os;
     state.hover = os === "web";

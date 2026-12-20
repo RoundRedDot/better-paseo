@@ -94,6 +94,50 @@ function readErrorAction(errorKind: TextFileErrorKind | null, onMissing?: () => 
 const SidebarFileContext = createContext<SidebarOpen | null>(null);
 
 /**
+ * A task from another host draws its timeline with that host's plugin
+ * runtime, whose React contexts are separate instances from the task
+ * sidebar's. Through this window-wide registry its file links reach the
+ * sidebar drawer of the task showing it and read the file from that host.
+ */
+type RemoteTextRead = (input: { cwd: string; path: string }) => Promise<TextFileReply>;
+interface TaskSidebarFileRequest {
+  hostId: string;
+  agentId: string;
+  path: string;
+  cwd: string;
+  tokens: FilePreviewContext["tokens"];
+  /** Reads on the host that drew the link (its plugin runtime owns that RPC). */
+  read: RemoteTextRead;
+  onMissing?: () => void;
+  onUnreadable?: () => void;
+}
+type TaskSidebarFileOpener = (request: TaskSidebarFileRequest) => boolean;
+const TASK_SIDEBAR_FILE_OPENERS = Symbol.for("better-paseo.task-sidebar-file-openers");
+type TaskSidebarFileRegistry = {
+  byTask: Map<string, Set<TaskSidebarFileOpener>>;
+  readers: Map<string, (serverId: string, input: { cwd: string; path: string }) => Promise<TextFileReply>>;
+};
+
+function taskSidebarRegistry(): TaskSidebarFileRegistry {
+  const store = globalThis as Record<symbol, TaskSidebarFileRegistry | undefined>;
+  let registry = store[TASK_SIDEBAR_FILE_OPENERS];
+  if (!registry) {
+    registry = { byTask: new Map(), readers: new Map() };
+    store[TASK_SIDEBAR_FILE_OPENERS] = registry;
+  }
+  return registry;
+}
+
+function openTaskSidebarFile(request: TaskSidebarFileRequest): boolean {
+  const openers = taskSidebarRegistry().byTask.get(`${request.hostId}\u0000${request.agentId}`);
+  if (!openers) return false;
+  for (const opener of [...openers].reverse()) {
+    if (opener(request)) return true;
+  }
+  return false;
+}
+
+/**
  * The side insets of the column around the task details (the desktop
  * sidebar's room for its resize handle and scroll bar). The file page
  * reaches over them, edge to edge with the column.
@@ -134,10 +178,45 @@ export function SidebarFilePanel({ taskId = null, children }: { taskId?: string 
   }, [taskId]);
   const file = selection.taskId === taskId ? selection.file : null;
   const panelRef = useRef<View>(null);
+  const markerRef = useRef<View>(null);
   const bleed = useContext(SidebarFileBleedContext);
   const shown = file !== null;
   useEffect(() => shown ? bindSidebarFileEscape(panelRef.current, close) : undefined, [shown, close]);
+  useEffect(() => {
+    if (!taskId) return;
+    const [hostId, agentId] = taskId.split("\u0000");
+    if (!hostId || !agentId) return;
+    const key = `${hostId}\u0000${agentId}`;
+    const registry = taskSidebarRegistry();
+    let openers = registry.byTask.get(key);
+    if (!openers) registry.byTask.set(key, openers = new Set());
+    let reader: ((serverId: string, input: { cwd: string; path: string }) => Promise<TextFileReply>) | undefined;
+    const opener: TaskSidebarFileOpener = (request) => {
+      if (request.hostId !== hostId || request.agentId !== agentId) return false;
+      if (Platform.OS === "web") {
+        const node = markerRef.current as unknown as { getClientRects?: () => { length: number } } | null;
+        if (node?.getClientRects && node.getClientRects().length === 0) return false;
+      }
+      reader = (_serverId, input) => request.read(input);
+      registry.readers.set(hostId, reader);
+      const load = loadTextFile(request.path, (next) => request.read({ cwd: request.cwd, path: next }), hostId);
+      open(
+        { path: request.path, context: { tokens: request.tokens, onRevealPath: undefined }, reveal: undefined, bundle: false, remoteHostId: hostId },
+        load,
+        request.onMissing,
+        request.onUnreadable,
+      );
+      return true;
+    };
+    openers.add(opener);
+    return () => {
+      openers!.delete(opener);
+      if (openers!.size === 0) registry.byTask.delete(key);
+      if (reader && registry.readers.get(hostId) === reader) registry.readers.delete(hostId);
+    };
+  }, [taskId, open]);
   return <SidebarFileContext.Provider value={open}>
+    <View ref={markerRef} pointerEvents="none" style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} />
     {children}
     {file && (bleed && !bleed.inPlace
       ? <SidebarFileDrawer key={file.path} file={file} close={close} bleed={bleed} panelRef={panelRef} />
@@ -213,7 +292,11 @@ function SidebarFileDrawer({ file, close, bleed, panelRef }: {
 function SidebarFileShell({ file, close, detent }: { file: SidebarFile; close(): void; detent?: Detent }) {
   const tokens = zoomTokens(file.context.tokens, 0);
   const capabilities = useInputCapabilities();
-  const paths = useContext(PathContext);
+  const outerPaths = useContext(PathContext);
+  const paths = useMemo(
+    () => (file.remoteHostId ? { ...outerPaths, foreign: true, remoteHostId: file.remoteHostId, home: undefined, reveal: undefined } : outerPaths),
+    [outerPaths, file.remoteHostId],
+  );
   const fallbackHome = useHomeDirectory(paths.home === undefined && !paths.foreign);
   const home = file.remoteHostId ? undefined : paths.home ?? fallbackHome;
   const read = useTextFile(file.path, file.remoteHostId);
@@ -248,6 +331,7 @@ function SidebarFileShell({ file, close, detent }: { file: SidebarFile; close():
     wrap: { on: wrapOn, toggle: toggleWrap, tokens }, setBodyScrolled,
   }), [close, wrapOn, toggleWrap, tokens]);
   return <DetailsShellContext.Provider value={shell}>
+    <PathContext.Provider value={paths}>
     <PreviewChromeContext.Provider value="details">
       <PreviewActionsContext.Provider value={actions}>
         <DetailsBodyScrolledContext.Provider value={bodyScrolled}>
@@ -259,6 +343,7 @@ function SidebarFileShell({ file, close, detent }: { file: SidebarFile; close():
         </DetailsBodyScrolledContext.Provider>
       </PreviewActionsContext.Provider>
     </PreviewChromeContext.Provider>
+    </PathContext.Provider>
   </DetailsShellContext.Provider>;
 }
 
@@ -371,6 +456,8 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   // A link inside the details panel keeps the view it was pressed in, for Back.
   const inPanel = useContext(DetailsShellContext) !== null;
   const paths = useContext(PathContext);
+  const bridgeHost = !sidebar && !paths.foreign ? paths.hostId : undefined;
+  const bridgeAgent = bridgeHost ? paths.agentId : undefined;
   const capabilities = useInputCapabilities();
   const { blockDetails } = useEnhancerPreferences();
   const fallbackHome = useHomeDirectory((sidebar !== null || (placement !== null && blockDetails)) && paths.home === undefined);
@@ -410,10 +497,11 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       pending.current = null;
     }
   }, []);
-  if (!sidebar && (!placement || !blockDetails)) return null;
+  if (!sidebar && (!placement || !blockDetails) && !(bridgeHost && bridgeAgent)) return null;
   if (paths.foreign) {
     const { remoteHostId, cwd = "" } = paths;
-    if (!sidebar || !remoteHostId || !readHost) return null;
+    const remoteRead = readHost ?? (remoteHostId ? taskSidebarRegistry().readers.get(remoteHostId) : undefined);
+    if (!sidebar || !remoteHostId || !remoteRead) return null;
     const htmlAllowed = hostHtmlFrame() !== null;
     if (knownPath !== undefined) {
       const file = previewTarget(knownPath, cwd, false);
@@ -423,7 +511,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       const file = previewTarget(target, cwd, false);
       if (!file || (isHtmlPath(file.path) && !htmlAllowed)) return false;
       const path = resolveLocalLink(file.path, cwd);
-      const load = loadTextFile(path, (next) => readHost(remoteHostId, { cwd, path: next }), remoteHostId);
+      const load = loadTextFile(path, (next) => remoteRead(remoteHostId, { cwd, path: next }), remoteHostId);
       sidebar({ path, context, remoteHostId, reveal: undefined, bundle: false }, load, onMissing, onUnreadable);
       return true;
     };
@@ -450,6 +538,11 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
     if (!fileTarget) return false;
     const { path: targetPath, lines, pdf } = fileTarget;
     const absolutePath = home && targetPath.startsWith("~/") ? home + targetPath.slice(1) : targetPath;
+    if (bridgeHost && bridgeAgent && !pdf && previewsAsText(absolutePath) && openTaskSidebarFile({
+      hostId: bridgeHost, agentId: bridgeAgent, path: absolutePath, cwd, tokens: context.tokens,
+      read: (input) => read({ ...input, ...(searchWorkspaceDirectory && { workspaceDirectory: searchWorkspaceDirectory }) }),
+      onMissing, onUnreadable,
+    })) return true;
     if (sidebar) {
       if (pdf) return false;
       const path = resolveLocalLink(absolutePath, cwd);

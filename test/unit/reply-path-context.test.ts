@@ -40,7 +40,10 @@ vi.mock("../../client/components/selection-actions", () => ({ useSelectionAction
 const paths = vi.hoisted(() => ({ context: null as React.Context<import("../../client/ui/path-text").PathContextValue> | null }));
 vi.mock("../../client/components/markdown/markdown-view", async () => {
   const rn = await import("./helpers/rn-mock");
-  return { MarkdownView: () => React.createElement(rn.Text, null, `cwd=${useContext(paths.context!).cwd}`) };
+  return { MarkdownView: () => {
+    const value = useContext(paths.context!);
+    return React.createElement(rn.Text, null, `cwd=${value.cwd} foreign=${value.foreign === true} host=${value.remoteHostId ?? ""} hostId=${value.hostId ?? ""}`);
+  } };
 });
 
 const { LiveAssistantRenderer } = await import("../../client/live-renderers");
@@ -63,6 +66,28 @@ it("gives a reply the agent's directory for its paths", async () => {
   try {
     const shown = renderer.root.findAllByType("Text" as never).map((node) => String(node.props.children ?? "")).join("|");
     expect(shown).toContain("cwd=/repo");
+  } finally {
+    act(() => renderer.unmount());
+  }
+});
+
+it("keeps another host's paths when a reply is drawn inside a foreign task sidebar", async () => {
+  let renderer!: ReturnType<typeof TestRenderer.create>;
+  const foreign = { roots: [], cwd: "/remote/repo", mode: "relative" as const, foreign: true, remoteHostId: "secondary" };
+  await act(async () => {
+    renderer = TestRenderer.create(React.createElement(paths.context!.Provider, { value: foreign },
+      React.createElement(LiveAssistantRenderer, {
+        agentId: "reply-paths", theme, host: { id: "secondary", label: "Second" }, layout: { platform: "web", compact: false },
+        timestamp: new Date(1000), item: { type: "plugin", kind: "omp-assistant", version: 1,
+          data: { text: "[Report](report.md)", phase: "complete" } },
+      } as unknown as PluginTimelineItemProps<never>)));
+  });
+  try {
+    const shown = renderer.root.findAllByType("Text" as never).map((node) => String(node.props.children ?? "")).join("|");
+    expect(shown).toContain("cwd=/remote/repo");
+    expect(shown).toContain("foreign=true");
+    expect(shown).toContain("host=secondary");
+    expect(shown).toContain("hostId=secondary");
   } finally {
     act(() => renderer.unmount());
   }

@@ -45,7 +45,7 @@ import { runningCardHeld, useRunningCardHeld } from "./state/running-card-holder
 import { useLatestPromptAt } from "./state/latest-prompt";
 import { useTimelineTailAt } from "./timeline-tail";
 import { standardFoldActive } from "./tools/standard-fold";
-import { PathContext, usePathContextValue } from "./ui/path-text";
+import { PathContext, useAgentPathContext } from "./ui/path-text";
 import { useHeldRow } from "./ui/hidden-row";
 import { useSelectionActions } from "./components/selection-actions";
 import { PreferenceSyncSlot } from "./state/preference-sync-slot";
@@ -165,7 +165,7 @@ function FooterCard({ agentId, theme, layout, work, store }: Pick<ChatFooterItem
   const tokens = useThemeTokens(theme, preferences, layout.platform);
   // As every row does: a chat whose only plugin surface is this card still gets the selection toolbar.
   useSelectionActions(tokens, preferences.selectionActions);
-  const paths = usePathContextValue(agentId);
+  const paths = useAgentPathContext(agentId);
   const at = work.since;
   const placement = useMemo(() => ({ agentId, at, kind: "tool" as BlockKind }), [agentId, at]);
   return (

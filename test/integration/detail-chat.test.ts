@@ -359,6 +359,81 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
     }
   }, 120_000);
 
+  it("opens local file links in the sidebar conversation preview", async () => {
+    const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1490, height: 900 });
+    const client = await connect(daemon.host);
+    try {
+      const links = fs.mkdtempSync("/tmp/bp-chat-link-");
+      fs.writeFileSync(path.join(links, "index.html"), "<h1>Linked HTML report</h1>");
+      fs.writeFileSync(path.join(links, "report.md"), "# Linked report\n\nFile link body");
+      fs.writeFileSync(path.join(links, "repro.sh"), "echo repro");
+      const agent = await client.api.agents.create({
+        config: { provider: "bp-footer/footer" }, cwd, title: "Chat links",
+        prompt: `reply:见[独立_HTML_对照报告](file://${links}/index.html)、[实施报告](${links}/report.md)、[复现命令](${links}/repro.sh)`,
+      });
+      await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
+      await allowPlugin(page, 60_000);
+      await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+      await allowPlugin(page, 10_000);
+      await page.getByTestId(`task-card-${agent.id}`).getByTestId("task-card-title").click({ timeout: 20_000 });
+      await page.getByTestId("detail-chat-open").click({ timeout: 10_000 });
+      const chat = page.getByTestId("detail-chat");
+      const panel = page.getByTestId("sidebar-file-panel");
+      for (const [name, content] of [
+        [`${links}/index.html`, "Linked HTML report"],
+        [`${links}/report.md`, "Linked report"],
+        [`${links}/repro.sh`, "echo repro"],
+      ] as const) {
+        const link = chat.getByRole("link", { name, exact: true });
+        await link.waitFor({ timeout: 20_000 });
+        await link.click();
+        const floating = panel.getByTestId("details-floating");
+        await floating.waitFor({ timeout: 5000 });
+        if (name.endsWith("index.html")) await floating.locator("iframe").first().waitFor({ timeout: 5000 });
+        else await floating.getByText(content, { exact: true }).waitFor({ timeout: 5000 });
+        await floating.getByRole("button", { name: "Close details" }).click();
+        await panel.waitFor({ state: "hidden", timeout: 5000 });
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await client.close();
+      await page.close();
+    }
+  }, 180_000);
+
+  it("opens a file link from the phone conversation preview in its own drawer", async () => {
+    const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 390, height: 900 });
+    const client = await connect(daemon.host);
+    try {
+      fs.writeFileSync(path.join(cwd, "chat-link-report.md"), "# Linked report\n\nFile link body");
+      const agent = await client.api.agents.create({
+        config: { provider: "bp-footer/footer" }, cwd, title: "Phone chat link",
+        prompt: "reply:见[实施报告](chat-link-report.md) runcmd:60000",
+      });
+      await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
+      await allowPlugin(page, 60_000);
+      await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+      await allowPlugin(page, 10_000);
+      await page.getByTestId(`task-card-${agent.id}`).getByTestId("task-card-title").click({ timeout: 20_000 });
+      await page.getByTestId("detail-chat-open").click({ timeout: 10_000 });
+      const chat = page.getByTestId("detail-chat");
+      const dialog = page.getByRole("dialog").filter({ has: chat });
+      const link = chat.getByRole("link", { name: path.join(cwd, "chat-link-report.md"), exact: true });
+      await link.waitFor({ timeout: 20_000 });
+      await link.click();
+      const floating = dialog.getByTestId("details-floating");
+      await floating.waitFor({ timeout: 5000 });
+      await floating.getByText("Linked report", { exact: true }).waitFor({ timeout: 5000 });
+      await floating.getByRole("button", { name: "Close details" }).click();
+      await floating.waitFor({ state: "hidden", timeout: 5000 });
+      expect(await chat.isVisible()).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await client.close();
+      await page.close();
+    }
+  }, 120_000);
+
   it("shows work in the preview after leaving the same running agent's tab", async () => {
     const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1490, height: 900 });
     const client = await connect(daemon.host);
