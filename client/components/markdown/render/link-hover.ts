@@ -6,7 +6,7 @@
 
 // Hosts can run different plugin builds in one document. Older builds overwrite
 // the unversioned style node, even after this bundle has cached both colours.
-const STYLE_ELEMENT_ID = "better-paseo-link-hover-v9";
+const STYLE_ELEMENT_ID = "better-paseo-link-hover-v10";
 
 /** The hover rule's dashes, sized as the task card's divider draws them (`TICKET_RULE`). */
 export const LINK_RULE = { dash: 3, gap: 2, height: 0.5 } as const;
@@ -19,7 +19,7 @@ export function dashKey(color: string): string {
 // A word joiner keeps the link arrow with the last character without adding it to copied text.
 export const LINK_BASE_RULE = "[data-bclink] { cursor: pointer; } [data-bclink]:active { opacity: 0.6; } " +
   '[data-bclink][data-bclinkarrow]::after { content: "\\2060"; padding-right: 0.67em; background: currentColor; ' +
-  `mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M1 7 7 1M1.8 1H7v5.2' stroke='black' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E") right calc(50% - 0.07em) / 0.53em 0.53em no-repeat; } ` +
+  `mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M1 7 7 1M1 1H7V7' stroke='black' stroke-width='0.85' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E") right calc(50% - 0.07em) / 0.53em 0.53em no-repeat; } ` +
   `[data-bcpathhover] { ${dashBackground("currentColor")} }`;
 
 function dashBackground(color: string): string {

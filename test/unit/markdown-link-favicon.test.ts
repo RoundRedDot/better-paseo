@@ -231,7 +231,7 @@ describe("prose web links", () => {
   });
 
   it("keeps preview arrows and both theme rules when an older host rewrites its stylesheet", () => {
-    const legacyId = "better-paseo-link-hover";
+    const legacyId = "better-paseo-link-hover-v9";
     const legacy = { id: legacyId, textContent: "" };
     const styles = new Map<string, { id: string; textContent: string }>([[legacyId, legacy]]);
     vi.stubGlobal("document", {
@@ -246,6 +246,8 @@ describe("prose web links", () => {
       ensureLinkHoverStyle("#2F5FB3");
       const css = [...styles.values()].map(style => style.textContent).join(" ");
       expect(css).toContain("[data-bclink][data-bclinkarrow]::after");
+      expect(css).toContain("d='M1 7 7 1M1 1H7V7' stroke='black' stroke-width='0.85'");
+      expect(css).toContain("right calc(50% - 0.07em) / 0.53em 0.53em");
       expect(css).toContain("[data-bcpathhover] { background-image: linear-gradient(to right, currentColor 0px, currentColor 3px, transparent 3px, transparent 5px); background-size: 5px 0.5px;");
       for (const color of ["#2F5FB3", "#7AA7F5"]) expect(css.split(linkHoverRule(color))).toHaveLength(2);
       expect(styles.size).toBe(2);
