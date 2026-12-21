@@ -23,7 +23,7 @@ function page(elements: Fake[]) {
   const cache = new Map(elements.map((element) => [element, wrap(element)]));
   const doc = {
     querySelectorAll: (selector: string) => elements.filter((element) =>
-      selector === '[data-testid="turn-footer"]' ? element.testId === "turn-footer" : selector === "[data-history-row-id]" ? element.isRow : false)
+      selector === "[data-history-row-id]" ? element.isRow : selector.split(", ").some((one) => one === `[data-testid="${element.testId}"]`))
       .map((element) => cache.get(element)),
   };
   return { node: (element: Fake) => cache.get(element) as never, doc: doc as never };
@@ -53,6 +53,19 @@ describe("hostFooterGap", () => {
     const host: Fake = { id: "host", top: 160, height: 32, testId: "turn-footer" };
     const { node, doc } = page([row, ours, call, host]);
     expect(hostFooterGap(node(ours), doc)).toBeNull();
+  });
+
+  it("reads the gap to other plugins' chat footer items that sit before the list's footer", () => {
+    const row: Fake = { id: "row", top: 0, height: 84, isRow: true };
+    const ours: Fake = { id: "ours", top: 60, height: 24, row };
+    const items: Fake = { id: "items", top: 88, height: 54, testId: "plugin-chat-footer-items" };
+    const host: Fake = { id: "host", top: 142, height: 32, testId: "turn-footer" };
+    const { node, doc } = page([row, ours, items, host]);
+    expect(hostFooterGap(node(ours), doc)).toBe(4);
+    // Items that render nothing leave the gap to the host's footer.
+    const none: Fake = { ...items, height: 0 };
+    const empty = page([row, ours, none, { ...host, top: 88 }]);
+    expect(hostFooterGap(empty.node(ours), empty.doc)).toBe(4);
   });
 
   it("passes over an empty row between, and reads nothing with no footer yet or from a hidden row", () => {

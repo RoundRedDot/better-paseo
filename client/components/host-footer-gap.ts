@@ -28,16 +28,25 @@ type Element = { getBoundingClientRect(): Rect; closest?(selector: string): Elem
 const FOLLOWING = 4;
 
 /**
- * The gap from `node`'s bottom to the host turn footer right under it, or
- * null when there is none: no host footer follows yet, or a row with content
- * sits between, which then carries the footer (a later row of the turn).
+ * What sits right under the newest reply: other plugins' chat footer items
+ * (`addChatFooterItem`, drawn before the host's footer) or the host's footer.
+ * Measured to the footer alone, an item between counts as extra gap and the
+ * row pulls the item up over the reply.
+ */
+const BELOW = '[data-testid="turn-footer"], [data-testid="plugin-chat-footer-items"]';
+
+/**
+ * The gap from `node`'s bottom to the host turn footer right under it, or to
+ * other plugins' chat footer items when they come first, or null when there
+ * is none: no host footer follows yet, or a row with content sits between,
+ * which then carries the footer (a later row of the turn).
  */
 export function hostFooterGap(node: Element, doc: { querySelectorAll(selector: string): ArrayLike<Element> }): number | null {
   const own = node.getBoundingClientRect();
   if (own.height <= 0) return null;
   const after = (element: Element) => node !== element && !node.contains?.(element) &&
     ((node.compareDocumentPosition?.(element) ?? 0) & FOLLOWING) !== 0;
-  const footer = Array.from(doc.querySelectorAll('[data-testid="turn-footer"]'))
+  const footer = Array.from(doc.querySelectorAll(BELOW))
     .find((element) => after(element) && element.getBoundingClientRect().height > 0);
   if (!footer) return null;
   const row = node.closest?.("[data-history-row-id]") ?? null;
