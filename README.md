@@ -14,6 +14,8 @@ and it is drawn for the device in your hand: a phone gets a details drawer you c
 one-lane board you swipe through, a pad gets floating and side panels and a board with a details
 sidebar or sheet. The performance section compares timeline performance against native Paseo, with full measurements in [Performance Benchmarks](docs/performance.md).
 
+As of December 21, 2026, Better Paseo ranked first on [Paseo’s all-time plugin chart](https://paseo.sh/plugins?window=all#most-installed) with about 15,700 installs.
+
 | Timeline · 62 s | Tasks board · 53 s |
 | --- | --- |
 | [![Play the timeline film: an iPhone reply opens its screenshots in the image viewer](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline-phone.png)](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline.mp4) | [![Play the Tasks film: live lanes on the iPad board](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks-pad.png)](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks.mp4) |
