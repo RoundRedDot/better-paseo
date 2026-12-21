@@ -284,9 +284,10 @@ function IOSProseWithPaths({ component: Component, nativeProps, source, context 
     const absolutePath = link.kind === "file" ? resolveLocalLink(link.target, paths.cwd) : formatPath(link.target, paths).absolutePath;
     // A text file, linked or in code, opens in the details panel.
     const copyLabel = () => void copy(link.copyLabel ?? link.target, { feedback: "toast" });
-    if (preview?.(absolutePath, copyLabel)) return;
+    if (preview?.(absolutePath, copyLabel, undefined, { anchor: link.anchor })) return;
     // Another machine's path: the path is what a press copies, as where nothing opens it.
     if (paths.foreign) return void copy(absolutePath, { feedback: "toast", label: "Copy path" });
+    if (link.anchor && paths.openSection) return paths.openSection(absolutePath, link.anchor);
     const reveal = context.onRevealPath ?? paths.reveal;
     if (capabilities.touch && !capabilities.hover) return copyLabel();
     if (!reveal) {

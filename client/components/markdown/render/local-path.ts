@@ -1,6 +1,6 @@
 import type { Token, Tokens } from "../../../vendor/marked";
 import { isNetworkOrDevicePath } from "../../../../shared/network-path";
-import { previewsAsText } from "../../../../shared/text-file-rpc";
+import { isMarkdownPath, previewsAsText } from "../../../../shared/text-file-rpc";
 import { isImagePath } from "../../../image-file";
 import { normalizePath } from "../../../paths/format-path";
 import { lexBlock, type DirectiveMode } from "../lex";
@@ -55,6 +55,21 @@ export function localPath(href: string): string | null {
   if (!windowsDrive && /^[A-Za-z][A-Za-z0-9+.-]*:/.test(trimmed)) return null;
   // A word with no separator and no extension ("here") is not a file.
   return /[\\/]/.test(path) || /\.[A-Za-z0-9]+$/.test(path) ? path : null;
+}
+
+/** Split a literal fragment delimiter before decoding %23 in a filename. */
+export function localDestination(href: string): { path: string; anchor?: string } | null {
+  const hash = href.indexOf("#");
+  if (hash > 0 && fileLocation(href).path === href) {
+    const path = localPath(href.slice(0, hash));
+    if (path && isMarkdownPath(path)) {
+      const anchor = decoded(href.slice(hash + 1));
+      if (anchor === null) return null;
+      return anchor ? { path, anchor } : { path };
+    }
+  }
+  const path = localPath(href);
+  return path === null ? null : { path };
 }
 
 function decoded(path: string): string | null {

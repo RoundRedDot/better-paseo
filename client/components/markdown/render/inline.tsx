@@ -10,7 +10,7 @@ import type { RenderContext } from "./context";
 import { codeSurface } from "../../host-font-escape";
 import { decodeEntities, isPathLike, softBreaks } from "./text";
 import { inlineText } from "./inline-text";
-import { localPath } from "./local-path";
+import { localDestination, localPath } from "./local-path";
 import { LocalLink, labelled } from "./local-link";
 import { ProseSpan } from "../../../ui/prose-text";
 import { useCopy } from "../../../ui/use-copy";
@@ -154,11 +154,11 @@ export function renderInline(
       case "link": {
         // A code path in a link's label must not replace its destination on hover.
         const children = renderInline(token.tokens, { ...context, links: undefined }, key, inBold);
-        const local = localPath(token.href);
+        const local = localDestination(token.href);
         const spacing = inlineLinkSpacing(runs[index - 1], runs[index + 1], context.metrics.bodySize);
         out.push(
           local !== null ? (
-            <LocalLink key={key} markdownLink path={local} label={inlineText(token.tokens, context.literalCodex)} context={context} spacing={spacing}>
+            <LocalLink key={key} markdownLink path={local.path} anchor={local.anchor} label={inlineText(token.tokens, context.literalCodex)} context={context} spacing={spacing}>
               {children}
             </LocalLink>
           ) : (

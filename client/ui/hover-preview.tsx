@@ -865,7 +865,7 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
   rightInset?: number;
   stickySteps?: boolean;
   onScrolledChange?(scrolled: boolean): void;
-  scrollToTopRef?: React.RefObject<(() => void) | null>;
+  scrollToTopRef?: React.RefObject<((y?: number) => void) | null>;
 }) {
   const actions = useContext(PreviewActionsContext);
   const details = useContext(PreviewChromeContext) === "details";
@@ -953,11 +953,11 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
   const webBody = useRef<View>(null);
   useLayoutEffect(() => {
     if (!scrollToTopRef) return;
-    scrollToTopRef.current = () => {
+    scrollToTopRef.current = (y = 0) => {
       if (Platform.OS === "web") {
         const node = webBody.current as unknown as HTMLElement | null;
-        if (node) node.scrollTop = 0;
-      } else scroller.ref.current?.scrollTo({ y: 0, animated: false });
+        if (node) node.scrollTop = y;
+      } else scroller.ref.current?.scrollTo({ y, animated: false });
     };
     return () => { scrollToTopRef.current = null; };
   }, [scrollToTopRef, scroller.ref]);

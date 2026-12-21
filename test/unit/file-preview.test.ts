@@ -341,6 +341,18 @@ describe("file links in the timeline", () => {
     expect(texts(renderer!.root.findByProps({ testID: "sidebar-file-panel" }))).toContain("package bridge");
   });
 
+  it.each(["plan", "absent"])("opens the sidebar at a Markdown heading or reports a missing one (%s)", async (anchor) => {
+    platform.__rnMockOS = "web";
+    state.hover = true;
+    act(() => { renderer = TestRenderer.create(React.createElement(SidebarFilePanel, { taskId: "first" },
+      React.createElement(MarkdownView, { text: `[Notes](/repo/notes.md#${anchor})`, tokens, variant: "document" }))); });
+    await pressLink("/repo/notes.md");
+    const panel = renderer!.root.findByProps({ testID: "sidebar-file-panel" });
+    expect(texts(panel)).toContain("Body text");
+    if (anchor === "plan") expect(panel.findByProps({ testID: "markdown-location" })).toBeTruthy();
+    else expect(texts(panel)).toContain("#absent");
+  });
+
   it("opens sidebar files in place and discards the preview on a task switch", async () => {
     platform.__rnMockOS = "web";
     state.hover = true;
@@ -907,6 +919,14 @@ describe("file links in the timeline", () => {
     );
     expect(readDetails("file-agent").openId).toBeNull();
     expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it("opens a Markdown section beside the chat by its real heading line", async () => {
+    state.read.mockResolvedValueOnce({ path: "/repo/guide.md", text: "```md\n# WS 通知\n```\n\n### WS 通知\n", bytes: 48, error: null, inWorkspace: true });
+    renderChat("guide.md#ws-通知");
+    await pressLink("/repo/guide.md");
+    expect(state.open).toHaveBeenCalledWith("chat-workspace",
+      { panelId: "paseo/file", params: { path: "/repo/guide.md", lineStart: 5 } }, { placement: { type: "beside" } });
   });
 
   it.each(["", ":0", "#L20-L12"])("opens a workspace file without valid lines in the beside pane without line params (%s)", async (suffix) => {

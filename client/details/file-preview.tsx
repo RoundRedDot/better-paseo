@@ -23,6 +23,7 @@ import { loadPdfFile, usePdfFile } from "./pdf-file-store";
 import { hostDocumentFrame, hostHtmlFrame, isPdfFilePanelRegistered, resolveUseFileUrl, usePdfBlobUrl, wrapSvgHtml } from "./host-frames";
 import type { RenderContext } from "../components/markdown/render/context";
 import { fileLocation, resolveLocalLink } from "../components/markdown/render/local-path";
+import { markdownHeadingLine, missingHeading } from "./markdown-heading";
 import { MarkdownView } from "../components/markdown/markdown-view";
 import { DetailsBodyScrolledContext, HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext, usePanelWrap, type PreviewActions } from "../ui/hover-preview";
 import { TextZoomContext, zoomTokens, useZoomedTokens } from "../ui/text-zoom";
@@ -74,7 +75,8 @@ export function fileErrorText(errorKind: TextFileErrorKind | null, error: string
 
 type FilePreviewContext = Pick<RenderContext, "tokens" | "onRevealPath">;
 
-interface PreviewTarget {
+interface FileLocation { anchor?: string; lineStart?: number }
+interface PreviewTarget extends FileLocation {
   agentId: string;
   at: number;
   path: string;
@@ -82,7 +84,7 @@ interface PreviewTarget {
   reveal: ((path: string) => void) | undefined;
 }
 
-type SidebarFile = Pick<PreviewTarget, "path" | "context" | "reveal"> & { bundle: boolean; remoteHostId?: string };
+type SidebarFile = FileLocation & Pick<PreviewTarget, "path" | "context" | "reveal"> & { bundle: boolean; remoteHostId?: string };
 type SidebarOpen = (
   file: SidebarFile, load?: ReturnType<typeof loadTextFile>, onMissing?: () => void, onUnreadable?: () => void,
 ) => void;
@@ -100,7 +102,7 @@ const SidebarFileContext = createContext<SidebarOpen | null>(null);
  * sidebar drawer of the task showing it and read the file from that host.
  */
 type RemoteTextRead = (input: { cwd: string; path: string }) => Promise<TextFileReply>;
-interface TaskSidebarFileRequest {
+interface TaskSidebarFileRequest extends FileLocation {
   hostId: string;
   agentId: string;
   path: string;
@@ -201,7 +203,7 @@ export function SidebarFilePanel({ taskId = null, children }: { taskId?: string 
       registry.readers.set(hostId, reader);
       const load = loadTextFile(request.path, (next) => request.read({ cwd: request.cwd, path: next }), hostId);
       open(
-        { path: request.path, context: { tokens: request.tokens, onRevealPath: undefined }, reveal: undefined, bundle: false, remoteHostId: hostId },
+        { path: request.path, anchor: request.anchor, lineStart: request.lineStart, context: { tokens: request.tokens, onRevealPath: undefined }, reveal: undefined, bundle: false, remoteHostId: hostId },
         load,
         request.onMissing,
         request.onUnreadable,
@@ -394,7 +396,7 @@ function hoverPreviewOpen(doc: Document): boolean {
 }
 
 /** Registers the file as a details block (kept as a tombstone, which the panel can still show) and opens it. */
-function openFilePreview({ agentId, at, path, title, context, reveal, push, pdf = false }: PreviewTarget & { title: string; push: boolean; pdf?: boolean }): void {
+function openFilePreview({ agentId, at, path, anchor, lineStart, title, context, reveal, push, pdf = false }: PreviewTarget & { title: string; push: boolean; pdf?: boolean }): void {
   const id = `${agentId}:file:${path}`;
   const copies = () => {
     const file = pdf ? null : getTextFile(path);
@@ -410,7 +412,7 @@ function openFilePreview({ agentId, at, path, title, context, reveal, push, pdf 
     icon: "FileText", readsImage: false, dismissOnOutside: true, reserveTimeline: true,
     render: () => pdf
       ? <PdfFilePreview key={path} agentId={agentId} path={path} context={context} reveal={reveal} />
-      : <FilePreview key={path} agentId={agentId} at={at} path={path} context={context} reveal={reveal} />,
+      : <FilePreview anchor={anchor} lineStart={lineStart} key={path} agentId={agentId} at={at} path={path} context={context} reveal={reveal} />,
     copies,
   };
   registerBlock(entry).release();
@@ -427,7 +429,7 @@ export type FilePreviewOpen = (
   absolutePath: string,
   onMissing?: () => void,
   onUnreadable?: () => void,
-  options?: { surviveUnmount?: boolean },
+  options?: { surviveUnmount?: boolean; anchor?: string },
 ) => boolean;
 
 // The build SDK predates Paseo 0.19. Without a selector the handle subscribes to no layout changes.
@@ -472,7 +474,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   const layout = useFileLayout(workspace?.id ?? "");
   // Touch-only devices (phones / touch tablets) have no split panes: `beside` opens
   // in the main pane and replaces the chat, so keep details previews on touch-only
-  // devices unless the link asks for explicit line navigation (which details cannot jump to).
+  // devices unless the link asks for explicit line navigation.
   const touchOnly = capabilities.touch && !capabilities.hover;
   // Cancel pending opens when switching to a different agent or workspace (even if surviveUnmount was set).
   const prevScope = useRef<{ agentId: string | undefined; workspaceId: string | undefined }>({
@@ -507,12 +509,12 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       const file = previewTarget(knownPath, cwd, false);
       if (!file || (isHtmlPath(file.path) && !htmlAllowed)) return null;
     }
-    return (target, onMissing, onUnreadable) => {
+    return (target, onMissing, onUnreadable, options) => {
       const file = previewTarget(target, cwd, false);
       if (!file || (isHtmlPath(file.path) && !htmlAllowed)) return false;
       const path = resolveLocalLink(file.path, cwd);
       const load = loadTextFile(path, (next) => remoteRead(remoteHostId, { cwd, path: next }), remoteHostId);
-      sidebar({ path, context, remoteHostId, reveal: undefined, bundle: false }, load, onMissing, onUnreadable);
+      sidebar({ path, anchor: options?.anchor, lineStart: file.lines?.lineStart, context, remoteHostId, reveal: undefined, bundle: false }, load, onMissing, onUnreadable);
       return true;
     };
   }
@@ -537,9 +539,11 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
     const fileTarget = previewTarget(target, cwd, canDocumentPdf || canLayoutPdf, allowWorkspacePanel);
     if (!fileTarget) return false;
     const { path: targetPath, lines, pdf } = fileTarget;
+    const anchor = options?.anchor;
+    const location = { anchor, lineStart: lines?.lineStart };
     const absolutePath = home && targetPath.startsWith("~/") ? home + targetPath.slice(1) : targetPath;
     if (bridgeHost && bridgeAgent && !pdf && previewsAsText(absolutePath) && openTaskSidebarFile({
-      hostId: bridgeHost, agentId: bridgeAgent, path: absolutePath, cwd, tokens: context.tokens,
+      ...location, hostId: bridgeHost, agentId: bridgeAgent, path: absolutePath, cwd, tokens: context.tokens,
       read: (input) => read({ ...input, ...(searchWorkspaceDirectory && { workspaceDirectory: searchWorkspaceDirectory }) }),
       onMissing, onUnreadable,
     })) return true;
@@ -547,7 +551,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       if (pdf) return false;
       const path = resolveLocalLink(absolutePath, cwd);
       sidebar(
-        { path, context, reveal, bundle: false },
+        { ...location, path, context, reveal, bundle: false },
         loadTextFile(path, (next) => read({ cwd, path: next, ...(searchWorkspaceDirectory && { workspaceDirectory: searchWorkspaceDirectory }) })),
         onMissing,
         onUnreadable,
@@ -627,21 +631,30 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       return true;
     }
     if (canOpenInWorkspace && workspace?.directory) {
-      void read({ cwd, path: absolutePath, workspaceDirectory: workspace.directory, skipContentInWorkspace: true }).then((reply) => {
+      void read({ cwd, path: absolutePath, workspaceDirectory: workspace.directory, skipContentInWorkspace: !anchor }).then((reply) => {
         clearPending();
         if (!claim()) return;
         if (fileTarget.panelOnly && !reply.inWorkspace && (reply.errorKind === "unsupported" || reply.errorKind === "not_file")) {
           if (onUnreadable) return onUnreadable();
           if (reveal) return reveal(absolutePath, onMissing);
         }
+        if (anchor && reply.inWorkspace && reply.errorKind === "too_large") {
+          toast.error(fileErrorText("too_large", reply.error ?? ""));
+          openInWorkspace(reply.path || absolutePath);
+          return;
+        }
         if (reply.error) return showError(reply.errorKind ?? null, reply.error, reply.path);
         const shownPath = reply.path || absolutePath;
-        if (reply.inWorkspace && openInWorkspace(shownPath, lines)) return;
+        if (reply.inWorkspace) {
+          const lineStart = anchor && reply.text ? markdownHeadingLine(reply.text, anchor) : undefined;
+          if (anchor && !lineStart) toast.error(missingHeading(anchor, resolveLanguage(getEnhancerPreferences().language) === "zh"));
+          if (openInWorkspace(shownPath, lineStart ? { lineStart } : lines)) return;
+        }
         // Outside workspace: seed text store with the returned body and open details preview.
         void loadTextFile(shownPath, async () => reply).then((loaded) => {
           if (!loaded) return;
           if (loaded.status === "error") return showError(loaded.errorKind, loaded.error, loaded.path);
-          openFilePreview({ agentId, at, path: shownPath, title: shortenHome(shownPath, home), context, reveal, push: inPanel });
+          openFilePreview({ ...location, agentId, at, path: shownPath, title: shortenHome(shownPath, home), context, reveal, push: inPanel });
         });
       }).catch((error: unknown) => {
         clearPending();
@@ -655,7 +668,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       if (!claim() || !file) return;
       if (file.status === "error") return showError(file.errorKind, file.error, file.path);
       const shownPath = file.path || absolutePath;
-      openFilePreview({ agentId, at, path: shownPath, title: shortenHome(shownPath, home), context, reveal, push: inPanel });
+      openFilePreview({ ...location, agentId, at, path: shownPath, title: shortenHome(shownPath, home), context, reveal, push: inPanel });
     });
     return true;
   };
@@ -701,7 +714,7 @@ const filePageInset = `<script>
 }
 </script>`;
 
-const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, reveal, bundle, remoteHostId, onSidebarBack }: { onSidebarBack?: () => void; remoteHostId?: string; agentId?: string; at?: number; bundle?: boolean; path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
+const FilePreview = memo(function FilePreview({ anchor, lineStart, agentId, at = 0, path, context, reveal, bundle, remoteHostId, onSidebarBack }: FileLocation & { onSidebarBack?: () => void; remoteHostId?: string; agentId?: string; at?: number; bundle?: boolean; path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
   const tokens = zoomTokens(context.tokens, 0);
   const bodyTokens = useZoomedTokens(tokens);
   const { language } = useEnhancerPreferences();
@@ -740,6 +753,8 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
   const renderable = markdown || html || svg;
   const [raw, setRaw] = useState(false);
   const text = file?.text ?? null;
+  const scroll = useRef<((y?: number) => void) | null>(null);
+  const heading = useMemo(() => anchor && text ? markdownHeadingLine(text, anchor) : undefined, [anchor, text]);
   const lines = useMemo(() => text?.split("\n") ?? [], [text]);
   const mono = useMemo(() => ({
     color: bodyTokens.foreground,
@@ -754,7 +769,11 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
   if (bundle) {
     body = <Text selectable {...selectionColorProps()} style={mono}>{path}</Text>;
   } else if (text !== null && markdown && !raw) {
-    body = <MarkdownView text={text} tokens={tokens} variant="document" onRevealPath={reveal} />;
+    body = <>
+      {anchor && !heading && <Text style={{ color: bodyTokens.foregroundMuted }}>{missingHeading(anchor, resolveLanguage(language) === "zh")}</Text>}
+      <MarkdownView lineStart={heading ?? lineStart} onLocation={(y) => scroll.current?.(y)}
+        text={text} tokens={tokens} variant="document" onRevealPath={reveal} />
+    </>;
   } else if (htmlShown && HtmlFrame) {
     const htmlSource = svg ? wrapSvgHtml(text, tokens.isDark) : text;
     body = (
@@ -802,7 +821,7 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
         {file?.status === "ready" ? <ToolbarCopyButton text={file.text} label="Copy file content" tokens={tokens} /> : null}
       </>
     </HoverPreviewHeader>
-    <HoverPreviewBody filePreview key={raw ? "raw" : "rendered"} fullBleed={htmlShown && html} fillContent={htmlShown}><BlockPlacementContext.Provider value={placement}><PathContext.Provider value={paths}>{body}</PathContext.Provider></BlockPlacementContext.Provider></HoverPreviewBody>
+    <HoverPreviewBody filePreview scrollToTopRef={scroll} key={raw ? "raw" : "rendered"} fullBleed={htmlShown && html} fillContent={htmlShown}><BlockPlacementContext.Provider value={placement}><PathContext.Provider value={paths}>{body}</PathContext.Provider></BlockPlacementContext.Provider></HoverPreviewBody>
   </>;
 });
 

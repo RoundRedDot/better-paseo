@@ -9,14 +9,14 @@ import { useImageFile } from "../../client/image-file";
 vi.mock("../../client/image-file", async (original) => ({ ...await original<typeof import("../../client/image-file")>(), useImageFile: vi.fn(() => null) }));
 vi.mock("../../client/ui/use-input-capabilities", () => ({ useInputCapabilities: () => ({ hover: platform.__rnMockOS === "web", touch: platform.__rnMockOS !== "web", compact: false, native: platform.__rnMockOS !== "web" }) }));
 
-const { read, open } = vi.hoisted(() => ({ read: vi.fn(), open: vi.fn() }));
+const { read, open, readSection } = vi.hoisted(() => ({ readSection: vi.fn(), read: vi.fn(), open: vi.fn() }));
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 vi.mock("@getpaseo/plugin/client", () => ({
   useFileText: read,
   useWorkspaceLayout: () => ({ open }),
   useAgent: () => undefined,
   useWorkspace: () => undefined,
-  useRpc: () => async () => ({}),
+  useRpc: (rpc: { name: string }) => rpc.name === "file.text" ? readSection : async () => ({}),
   usePaseo: () => ({}),
   useSettings: () => ({ status: "loading" }),
 }));
@@ -47,22 +47,26 @@ it.each(["web", "ios", "android"])("renders workspace documents on %s", async (o
   expect(registerMarkdownFilePanel({ addFilePanel })).toBe(cleanup);
   const panel = addFilePanel.mock.calls[0]![0];
   expect(panel).toMatchObject({ id: "markdown-preview", title: "Markdown", files: { extensions: ["md", "markdown", "mdx", "mdown", "mkd"] } });
-  const text = "# Guide\n\n[Next](./next.md)\n\n![Logo](./logo.png)\n\n|a|b|\n|---|---|\n|1|2|\n\n```js\nlet x = 1;\n```";
+  const text = "# Guide\n\n[Next](./next.md) [Section](./other.md#ws-通知)\n\n![Logo](./logo.png)\n\n|a|b|\n|---|---|\n|1|2|\n\n```js\nlet x = 1;\n```";
   read.mockReturnValue({ status: "ready", text });
   let notify!: () => void;
   const file = { path: "/repo/docs/start.md", size: 5 * 1024 * 1024 + 1, watch(fn: () => void) { notify = fn; return vi.fn(); } };
-  const element = () => React.createElement(panel.Component, { file, theme, workspaceId: "workspace" });
+  const element = () => React.createElement(panel.Component, { file, theme, params: { lineStart: 3 }, workspaceId: "workspace" });
   act(() => { renderer = TestRenderer.create(element()); });
   expect(read).not.toHaveBeenCalled();
   expect(JSON.stringify(renderer.toJSON())).toContain("5 MiB");
   file.size--;
   await act(async () => notify());
   expect(renderer.root.findByType(MarkdownView).props.variant).toBe("document");
+  expect(renderer.root.findByProps({ testID: "markdown-location" })).toBeTruthy();
   expect(useImageFile).toHaveBeenCalledWith("./logo.png", "/repo/docs");
   if (os === "web") {
     const link = renderer.root.findByProps({ accessibilityLabel: "/repo/docs/next.md" });
     act(() => link.props.onPress());
     expect(open).toHaveBeenCalledWith({ panelId: "paseo/file", params: { path: "/repo/docs/next.md" } });
+    readSection.mockResolvedValueOnce({ text: "# Guide\n\n## WS 通知", path: "/repo/docs/other.md" });
+    await act(async () => renderer.root.findByProps({ accessibilityLabel: "/repo/docs/other.md" }).props.onPress());
+    expect(open).toHaveBeenLastCalledWith({ panelId: "paseo/file", params: { path: "/repo/docs/other.md", lineStart: 3 } });
   }
   const toggle = (index: number) => act(() => {
     renderer.root.findAllByType(Pressable).filter((button) => button.props.accessibilityState?.selected !== undefined)[index]!.props.onPress();

@@ -11,13 +11,14 @@ import { DiagramView, JsonTree, TableView } from "./text-views";
 import { PreviewLines } from "../ui/preview-lines";
 
 type FileHandle = { path: string; size: number; watch(listener: () => void): () => void };
-type PanelProps = { file: FileHandle; theme: PluginTheme; workspaceId: string };
+type PanelProps = { params?: { lineStart?: number }; file: FileHandle; theme: PluginTheme; workspaceId: string };
 type UseFileText = (file: FileHandle) =>
   | { status: "loading" }
   | { status: "ready"; text: string }
   | { status: "error"; error: Error };
 
 export type DocumentProps = {
+  lineStart?: number;
   path: string;
   workspaceId: string;
   tokens: ExtendedThemeTokens;
@@ -38,20 +39,20 @@ export function registerDocumentPanel(client: unknown, config: {
   const useFileText = pluginClient.useFileText as UseFileText;
   const { Content, maxMiB = 1, ...panel } = config;
 
-  function Reader({ file, workspaceId, tokens, zh }: Omit<PanelProps, "theme"> & Pick<DocumentProps, "tokens" | "zh">) {
+  function Reader({ file, params, workspaceId, tokens, zh }: Omit<PanelProps, "theme"> & Pick<DocumentProps, "tokens" | "zh">) {
     const state = useFileText(file);
     if (state.status !== "ready") {
       return <Text style={{ padding: 16, color: tokens.foregroundMuted }}>
         {state.status === "error" ? state.error.message : zh ? "正在加载…" : "Loading…"}
       </Text>;
     }
-    return <Content path={file.path} workspaceId={workspaceId} tokens={tokens} zh={zh} text={state.text} />;
+    return <Content lineStart={params?.lineStart} path={file.path} workspaceId={workspaceId} tokens={tokens} zh={zh} text={state.text} />;
   }
 
   const unregister: () => void = client.addFilePanel({
     ...panel,
     icon: "FileText",
-    Component({ file, theme, workspaceId }: PanelProps) {
+    Component({ file, params, theme, workspaceId }: PanelProps) {
       const preferences = useEnhancerPreferences();
       const tokens = useThemeTokens(theme, preferences);
       const zh = resolveLanguage(preferences.language) === "zh";
@@ -62,7 +63,7 @@ export function registerDocumentPanel(client: unknown, config: {
           {zh ? `文件超过 ${maxMiB} MiB，请使用内置面板打开` : `File exceeds ${maxMiB} MiB. Open it in the built-in panel.`}
         </Text>;
       }
-      return <Reader key={file.path} file={file} workspaceId={workspaceId} tokens={tokens} zh={zh} />;
+      return <Reader params={params} key={file.path} file={file} workspaceId={workspaceId} tokens={tokens} zh={zh} />;
     },
   });
   return unregister;

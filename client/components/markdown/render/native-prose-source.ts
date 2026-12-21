@@ -2,14 +2,14 @@ import { INCOMPLETE_IMAGE_PLACEHOLDER } from "remend";
 import type { Token, Tokens } from "../../../vendor/marked";
 import { decodeEntities, isPathLike, softBreaks } from "./text";
 import { inlineText } from "./inline-text";
-import { localImagePath, localPath } from "./local-path";
+import { localDestination, localImagePath, localPath } from "./local-path";
 import { lexBlock } from "../lex";
 import { parseWebLink } from "../../../tools/web-link";
 import { publicHost } from "../../../../shared/public-host";
 import { hasMentionInline, mentionLabel, type MentionToken } from "../mention";
 import { normalizeInlineRuns } from "./normalize-inline";
 
-export type ProseLink = { kind: "path" | "file" | "url"; target: string; copyLabel?: string };
+export type ProseLink = { kind: "path" | "file" | "url"; target: string; copyLabel?: string; anchor?: string };
 export const PROSE_CODE_PATH_PREFIX = "bc-prose://path/";
 export interface NativeProseSource {
   markdown: string;
@@ -94,8 +94,8 @@ function proseWriter(favicon?: FaviconPolicy) {
     const source = favicon?.(host);
     return source ? `\u2060![](${source})\u00a0` : "";
   };
-  const link = (label: string, kind: ProseLink["kind"], target: string, copyLabel?: string) => {
-    const index = links.push({ kind, target, copyLabel }) - 1;
+  const link = (label: string, kind: ProseLink["kind"], target: string, copyLabel?: string, anchor?: string) => {
+    const index = links.push({ kind, target, copyLabel, anchor }) - 1;
     const prefix = kind === "path" ? PROSE_CODE_PATH_PREFIX : "bc-prose://";
     return `[${label}](${prefix}${index})`;
   };
@@ -116,9 +116,9 @@ function proseWriter(favicon?: FaviconPolicy) {
       case "em": return `_${walk(token.tokens, bold)}_`;
       case "del": return `~~${walk(token.tokens, bold)}~~`;
       case "link": {
-        const path = localPath(token.href);
+        const destination = localDestination(token.href);
         const label = bold ? walk(token.tokens, true) : `**${walk(token.tokens, true)}**`;
-        if (path !== null) return link(label, "file", path, inlineText(token.tokens));
+        if (destination) return link(label, "file", destination.path, inlineText(token.tokens), destination.anchor);
         return lead(token.href) + link(label, "url", token.href);
       }
       case "image": {

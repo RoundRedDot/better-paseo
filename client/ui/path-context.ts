@@ -12,6 +12,7 @@ export interface PathContextValue {
   home?: string;
   mode: PathDisplayMode;
   /** `file.reveal` with an absolute path; absent where the renderer has none. */
+  openSection?(path: string, anchor: string): void;
   reveal?(absolutePath: string, onMissing?: () => void): void;
   /**
    * The paths are another machine's (another host's task on the all-hosts

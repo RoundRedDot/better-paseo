@@ -27,6 +27,8 @@ export { MARKDOWN_VARIANTS, type MarkdownTextTone, type MarkdownVariant } from "
 export const TimelineProseContext = createContext(false);
 
 export interface MarkdownViewProps {
+  lineStart?: number;
+  onLocation?(y: number): void;
   text: string;
   /** Interpret structured directives in an assistant reply. */
   codexDirectives?: boolean;
@@ -105,6 +107,8 @@ function split(text: string, cache: BlockCache, streaming: boolean, directives: 
  * the tail re-renders.
  */
 export function MarkdownView({
+  lineStart,
+  onLocation,
   text,
   codexDirectives = false,
   assistantReply = false,
@@ -243,6 +247,15 @@ export function MarkdownView({
     return next.map((block) => block.node);
   }, [displayBlocks, streaming, context, firstBlock, openingRuleMargin, replyProseAction, directives]);
 
+  const location = useMemo(() => {
+    if (!lineStart) return -1;
+    let line = 1;
+    return displayBlocks.findIndex((raw, index) => {
+      line += raw.split("\n").length - 1;
+      return line > lineStart || (index === displayBlocks.length - 1 && line === lineStart);
+    });
+  }, [displayBlocks, lineStart]);
+
   // On web the selection bar is DOM and reads the conversation a selection
   // belongs to from the surface it was made in.
   // The element itself carries the scope and its translator (React Native Web
@@ -270,7 +283,10 @@ export function MarkdownView({
         !firstBlock && { paddingTop: listContinuation ? metrics.itemGap : metrics.blockGap },
       ]}
     >
-      {nodes}
+      {location < 0 ? nodes : nodes.map((node, index) => index !== location ? node : (
+        <View key={"location-" + lineStart} testID="markdown-location"
+          onLayout={(event) => onLocation?.(event.nativeEvent.layout.y)}>{node}</View>
+      ))}
     </View>
   );
 }

@@ -25,6 +25,7 @@ import { fileLinkCardData } from "../../link-card-model";
  */
 export function LocalLink({
   path,
+  anchor,
   label = path,
   context,
   children,
@@ -32,6 +33,7 @@ export function LocalLink({
   markdownLink,
 }: {
   path: string;
+  anchor?: string;
   label?: string;
   context: RenderContext;
   children: ReactNode;
@@ -74,13 +76,14 @@ export function LocalLink({
             .catch((error: unknown) => toast.error(String(error)));
         };
         // Text, HTML, SVG, and PDF files open in Paseo; large/unreadable desktop HTML falls back to the default browser.
-        if (!preferBrowser && preview?.(absolutePath, copyLabel, htmlLink ? openInBrowser : undefined)) return;
+        if (!preferBrowser && preview?.(absolutePath, copyLabel, htmlLink ? openInBrowser : undefined, { anchor })) return;
         if (htmlLink) {
           openInBrowser();
           return;
         }
         // Another machine's path: the path is what a press copies, as where nothing opens it.
         if (foreign) return void copy(absolutePath, { feedback: "toast", label: "Copy path" });
+        if (anchor && pathContext.openSection) return pathContext.openSection(absolutePath, anchor);
         if (touchFirst) return copyLabel();
         if (!reveal) void copy(absolutePath, { feedback: "toast", label: "Copy path" });
         else reveal(absolutePath, copyLabel);
