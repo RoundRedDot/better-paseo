@@ -6,9 +6,10 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   copyText: vi.fn(async () => {}),
   useToast: () => ({ show() {}, error() {} }),
 }));
+const avatar = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null));
 vi.mock("@getpaseo/plugin/client", () => ({
   useSettings: () => ({ data: undefined }),
-  useRpc: () => async () => null,
+  useRpc: (rpc: { name: string }) => rpc.name === "mention.avatar" ? avatar : async () => null,
   usePaseo: () => null,
 }));
 await import("./helpers/quiet-renderer");
@@ -128,6 +129,28 @@ describe("Feishu <at> mentions", () => {
       expect(incremental).toEqual(full);
     }
     expect(splitBlocks(sample).join("")).toBe(sample);
+  });
+
+  it("loads only sender avatars and preserves the label on image failure", async () => {
+    for (const platform of ["web", "ios", "android"] as const) {
+      os.__rnMockOS = platform;
+      avatar.mockClear().mockResolvedValueOnce("data:image/png;base64,AQ==");
+      const tokens = buildThemeTokens(colors, undefined, { platform });
+      const source = '<at user_id="ou_test_999">Alice</at> <at id="all">All</at>';
+      let renderer!: ReturnType<typeof TestRenderer.create>;
+      await act(async () => {
+        renderer = TestRenderer.create(<MarkdownView text={source} tokens={tokens} variant="document" />);
+      });
+      expect(avatar).toHaveBeenCalledExactlyOnceWith({ openId: "ou_test_999" });
+      const images = () => renderer.root.findAll((node) => node.props.source?.uri && typeof node.type === "string");
+      expect(images()).toHaveLength(1);
+      expect(flattenText(renderer.toJSON())).toBe("Alice @All");
+      expect(blockSelectionText(lexBlock(source))).toBe("@Alice @All");
+      await act(async () => images()[0]!.props.onError());
+      expect(images()).toHaveLength(0);
+      expect(flattenText(renderer.toJSON())).toContain("@Alice @All");
+      await act(async () => renderer.unmount());
+    }
   });
 
   it("renders a styled mention pill on web without exposing user_id", async () => {

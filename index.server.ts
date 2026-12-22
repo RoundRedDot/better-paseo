@@ -26,6 +26,8 @@ import { fileStatRpc } from "./shared/file-stat-rpc";
 import { isPdfPath, pdfFileRpc, previewsAsText, textFileRpc, workspacePanelOnly } from "./shared/text-file-rpc";
 import { previewPdfFile, previewTextFile } from "./server/text-file";
 import { faviconRpc } from "./shared/favicon-rpc";
+import { mentionAvatarRpc } from "./shared/mention-avatar";
+import { readMentionAvatar } from "./server/mention-avatar";
 import { createFaviconLookup } from "./server/favicon";
 import { linkTitleRpc } from "./shared/link-title-rpc";
 import { createLinkTitleLookup } from "./server/link-title";
@@ -369,6 +371,7 @@ export default function contribute(hostContext: PluginServerContext) {
 
   const lookupFavicon = createFaviconLookup();
   server.handle(faviconRpc, async ({ host }) => lookupFavicon(host));
+  server.handle(mentionAvatarRpc, async ({ openId }) => readMentionAvatar(openId));
   const lookupTitle = createLinkTitleLookup();
   server.handle(linkTitleRpc, async ({ url }) => lookupTitle(url));
 

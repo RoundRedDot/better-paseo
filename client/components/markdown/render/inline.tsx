@@ -15,6 +15,8 @@ import { LocalLink, labelled } from "./local-link";
 import { ProseSpan } from "../../../ui/prose-text";
 import { useCopy } from "../../../ui/use-copy";
 import { citationLabel, codexPath, type CodexToken } from "../codex";
+import { MentionSpan } from "./mention-span";
+import { openIdPattern } from "../../../../shared/mention-avatar";
 import { mentionLabel, type MentionToken } from "../mention";
 import { useEnhancerPreferences } from "../../../preferences";
 import { resolveLanguage } from "../../../i18n/settings-strings";
@@ -88,11 +90,12 @@ export function renderInline(
       case "mention": {
         const label = mentionLabel(token as unknown as MentionToken);
         const spacing = inlineMentionSpacing(runs[index - 1], runs[index + 1], context.metrics.bodySize);
-        out.push(
-          <ProseSpan key={key} selectable style={spacing ? [mentionStyle, spacing] : mentionStyle}>
-            {context.renderText ? context.renderText(label) : label}
-          </ProseSpan>,
-        );
+        const { userId, name } = token as unknown as MentionToken;
+        const style = spacing ? [mentionStyle, spacing] : mentionStyle;
+        const text = context.renderText ? context.renderText(label) : label;
+        out.push(openIdPattern.test(userId)
+          ? <MentionSpan key={key} openId={userId} style={style} name={context.renderText ? context.renderText(name) : name}>{text}</MentionSpan>
+          : <ProseSpan key={key} selectable style={style}>{text}</ProseSpan>);
         return;
       }
       case "text":
