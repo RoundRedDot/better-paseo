@@ -16,6 +16,8 @@ import { ProseSpan } from "../../../ui/prose-text";
 import { useCopy } from "../../../ui/use-copy";
 import { citationLabel, codexPath, type CodexToken } from "../codex";
 import { MentionSpan } from "./mention-span";
+import { ColorCode, COLOR_SWATCH_GAP, colorSwatchSize } from "./color-swatch";
+import { inlineColor } from "../color";
 import { openIdPattern } from "../../../../shared/mention-avatar";
 import { mentionLabel, type MentionToken } from "../mention";
 import { useEnhancerPreferences } from "../../../preferences";
@@ -126,9 +128,17 @@ export function renderInline(
           out.push(<CodePath key={key} path={token.text} context={context} style={pathStyle} />);
           return;
         }
+        const text = context.renderText ? context.renderText(token.text) : token.text;
+        // A span that is wholly a colour (`#e91e63`, `rgb(…)`) shows it in a
+        // swatch before the code, as GitHub does; the text stays as written.
+        const color = inlineColor(token.text);
+        if (color) {
+          out.push(<ColorCode key={key} color={color} style={codeStyle} tokens={context.tokens} codeSize={context.metrics.codeSize}>{text}</ColorCode>);
+          return;
+        }
         out.push(
           <ProseSpan key={key} selectable {...(codeSurface as object)} style={codeStyle}>
-            {context.renderText ? context.renderText(token.text) : token.text}
+            {text}
           </ProseSpan>,
         );
         return;
@@ -336,6 +346,7 @@ export function inlineWidth(tokens: readonly Token[] | undefined, size: number, 
           break;
         case "codespan":
           current += textWidth(token.text, size, CHAR_RATIO_MONO) + CODE_CHIP_PADDING * 2;
+          if (inlineColor(token.text)) current += colorSwatchSize(size) + COLOR_SWATCH_GAP;
           break;
         case "mention":
           current += textWidth(mentionLabel(token as unknown as MentionToken), size, ratio) + MENTION_CHIP_PADDING * 2;
