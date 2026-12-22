@@ -2728,6 +2728,38 @@ describe("Tasks board, desktop", () => {
     expect(hostsById("detail-tab-messages")[0]!.props.accessibilityState.selected).toBe(true);
   });
 
+  it.each(["web", "ios", "android"])("opens each chosen task on its conversation with a message box when the setting is on, on %s", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const phone = os !== "web";
+    host.settings = { ...DEFAULT_TASKS_SETTINGS, sidebar: { ...DEFAULT_TASKS_SETTINGS.sidebar, openChat: true } };
+    await act(async () => { renderer = TestRenderer.create(screen(phone)); });
+    layOut(phone ? 390 : 1440);
+    const select = async (id: string) => {
+      const row = cards().find((node) => node.props.card.id === id)!;
+      await act(async () => row.props.onSelect(row.props.card));
+    };
+    await select("sample-running");
+    if (phone) {
+      expect(hostsById("detail-chat")).toHaveLength(0);
+      await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
+      expect(hostsById("detail-chat")[0]!.props.composer).toBe(false);
+      return;
+    }
+    const chat = hostsById("detail-chat")[0]!;
+    expect(chat.props).toMatchObject({ hostId: "host-1", agentId: "sample-running" });
+    expect(chat.props.composer).toBeUndefined();
+    expect(hostsById("detail-chat-info")[0]!.props.accessibilityLabel).toBe("Chat · Keeps unread status");
+    await act(async () => hostsById("detail-chat-back")[0]!.props.onPress());
+    expect(hostsById("detail-chat")).toHaveLength(0);
+    expect(hostsById("detail-tab-messages")[0]!.props.accessibilityState.selected).toBe(true);
+    await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
+    expect(hostsById("detail-chat")[0]!.props.agentId).toBe("sample-running");
+    await act(async () => hostsById("detail-chat-back")[0]!.props.onPress());
+    const other = cards().find((node) => node.props.card.id !== "sample-running" && chatTarget(node.props.card, "host-1"))!.props.card.id;
+    await select(other);
+    expect(hostsById("detail-chat")[0]!.props.agentId).toBe(other);
+  });
+
   it.each(["Backspace", "Escape"])("returns only from the conversation to the same Messages tab with %s", async (key) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const browser = renderFocusBoard();

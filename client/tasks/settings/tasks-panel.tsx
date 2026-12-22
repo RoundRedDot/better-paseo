@@ -475,7 +475,7 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
             label={strings.sidebarCount}
             value={values.sidebar.count}
             options={options(SIDEBAR_COUNTS, strings.sidebarCounts)}
-            onChange={(next) => void commit({ ...values, sidebar: { count: next } })}
+            onChange={(next) => void commit({ ...values, sidebar: { ...values.sidebar, count: next } })}
             look={look}
           />
         }
@@ -501,6 +501,19 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
           </TasksTypography>
         }
       /> : null}
+      <SettingRow
+        title={strings.openChat}
+        description={strings.openChatHint}
+        control={
+          <Toggle
+            value={values.sidebar.openChat}
+            onChange={(next) => void commit({ ...values, sidebar: { ...values.sidebar, openChat: next } })}
+            label={strings.openChat}
+            look={look}
+          />
+        }
+        look={look}
+      />
     </Section>
   );
 

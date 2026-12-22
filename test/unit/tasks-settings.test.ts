@@ -20,7 +20,7 @@ describe("tasks settings", () => {
       card: { ...CARD_PRESETS.standard.fields, labelLimit: "2" },
       mobile: { compactCards: false },
       board: { doneWindow: "7d", hideSubtasks: false, laneWidth: "default", showArchived: true, showEmptyGroups: true },
-      sidebar: { count: "all" },
+      sidebar: { count: "all", openChat: false },
     });
   });
 
@@ -58,6 +58,12 @@ describe("tasks settings", () => {
   it("reads the old two-count sidebar choice as the three counts", () => {
     expect(tasksSettingsSchema.parse({ sidebar: { count: "running-and-input" } }).sidebar.count).toBe("all");
     expect(tasksSettingsSchema.parse({ sidebar: { count: "input-only" } }).sidebar.count).toBe("input-only");
+  });
+
+  it("keeps the details panel on the summary unless a record opens the chat", () => {
+    expect(tasksSettingsSchema.parse({ sidebar: { count: "input-only" } }).sidebar).toEqual({ count: "input-only", openChat: false });
+    expect(tasksSettingsSchema.parse({ sidebar: { count: "none", openChat: "yes" } }).sidebar).toEqual({ count: "none", openChat: false });
+    expect(tasksSettingsSchema.parse({ sidebar: { openChat: true } }).sidebar).toEqual({ count: "all", openChat: true });
   });
 
   it("degrades one bad value without losing the rest", () => {

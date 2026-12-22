@@ -474,7 +474,7 @@ describe("Tasks half of the settings page", () => {
     const r = panel(false);
     await act(async () => button(r, "Reset · Restore the Tasks defaults").props.onPress());
     await act(async () => button(r, "Confirm · Restore the Tasks defaults").props.onPress());
-    expect(api.save).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, sidebar: { count: "all" } }), expect.any(String));
+    expect(api.save).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, sidebar: { count: "all", openChat: false } }), expect.any(String));
     expect(deviceTasksStore().snapshot().values?.sidebarCount).toBeNull();
   });
   it("opens the hidden-task example from the sidebar preview", async () => {
@@ -541,6 +541,16 @@ describe("Tasks half of the settings page", () => {
     await act(async () => byLabel(r, "Show all").props.onPress());
     expect(api.save).not.toHaveBeenCalled();
     expect(deviceTasksStore().snapshot().values?.showEmptyGroups).toBe(false);
+  });
+
+  it("saves the details panel chat on the host, keeping the shared sidebar count", async () => {
+    const api = makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, enabled: true, sidebar: { count: "input-only", openChat: false } } });
+    const r = panel(false);
+    await act(async () => { await deviceTasksStore().update({ sidebarCount: "none" }); });
+    expect(byLabel(r, "Chat in the details panel").props["aria-checked"]).toBe(false);
+    await act(async () => byLabel(r, "Chat in the details panel").props.onPress());
+    expect(lastSaved(api).sidebar).toEqual({ count: "input-only", openChat: true });
+    expect(deviceTasksStore().snapshot().values?.sidebarCount).toBe("none");
   });
 
   it.each([

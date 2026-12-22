@@ -579,7 +579,7 @@ describe("details columns", () => {
 
   it("keeps the summary without a chat shortcut on hosts without AgentChat", async () => {
     const base = props(true);
-    const chat = { host: chatTarget(base.card, "local"), preview: false, setPreview: vi.fn() };
+    const chat = { host: chatTarget(base.card, "local"), preview: false, composer: false, setPreview: vi.fn() };
     await act(async () => { renderer = TestRenderer.create(<TaskDetailCards {...base} columns={false} tabs chat={chat} />); });
     const root = renderer!.root;
     expect(host(root, "detail-tab-messages")).toBeDefined();

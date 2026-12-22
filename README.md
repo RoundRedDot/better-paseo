@@ -1048,6 +1048,7 @@ agent API is required.
 | Cards | Title lines | 2 | 1–4 lines or all of a card's title. Saved on this device only. |
 | Cards | Use minimal cards on phones | Off | On, phones draw the Minimal card whatever the density. |
 | Sidebar | Sidebar entry count | Waiting · Running · Review | Or Waiting only, or hidden. |
+| Sidebar | Chat in the details panel | Off | On desktop, web and tablets, choosing a card opens its conversation in the details panel with a message box instead of its summary; ← Messages shows the summary. Phones keep the read-only preview. |
 | Board | Done lane window | Last 7 days | Last 24 hours, last 7 days or all, for Done and Archived. The board's own window control changes only that board. |
 | Board | Lane width | Default | Narrow (260–280pt), Default (300–340pt) or Wide (340–400pt) on desktop, web and tablets, the same choice as the board's lane width menu; a board too narrow for them scrolls the lanes sideways. Phones show one lane at a time and hide this option. Saved on this device only. |
 | Board | Show subtasks | On | Off, subtasks fold into their parent's card; running, waiting and failed ones keep their own card unless the parent's card is in the same lane. Saved on this device only. |

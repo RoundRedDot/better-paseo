@@ -280,17 +280,19 @@ const SidebarDetails = memo(SidebarDetailsView, (last: SidebarDetailsProps, next
   return keys.length === Object.keys(last).length && keys.every((key) => (key === "board" ? sameDetailsBoard(last.board, next.board) : last[key] === next[key]));
 });
 
-export function useDetailChat(board: BoardController, card: TaskCard | undefined, tabs: boolean) {
+/** `openChat`: each newly chosen task opens on its conversation, with a message box; Back shows its summary. */
+export function useDetailChat(board: BoardController, card: TaskCard | undefined, tabs: boolean, openChat: boolean) {
   const host = tabs && card ? chatTarget(card, board.hostId) : undefined;
   const target = host && card ? searchMessageKey(card) : null;
-  const [selected, select] = useState<string | null>(null);
+  const [switched, switchView] = useState<string | null>(null);
   // A hidden board releases the embed, but only a different or unavailable task clears the choice.
-  if (selected !== null && selected !== target) select(null);
+  if (switched !== null && switched !== target) switchView(null);
   return useMemo(() => ({
     host: board.visible ? host : undefined,
-    preview: selected !== null && selected === target,
-    setPreview: (open: boolean) => select(open ? target : null),
-  }), [board.visible, host, selected, target]);
+    preview: target !== null && (switched === target) !== openChat,
+    composer: openChat,
+    setPreview: (open: boolean) => switchView(open === openChat ? null : target),
+  }), [board.visible, host, switched, target, openChat]);
 }
 
 function SidebarDetailsView(props: SidebarDetailsProps) {
@@ -310,7 +312,7 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
       : outsideHistoryWindow
         ? { icon: "Clock", text: board.strings.archivedLane.outsideWindow, action: { label: board.strings.archivedLane.showAllHistory, onPress: () => board.setParams((params) => ({ ...params, doneWindow: "all" })) } }
         : { icon: "EyeOff", text: strings.hidden, action: { label: board.strings.clearFilters, onPress: () => board.setParams((params) => ({ ...clearedParams(params), hideSubtasks: false })) } };
-  const chat = useDetailChat(board, card, props.tabs);
+  const chat = useDetailChat(board, card, props.tabs, board.settings.sidebar.openChat);
   const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card, chat.preview);
   return (<>
     <PreferenceSyncSlot />

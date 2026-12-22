@@ -180,7 +180,7 @@ export function useDeviceTasksPreferences(settings: TasksSettings | null, option
         ...settings.board,
         ...(local ? { hideSubtasks: local.hideSubtasks, showArchived: local.showArchived, showEmptyGroups: local.showEmptyGroups, laneWidth: local.laneWidth } : {}),
       },
-      sidebar: { count: sidebarCount },
+      sidebar: { ...settings.sidebar, count: sidebarCount },
     };
   }, [settings, state.values, compact, platform]);
   const sidebarOverview = state.ready && (state.values?.sidebarOverview ?? DEFAULT_SIDEBAR_OVERVIEW);

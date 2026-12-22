@@ -54,6 +54,7 @@ import { DetailsSidebar } from "../../client/tasks/board/details-sidebar";
 import { EMPTY_PARAMS } from "../../client/tasks/board/params";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import type { BoardController } from "../../client/tasks/board/use-board";
+import { DEFAULT_TASKS_SETTINGS } from "../../shared/tasks-settings";
 import { BoardTips, CardHints } from "../../client/tasks/cards/card-hints";
 import { TASK_MONO } from "../../client/tasks/typography";
 import { resetSectionChoices } from "../../client/tasks/cards/detail-collapse";
@@ -174,7 +175,7 @@ describe("sidebar action tips", () => {
     const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: [] }]));
     const setParams = vi.fn();
     const board = {
-      language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, hosts: { options: [], merged: false }, lanes,
+      language: "en", strings: BOARD_STRINGS.en, settings: DEFAULT_TASKS_SETTINGS, params: EMPTY_PARAMS, hosts: { options: [], merged: false }, lanes,
       tasks: { ready: true }, cardById: () => card, cardOn: () => card, setParams, callbacks: {},
       stop: { phase: () => "idle" }, read: { available: false }, unarchive: { availableOn: () => false }, archive: { pending: () => false }, buttonsFor: () => [],
     } as unknown as BoardController;
@@ -270,7 +271,7 @@ describe("sidebar action tips", () => {
     const onOpen = vi.fn();
     const onReveal = vi.fn();
     const board = {
-      language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, hosts: { options: [], merged: false }, lanes,
+      language: "en", strings: BOARD_STRINGS.en, settings: DEFAULT_TASKS_SETTINGS, params: EMPTY_PARAMS, hosts: { options: [], merged: false }, lanes,
       tasks: { ready: true }, cardById: (id: string) => cards.find((card) => card.id === id), cardOn: (id: string) => cards.find((card) => card.id === id),
       callbacks: { onOpen, onReveal }, stop: { phase: () => "idle" }, read: { available: false, pending: () => false }, unarchive: { availableOn: () => false }, archive: { pending: () => false },
       buttonsFor: () => [],
@@ -286,7 +287,7 @@ describe("sidebar action tips", () => {
   it.each([false, true])("shows project paths and workspace projects on a separate line (touch=%s)", async (touch) => {
     const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: [] }]));
     const board = {
-      language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, hosts: { options: [], merged: false }, showEmptyGroups: true,
+      language: "en", strings: BOARD_STRINGS.en, settings: DEFAULT_TASKS_SETTINGS, params: EMPTY_PARAMS, hosts: { options: [], merged: false }, showEmptyGroups: true,
       tasks: {
         lanes, providers: [], labels: [],
         workspaces: [
@@ -328,7 +329,7 @@ describe("sidebar action tips", () => {
   it.each([false, true])("searches and clears all four group lists independently (touch=%s)", async (touch) => {
     const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: [] }]));
     const board = {
-      language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, hosts: { options: [], merged: false }, showEmptyGroups: true,
+      language: "en", strings: BOARD_STRINGS.en, settings: DEFAULT_TASKS_SETTINGS, params: EMPTY_PARAMS, hosts: { options: [], merged: false }, showEmptyGroups: true,
       tasks: {
         lanes, providers: [{ id: "codex", label: "Codex" }, { id: "claude", label: "Claude" }],
         labels: [{ name: "Bug fix", color: null }, { name: "Feature", color: null }],

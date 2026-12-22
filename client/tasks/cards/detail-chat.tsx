@@ -31,7 +31,7 @@ interface ChatFacts {
 type Chat = ComponentType<{
   hostId: string;
   agentId: string;
-  composer: false;
+  composer?: false;
   testID: string;
   renderPreviewHeader(facts: ChatFacts): React.ReactNode;
 }>;
@@ -108,6 +108,7 @@ export function DetailChat(props: {
   tokens: TaskTokens;
   phone: boolean;
   zh: boolean;
+  composer: boolean;
   onBack(): void;
   onOpen?(id: string, via?: TaskHost): void;
 }) {
@@ -119,7 +120,9 @@ export function DetailChat(props: {
   ), [card.provider, hostId, tokens]);
   if (!AgentChat) return null;
   const tabLabel = zh ? "打开标签页" : "Open in tab";
-  const hint = zh ? "对话预览 · 不自动标为已读" : "Preview · Keeps unread status";
+  const hint = props.composer
+    ? zh ? "对话 · 不自动标为已读" : "Chat · Keeps unread status"
+    : zh ? "对话预览 · 不自动标为已读" : "Preview · Keeps unread status";
   const rootProps = phone ? pluginRoot : surfaceProps(pluginRoot, sidebarPreview);
   const bleed = useContext(SidebarFileBleedContext);
   // The board's own panel sits underneath this preview inside a modal, a board
@@ -147,7 +150,7 @@ export function DetailChat(props: {
         </View> : null}
       </View>
       <View style={{ flex: 1, minHeight: 0 }} onTouchStart={showInfo ? () => setShowInfo(false) : undefined}>
-        <AgentChat hostId={hostId} agentId={card.id} composer={false} testID="detail-chat" renderPreviewHeader={renderPreviewHeader} />
+        <AgentChat hostId={hostId} agentId={card.id} composer={props.composer ? undefined : false} testID="detail-chat" renderPreviewHeader={renderPreviewHeader} />
       </View>
       {phone && props.onOpen ? (
         <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
