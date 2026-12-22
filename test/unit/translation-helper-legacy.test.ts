@@ -325,6 +325,17 @@ describe("timeline translation server service", () => {
     expect(captured.deletedHelpers).toEqual(["helper-agent-1"]);
   });
 
+  it("creates the helper agent in the background so its completion raises no attention", async () => {
+    const { translator, paseo, captured, configSignature } = createMockEnv();
+    translator.request({
+      action: "start", jobId: "job-background-helper", agentId: "source-agent-1", text: "Hello",
+      sourceKind: "assistant_message", interfaceLanguage: "en", configSignature,
+    }, paseo);
+    expect(await waitForJob(translator, paseo, "job-background-helper")).toMatchObject({ state: "done" });
+    expect(captured.agentConfigs).toHaveLength(1);
+    expect(captured.agentConfigs[0]).toMatchObject({ background: true, title: "Timeline translator" });
+  });
+
   it("translates selected tool output without reading the conversation", async () => {
     const { translator, paseo, captured, configSignature } = createMockEnv();
     const text = "js execution timed out; kernel reset";
