@@ -135,6 +135,12 @@ describe("browser-prompt fence yield", () => {
 });
 
 describe("ui fence yield", () => {
+  it("yields a GenUI File card containing a literal thread storage path", () => {
+    const reply = '```ui\nCard("Download", [File("$BB_THREAD_STORAGE/example.zip")])\n```';
+    expect(hasUiFence(reply, "streaming")).toBe(true);
+    expect(hasUiFence(reply, "complete")).toBe(true);
+  });
+
   it("reports a message whose ui or app fence another plugin renders live", () => {
     expect(hasUiFence(`Intro\n\n\`\`\`ui\nCard("Hi", [])\n\`\`\`\n`)).toBe(true);
     expect(hasUiFence(`\`\`\`app\n<b>hi</b>\n\`\`\``)).toBe(true);

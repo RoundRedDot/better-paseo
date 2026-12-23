@@ -148,6 +148,9 @@ describe("preferences read while the plugin loads", () => {
     const second = plugin.active("omp-enhanced-assistant")[0]!;
     expect(first.removed).toBe(true);
     expect(second.transform(ui)).toBeUndefined();
+    const card = '```ui\nCard("Download", [File("$BB_THREAD_STORAGE/example.zip")])\n```';
+    const item = Object.freeze({ type: "assistant_message", text: card });
+    expect(second.transform({ item, phase: "complete" })).toBeUndefined();
     expect(second.transform(interactive)).toBeUndefined();
     expect(second.transform({ item: { type: "assistant_message", text: "```ui" }, phase: "streaming" })).toBeDefined();
     expect(second.transform({ item: { type: "assistant_message", text: "```ui" }, phase: "complete" })).toBeUndefined();
