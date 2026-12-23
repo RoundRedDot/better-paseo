@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, open, chmod, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -877,6 +877,165 @@ describe("automatic file.image and file.stat stay within the current workspace",
       vi.unstubAllEnvs();
     }
   });
+
+  it("shares one in-flight scan across concurrent Codex reads, serves warm hits without rescanning, and handles long, reordered, and unterminated lines", async () => {
+    const codex = join(root, "codex-concurrent");
+    const day = join(codex, "sessions", "2026", "10", "17");
+    await mkdir(day, { recursive: true });
+    const sessionId = "thread-concurrent";
+    const rollout = join(day, `rollout-${sessionId}.jsonl`);
+    const agent = { provider: "codex", cwd: workspaceA, createdAt: "2026-10-17T12:00:00Z", persistence: { sessionId } };
+    const context = { paseo: { agents: { ref: () => ({ refresh: async () => ({ agent }) }) } } };
+    const viewed = (path: string) => ({
+      payload: { item: { path: pathToFileURL(path).href, type: "ImageView" }, thread_id: sessionId, type: "item_completed" },
+      type: "event_msg",
+    });
+    const execCall = (id: string, pad = "") => ({
+      payload: { input: pad, call_id: id, name: "exec", type: "custom_tool_call" },
+      type: "response_item",
+    });
+    const output = (id: string, imageUrl: string, pad = "") => ({
+      payload: {
+        output: [{ type: "input_text", text: pad }, { image_url: imageUrl, type: "input_image" }],
+        call_id: id,
+        type: "custom_tool_call_output",
+      },
+      type: "response_item",
+    });
+
+    const filler = "A".repeat(180_000);
+    const lines: string[] = [];
+    // Unrelated large ImageView outputs before the requested paths.
+    for (let i = 0; i < 6; i++) {
+      const ignored = join(tmpdir(), `codex-ignored-${i}.png`);
+      const ignoredUri = "data:image/png;base64," + Buffer.concat([PNG_1PX, Buffer.of(100 + i)]).toString("base64");
+      lines.push(JSON.stringify(execCall(`ign-${i}`, filler)));
+      lines.push(JSON.stringify(viewed(ignored)));
+      lines.push(JSON.stringify(output(`ign-${i}`, ignoredUri, filler + filler)));
+    }
+    const targets = Array.from({ length: 10 }, (_, i) => ({
+      path: join(tmpdir(), `codex-concurrent-${i}.png`),
+      uri: "data:image/png;base64," + Buffer.concat([PNG_1PX, Buffer.of(i + 1)]).toString("base64"),
+    }));
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i]!;
+      lines.push(JSON.stringify(execCall(`c-${i}`, i % 2 === 0 ? filler : "")));
+      lines.push(JSON.stringify(viewed(target.path)));
+      // Mix short and >4KiB outputs; place payload/output before type fields.
+      lines.push(JSON.stringify(output(`c-${i}`, target.uri, i % 2 === 0 ? filler : "ok")));
+    }
+    // Deliberately omit trailing newline on the final line.
+    await writeFile(rollout, lines.join("\n"));
+
+    const handle = await open(rollout, "r");
+    const scans = vi.spyOn(Object.getPrototypeOf(handle), "createReadStream");
+    await handle.close();
+    vi.stubEnv("CODEX_HOME", codex);
+    try {
+      const image = await revealHandler("file.image");
+      const read = (path: string) => image({ cwd: workspaceA, path, agentId: "a" }, context);
+
+      const results = await Promise.all(targets.map(t => read(t.path)));
+      for (let i = 0; i < targets.length; i++) {
+        expect(results[i]).toMatchObject({ dataUri: targets[i]!.uri, error: null });
+      }
+      expect(scans).toHaveBeenCalledTimes(1);
+
+      // Warm reads (first, last unterminated line, and missing path) must not rescan.
+      await expect(read(targets[0]!.path)).resolves.toMatchObject({ dataUri: targets[0]!.uri, error: null });
+      await expect(read(targets[9]!.path)).resolves.toMatchObject({ dataUri: targets[9]!.uri, error: null });
+      await expect(read(join(tmpdir(), "codex-missing.png"))).resolves.toMatchObject({
+        dataUri: null, error: "Image is outside the workspace",
+      });
+      expect(scans).toHaveBeenCalledTimes(1);
+
+      // A truncated in-flight output line at EOF fails closed without caching.
+      await appendFile(rollout, "\n" + JSON.stringify(execCall("c-inflight")) + "\n" +
+        JSON.stringify(viewed(targets[0]!.path)) + "\n" +
+        `{"type":"response_item","payload":{"type":"custom_tool_call_output","output":"${filler}`);
+      await expect(read(targets[0]!.path)).resolves.toMatchObject({
+        dataUri: null, error: "Image is outside the workspace",
+      });
+    } finally {
+      scans.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("rebuilds the Codex image index on in-place overwrite, head/tail-preserving rewrite, and appended conflicts", async () => {
+    const codex = join(root, "codex-mutate");
+    const day = join(codex, "sessions", "2026", "10", "18");
+    await mkdir(day, { recursive: true });
+    const sessionId = "thread-mutate";
+    const rollout = join(day, `rollout-${sessionId}.jsonl`);
+    const first = join(tmpdir(), "codex-mut-first.png");
+    const second = join(tmpdir(), "codex-mut-second.png");
+    const third = join(tmpdir(), "codex-mut-third.png");
+    const agent = { provider: "codex", cwd: workspaceA, createdAt: "2026-10-18T12:00:00Z", persistence: { sessionId } };
+    const context = { paseo: { agents: { ref: () => ({ refresh: async () => ({ agent }) }) } } };
+    const uriA = "data:image/png;base64," + PNG_1PX.toString("base64");
+    const uriB = "data:image/png;base64," + Buffer.concat([PNG_1PX, Buffer.of(1)]).toString("base64");
+    const uriC = "data:image/png;base64," + Buffer.concat([PNG_1PX, Buffer.of(2)]).toString("base64");
+    const callRow = (id: string) => ({ type: "response_item", payload: { type: "custom_tool_call", name: "exec", call_id: id } });
+    const viewRow = (path: string, tid = sessionId) => ({
+      type: "event_msg",
+      payload: { type: "item_completed", thread_id: tid, item: { type: "ImageView", path: pathToFileURL(path).href } },
+    });
+    const outRow = (id: string, imageUrl: string) => ({
+      type: "response_item",
+      payload: { type: "custom_tool_call_output", call_id: id, output: [{ type: "input_image", image_url: imageUrl }] },
+    });
+    const head = { type: "session_meta", payload: { pad: "H".repeat(6000) } };
+    const tail = { type: "token_usage_record", payload: { pad: "T".repeat(6000) } };
+    const write = (...rows: unknown[]) => writeFile(rollout, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
+    const denied = { dataUri: null, error: "Image is outside the workspace" };
+
+    vi.stubEnv("CODEX_HOME", codex);
+    try {
+      const image = await revealHandler("file.image");
+      const read = (path: string) => image({ cwd: workspaceA, path, agentId: "a" }, context);
+
+      // Initial write + warm cache.
+      await write(head, callRow("1"), viewRow(first), outRow("1", uriA), tail);
+      await expect(read(first)).resolves.toMatchObject({ dataUri: uriA, error: null });
+
+      // Same-size in-place overwrite immediately after warm read must invalidate and rebuild.
+      await write(head, callRow("1"), viewRow(first), outRow("1", uriB), tail);
+      await expect(read(first)).resolves.toMatchObject({ dataUri: uriB, error: null });
+
+      // Larger-size rewrite with identical head & tail bytes must rebuild (not assume append-only).
+      await write(
+        head,
+        callRow("1"), viewRow(first), outRow("1", uriA),
+        callRow("2"), viewRow(second), outRow("2", uriC),
+        tail,
+      );
+      await expect(read(first)).resolves.toMatchObject({ dataUri: uriA, error: null });
+      await expect(read(second)).resolves.toMatchObject({ dataUri: uriC, error: null });
+
+      // Appending a new non-conflicting call exposes the new path while keeping earlier ones valid.
+      await appendFile(rollout, [callRow("3"), viewRow(third), outRow("3", uriB)].map(r => JSON.stringify(r)).join("\n") + "\n");
+      await expect(read(third)).resolves.toMatchObject({ dataUri: uriB, error: null });
+      await expect(read(first)).resolves.toMatchObject({ dataUri: uriA, error: null });
+
+      // Appending a conflicting output for an already-cached path must invalidate and deny it.
+      await appendFile(rollout, [callRow("4"), viewRow(first), outRow("4", uriB)].map(r => JSON.stringify(r)).join("\n") + "\n");
+      await expect(read(first)).resolves.toMatchObject(denied);
+      await expect(read(third)).resolves.toMatchObject({ dataUri: uriB, error: null });
+
+      // Preserve unclosed call, foreign thread_id, and oversize error behavior.
+      await write(callRow("1"), viewRow(first), outRow("1", uriA), callRow("2"), viewRow(first));
+      await expect(read(first)).resolves.toMatchObject(denied);
+      await write(callRow("1"), viewRow(first, "other-thread"), outRow("1", uriA));
+      await expect(read(first)).resolves.toMatchObject(denied);
+      const hugeUri = "data:image/png;base64," + "A".repeat(4 * 1024 * 1024 + 4);
+      await write(callRow("1"), viewRow(first), outRow("1", hugeUri));
+      await expect(read(first)).resolves.toMatchObject({ dataUri: null, error: "Too large to preview" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
 
   it("allows Paseo materialized provider images in PASEO_HOME/paseo-attachments and legacy tmpdir, while refusing symlinks or arbitrary files there", async () => {
     const image = await revealHandler("file.image");

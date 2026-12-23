@@ -1,4 +1,5 @@
-import { open } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { open, type FileHandle } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { findCodexRollout, type SessionAgent } from "./tasks/session-tokens";
 import type { PaseoAgentTimelineHandle } from "./paseo-types";
@@ -16,6 +17,105 @@ interface RolloutRow {
   };
 }
 
+interface IndexedCall {
+  callId: string;
+  views: { path?: string; at: number }[];
+  outputOffset: number;
+  outputLength: number;
+}
+
+type Index = IndexedCall[] | null;
+const indexes = new Map<string, { stamp: BigIntStats; pending: Promise<Index> }>();
+
+function sameStamp(a: BigIntStats, b: BigIntStats) {
+  return a.dev === b.dev && a.ino === b.ino && a.size === b.size &&
+    a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+}
+
+// Never assume growth means append-only. Rebuild even if only the timestamps changed.
+async function rolloutIndex(file: FileHandle, path: string, session: string, stamp: BigIntStats) {
+  const key = session + "\0" + path;
+  const cached = indexes.get(key);
+  if (cached && sameStamp(cached.stamp, stamp)) {
+    return cached.pending;
+  }
+  const pending = scanRollout(file, session);
+  indexes.delete(key);
+  if (indexes.size >= 16) indexes.delete(indexes.keys().next().value!);
+  indexes.set(key, { stamp, pending });
+  let keep = false;
+  try {
+    const calls = await pending;
+    // Bound retained metadata, even for rollouts with unusually long paths.
+    keep = !!calls && calls.reduce((size, c) =>
+      size + c.callId.length + c.views.reduce((n, view) => n + 64 + (view.path?.length ?? 0), 0), 0) <= 256 * 1024;
+    return calls;
+  } finally {
+    if (!keep && indexes.get(key)?.pending === pending) indexes.delete(key);
+  }
+}
+
+async function scanRollout(file: FileHandle, session: string): Promise<Index> {
+  const calls: IndexedCall[] = [];
+  let call: IndexedCall | undefined;
+  function consume(line: Buffer, offset: number) {
+    if (!line.includes('"custom_tool_call"') && !line.includes('"ImageView"') &&
+        !(call && line.includes('"custom_tool_call_output"'))) return true;
+    let row: RolloutRow;
+    try {
+      row = JSON.parse(line.toString());
+    } catch {
+      return false;
+    }
+    const part = row.payload;
+    if (!part) return true;
+    if (row.type === "response_item" && part.type === "custom_tool_call") {
+      call = !call && part.name === "exec" && part.call_id
+        ? { callId: part.call_id, views: [], outputOffset: -1, outputLength: 0 } : undefined;
+    } else if (call && row.type === "event_msg" && part.type === "item_completed" && part.item?.type === "ImageView") {
+      if (part.thread_id !== session) return false;
+      if (!call.views.length) calls.push(call);
+      call.views.push({ path: part.item.path, at: Date.parse(row.timestamp ?? "") });
+    } else if (call && row.type === "response_item" && part.type === "custom_tool_call_output") {
+      call.outputOffset = offset;
+      call.outputLength = line.length;
+      call = undefined;
+    }
+    return true;
+  }
+
+  // Track byte offsets across chunk boundaries, including an unterminated final row.
+  const chunks: Buffer[] = [];
+  let offset = 0;
+  for await (const chunk of file.createReadStream({ autoClose: false, highWaterMark: 4 * 1024 * 1024 })) {
+    let start = 0;
+    for (;;) {
+      const end = chunk.indexOf(10, start);
+      if (end === -1) break;
+      const tail = chunk.subarray(start, end);
+      const line = chunks.length ? Buffer.concat([...chunks, tail]) : tail;
+      if (!consume(line, offset)) return null;
+      chunks.length = 0;
+      offset += line.length + 1;
+      start = end + 1;
+    }
+    if (start < chunk.length) chunks.push(chunk.subarray(start));
+  }
+  if (chunks.length && !consume(Buffer.concat(chunks), offset)) return null;
+  return calls;
+}
+
+async function readSlice(fh: FileHandle, offset: number, length: number): Promise<Buffer | null> {
+  const buf = Buffer.allocUnsafe(length);
+  let filled = 0;
+  while (filled < length) {
+    const { bytesRead } = await fh.read(buf, filled, length - filled, offset + filled);
+    if (bytesRead === 0) return null;
+    filled += bytesRead;
+  }
+  return buf;
+}
+
 /**
  * Codex records ImageView paths between an exec call and its output. The
  * output carries the pixels in display order, even after a temp file moves.
@@ -30,95 +130,93 @@ export async function readCodexImage(agent: SessionAgent, target: string, mime: 
   if (!rollout) return null;
   const url = pathToFileURL(target).href;
   const file = await open(rollout, "r");
-  let call: string | undefined;
-  let count = 0;
-  const views: { index: number; at: number }[] = [];
+  try {
+    const stamp = await file.stat({ bigint: true });
+    const calls = await rolloutIndex(file, rollout, session, stamp);
+    if (!calls) return null;
+    const result = await resolveFromIndex(file, calls, target, url, mime, limit, imageBatch, imageReplyAt, timeline);
+    return sameStamp(stamp, await file.stat({ bigint: true })) ? result : null;
+  } finally {
+    await file.close();
+  }
+}
+
+async function resolveFromIndex(
+  fh: FileHandle,
+  calls: IndexedCall[],
+  target: string,
+  url: string,
+  mime: string,
+  limit: number,
+  imageBatch?: readonly string[],
+  imageReplyAt?: number,
+  timeline?: PaseoAgentTimelineHandle,
+): Promise<Buffer | null> {
   let repeated = false;
   let repeatedImage: string | undefined;
-  let batchMatches = false;
   let exact: Buffer | null = null;
   let exactConflict = false;
-  let nearReply = false;
   let timed: Buffer | null = null;
   let ambiguous = false;
   let found: Buffer | null = null;
   let conflict = false;
-  try {
-    for await (const line of file.readLines()) {
-      // Avoid parsing unrelated tool outputs (which can contain large images).
-      if (!line.includes('"custom_tool_call"') && !line.includes('"ImageView"') &&
-          !(call && line.includes('"custom_tool_call_output"'))) continue;
-      let row: RolloutRow;
-      try {
-        row = JSON.parse(line);
-      } catch {
-        // The last line may still be in flight.
-        return null;
-      }
-      const part = row.payload;
-      if (!part) continue;
-      if (row.type === "response_item" && part.type === "custom_tool_call") {
-        if (call && views.length) return null;
-        call = !call && part.name === "exec" ? part.call_id : undefined;
-        batchMatches = !!imageBatch;
-        count = 0;
-        views.length = 0;
-        continue;
-      }
-      if (!call) continue;
-      if (row.type === "event_msg" && part.type === "item_completed" && part.item?.type === "ImageView") {
-        if (part.thread_id !== session) return null;
-        if (count === 0) {
-          nearReply = imageReplyAt !== undefined && row.timestamp !== undefined &&
-            Math.abs(imageReplyAt - Date.parse(row.timestamp)) <= 1000;
-        }
-        const expected = imageBatch?.[count];
-        if (!expected || (part.item.path !== expected && part.item.path !== pathToFileURL(expected).href)) {
-          batchMatches = false;
-        }
-        if (part.item.path === url || part.item.path === target) {
-          views.push({ index: count, at: Date.parse(row.timestamp ?? "") });
-        }
-        count++;
-        continue;
-      }
-      if (row.type !== "response_item" || part.type !== "custom_tool_call_output") continue;
-      const matches = part.call_id === call;
-      call = undefined;
-      if (!views.length) continue;
-      if (!matches || !Array.isArray(part.output)) return null;
-      const images = part.output.filter(item => item.type === "input_image");
-      if (images.length !== count) return null;
-      if (views.length > 1) {
-        repeated = true;
-        if (imageReplyAt === undefined || !views.some(view => Math.abs(view.at - imageReplyAt) <= 1000)) continue;
-        if (repeatedImage || !timeline || imageBatch?.length !== 1 || imageBatch[0] !== target) return null;
-        const position = await repeatedViewPosition(timeline, url, views, imageReplyAt);
-        if (position < 0) return null;
-        repeatedImage = images[views[position]!.index]?.image_url;
-        if (!repeatedImage) return null;
-        continue;
-      }
-      const bytes = decodeImage(images[views[0]!.index]?.image_url, mime, limit);
-      if (!bytes) return null;
-      if (batchMatches && imageBatch?.length === count) {
-        if (exact && !exact.equals(bytes)) exactConflict = true;
-        if (nearReply) {
-          if (timed) ambiguous = true;
-          timed = bytes;
-        }
-        exact = bytes;
-      }
-      if (found && !found.equals(bytes)) conflict = true;
-      found = bytes;
+
+  for (const entry of calls) {
+    const views: { index: number; at: number }[] = [];
+    entry.views.forEach(({ path, at }, index) => {
+      if (path === target || path === url) views.push({ index, at });
+    });
+    if (!views.length) continue;
+    if (entry.outputOffset < 0) return null;
+    const slice = await readSlice(fh, entry.outputOffset, entry.outputLength);
+    if (!slice) return null;
+    let row: RolloutRow;
+    try {
+      row = JSON.parse(slice.toString("utf8")) as RolloutRow;
+    } catch {
+      return null;
     }
-    if (views.length && call) return null;
-    if (repeatedImage) return timed ? null : decodeImage(repeatedImage, mime, limit);
-    if (repeated || exactConflict) return ambiguous ? null : timed;
-    return exact ?? (conflict ? null : found);
-  } finally {
-    await file.close();
+    const part = row.payload;
+    if (row.type !== "response_item" || part?.type !== "custom_tool_call_output" ||
+        part.call_id !== entry.callId || !Array.isArray(part.output)) {
+      return null;
+    }
+    const count = entry.views.length;
+    const images = part.output.filter(item => item.type === "input_image");
+    if (images.length !== count) return null;
+
+    const nearReply = imageReplyAt !== undefined && Math.abs(imageReplyAt - entry.views[0]!.at) <= 1000;
+    const batchMatches = imageBatch?.length === count && entry.views.every((view, i) => {
+      const expected = imageBatch[i];
+      return expected && (view.path === expected || view.path === pathToFileURL(expected).href);
+    });
+    if (views.length > 1) {
+      repeated = true;
+      if (imageReplyAt === undefined || !views.some(view => Math.abs(view.at - imageReplyAt) <= 1000)) continue;
+      if (repeatedImage || !timeline || imageBatch?.length !== 1 || imageBatch[0] !== target) return null;
+      const position = await repeatedViewPosition(timeline, url, views, imageReplyAt);
+      if (position < 0) return null;
+      repeatedImage = images[views[position]!.index]?.image_url;
+      if (!repeatedImage) return null;
+      continue;
+    }
+    const bytes = decodeImage(images[views[0]!.index]?.image_url, mime, limit);
+    if (!bytes) return null;
+    if (batchMatches) {
+      if (exact && !exact.equals(bytes)) exactConflict = true;
+      if (nearReply) {
+        if (timed) ambiguous = true;
+        timed = bytes;
+      }
+      exact = bytes;
+    }
+    if (found && !found.equals(bytes)) conflict = true;
+    found = bytes;
   }
+
+  if (repeatedImage) return timed ? null : decodeImage(repeatedImage, mime, limit);
+  if (repeated || exactConflict) return ambiguous ? null : timed;
+  return exact ?? (conflict ? null : found);
 }
 
 function decodeImage(uri: string | undefined, mime: string, limit: number) {
