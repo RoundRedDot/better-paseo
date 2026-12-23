@@ -37,11 +37,21 @@ function historyBlockRows(text: string): Array<{ text: string; listContinuation?
 // ```ui+json stay ordinary code blocks rather than handing the reply over.
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})\s*(\S*)/;
 
+const UI_FENCE_LANGUAGES = new Set([
+  "ui",
+  "app",
+  "openui-lang",
+  "openui-pane",
+  "a2ui",
+  "a2ui-pane",
+]);
+
 /**
- * True when the reply opens a ```ui or ```app fence. Plugins like genui render
- * those live, and Paseo offers an assistant message to chat transformers
- * first-wins in plugin-name order, where better-paseo sorts before them: the
- * transformer must leave such a reply unclaimed or the widgets show as code.
+ * True when the reply opens a live-UI fence (```ui, ```app for genui;
+ * ```openui-lang, ```openui-pane, ```a2ui, ```a2ui-pane for interactive-ui).
+ * Paseo offers an assistant message to chat transformers first-wins in
+ * plugin-name order, where better-paseo sorts before them: the transformer
+ * must leave such a reply unclaimed or the widgets show as code.
  * Wait for the opening line during streaming so a partial language stays put.
  */
 export function hasUiFence(text: string, phase = "complete"): boolean {
@@ -51,7 +61,7 @@ export function hasUiFence(text: string, phase = "complete"): boolean {
     if (open === null) continue;
     if (phase === "streaming" && index === lines.length - 1) return false;
     const language = (open[2] ?? "").toLowerCase();
-    if (language === "ui" || language === "app") return true;
+    if (UI_FENCE_LANGUAGES.has(language)) return true;
     // A fence of another language still swallows its body: a ```ui inside it
     // is code being quoted, not a block to hand over. Skip to the closing
     // marker (or the end of an unterminated fence).

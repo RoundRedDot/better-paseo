@@ -140,12 +140,15 @@ describe("preferences read while the plugin loads", () => {
     const ui = { item: { type: "assistant_message", text: "```ui\nCard()" }, phase: "streaming" };
     const other = { item: { type: "assistant_message", text: "```ui.json\n{}\n```" }, phase: "complete" };
     const first = plugin.active("omp-enhanced-assistant")[0]!;
+    const interactive = { item: { type: "assistant_message", text: "```openui-lang\nroot=Text()" }, phase: "streaming" };
     expect(first.transform(ui)).toBeDefined();
+    expect(first.transform(interactive)).toBeDefined();
     preferences.updateEnhancerPreferences({ liveUiReplies: true });
     await flush();
     const second = plugin.active("omp-enhanced-assistant")[0]!;
     expect(first.removed).toBe(true);
     expect(second.transform(ui)).toBeUndefined();
+    expect(second.transform(interactive)).toBeUndefined();
     expect(second.transform({ item: { type: "assistant_message", text: "```ui" }, phase: "streaming" })).toBeDefined();
     expect(second.transform({ item: { type: "assistant_message", text: "```ui" }, phase: "complete" })).toBeUndefined();
     expect(second.transform(other)).toBeDefined();
@@ -153,6 +156,7 @@ describe("preferences read while the plugin loads", () => {
     preferences.updateEnhancerPreferences({ liveUiReplies: false });
     const third = plugin.active("omp-enhanced-assistant")[0]!;
     expect(third.transform(ui)).toBeDefined();
+    expect(third.transform(interactive)).toBeDefined();
     preferences.updateEnhancerPreferences({ assistantMarkdown: false, liveUiReplies: true });
     expect(plugin.active("omp-enhanced-assistant")[0]!.transform(reply)).toBeUndefined();
     const count = plugin.registrations.length;
