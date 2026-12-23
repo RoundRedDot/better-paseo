@@ -14,6 +14,7 @@ interface Fake { id: string; top: number; height: number; row?: Fake; testId?: s
 function page(elements: Fake[]) {
   const index = (element: Fake) => elements.indexOf(element);
   const wrap = (element: Fake): unknown => ({
+    getAttribute: (key: string) => key === "data-testid" ? element.testId : null,
     getBoundingClientRect: () => ({ top: element.top, bottom: element.top + element.height, height: element.height }),
     closest: (selector: string) => selector === "[data-history-row-id]" && element.row ? wrap(element.row) : null,
     compareDocumentPosition: (other: { __fake: Fake }) => index(other.__fake) > index(element) ? 4 : 2,
@@ -23,7 +24,7 @@ function page(elements: Fake[]) {
   const cache = new Map(elements.map((element) => [element, wrap(element)]));
   const doc = {
     querySelectorAll: (selector: string) => elements.filter((element) =>
-      selector === '[data-testid="turn-footer"]' ? element.testId === "turn-footer" : selector === "[data-history-row-id]" ? element.isRow : false)
+      selector === "[data-history-row-id]" ? element.isRow : selector.split(", ").some((one) => one === `[data-testid="${element.testId}"]`))
       .map((element) => cache.get(element)),
   };
   return { node: (element: Fake) => cache.get(element) as never, doc: doc as never };
@@ -35,7 +36,7 @@ describe("hostFooterGap", () => {
     const ours: Fake = { id: "ours", top: 60, height: 24, row };
     const host: Fake = { id: "host", top: 120, height: 32, row, testId: "turn-footer" };
     const { node, doc } = page([row, ours, host]);
-    expect(hostFooterGap(node(ours), doc)).toBe(36);
+    expect(hostFooterGap(node(ours), doc)).toEqual({ distance: 36, itemsFirst: false });
   });
 
   it("reads the gap to the list's own footer under the newest row", () => {
@@ -43,7 +44,7 @@ describe("hostFooterGap", () => {
     const ours: Fake = { id: "ours", top: 60, height: 24, row };
     const host: Fake = { id: "host", top: 88, height: 32, testId: "turn-footer" };
     const { node, doc } = page([row, ours, host]);
-    expect(hostFooterGap(node(ours), doc)).toBe(4);
+    expect(hostFooterGap(node(ours), doc)).toEqual({ distance: 4, itemsFirst: false });
   });
 
   it("reads nothing when a row with content sits between: that row carries the footer", () => {
@@ -55,12 +56,25 @@ describe("hostFooterGap", () => {
     expect(hostFooterGap(node(ours), doc)).toBeNull();
   });
 
+  it("reads the gap to other plugins' chat footer items that sit before the list's footer", () => {
+    const row: Fake = { id: "row", top: 0, height: 84, isRow: true };
+    const ours: Fake = { id: "ours", top: 60, height: 24, row };
+    const items: Fake = { id: "items", top: 88, height: 54, testId: "plugin-chat-footer-items" };
+    const host: Fake = { id: "host", top: 142, height: 32, testId: "turn-footer" };
+    const { node, doc } = page([row, ours, items, host]);
+    expect(hostFooterGap(node(ours), doc)).toEqual({ distance: 4, itemsFirst: true });
+    // Items that render nothing leave the gap to the host's footer.
+    const none: Fake = { ...items, height: 0 };
+    const empty = page([row, ours, none, { ...host, top: 88 }]);
+    expect(hostFooterGap(empty.node(ours), empty.doc)).toEqual({ distance: 4, itemsFirst: false });
+  });
+
   it("passes over an empty row between, and reads nothing with no footer yet or from a hidden row", () => {
     const row: Fake = { id: "row", top: 0, height: 84, isRow: true };
     const ours: Fake = { id: "ours", top: 60, height: 24, row };
     const empty: Fake = { id: "empty", top: 84, height: 0, isRow: true };
     const host: Fake = { id: "host", top: 104, height: 32, testId: "turn-footer" };
-    expect(hostFooterGap(page([row, ours, empty, host]).node(ours), page([row, ours, empty, host]).doc)).toBe(20);
+    expect(hostFooterGap(page([row, ours, empty, host]).node(ours), page([row, ours, empty, host]).doc)).toEqual({ distance: 20, itemsFirst: false });
     const alone = page([row, ours]);
     expect(hostFooterGap(alone.node(ours), alone.doc)).toBeNull();
     const hidden: Fake = { ...ours, height: 0 };

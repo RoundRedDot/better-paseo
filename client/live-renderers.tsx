@@ -55,6 +55,7 @@ import { hairline } from "./ui/tokens/platform";
 import { useZoomedTokens } from "./ui/text-zoom";
 import { TimelineTailHub } from "./components/hub-live";
 import { AssistantFooter } from "./components/turn-footer";
+import { HOST_FOOTER_SPACE } from "./components/host-footer-gap";
 import { SystemCard } from "./components/system-card";
 import { parseSystemEnvelope } from "./system-envelope";
 import { textItemTailKey, useIsTimelineTail, useNoteTimelineItem, useTextItemTailKey, useTimelineTailAt } from "./timeline-tail";
@@ -1066,13 +1067,6 @@ const TurnFooter = memo(function TurnFooter({
     takenBack={takenBack - (hiddenQuestion ? HOST_ITEM_GAP : 0)} />;
 });
 
-/**
- * The room Paseo 0.17.5+ leaves between a plugin reply and the turn footer it
- * draws below: the footer row's top margin (`turnFooterRow` in
- * `agent-stream/turn-footer.tsx`). Measured on the desktop app, the same for
- * the newest turn (the list's footer) and a turn in history (the row's own).
- */
-const HOST_FOOTER_SPACE = 20;
 const HOST_FOOTER_BELOW = new Map<number, { spaceAbove: number }>();
 /** One object per amount, so the footer's styles keep their identity. */
 function hostFooterSpace(takenBack: number): { spaceAbove: number } {

@@ -15,7 +15,7 @@ import { ToolbarHoverTintContext, ToolbarItem, TooltipSideContext } from "../ui/
 import { FooterDetails, useFooterDetailsWidth } from "./footer-details";
 import { TurnDetailsSheet } from "./turn-details-sheet";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
-import { useHostFooterGapCorrection } from "./host-footer-gap";
+import { HOST_FOOTER_SPACE, useHostFooterGapCorrection } from "./host-footer-gap";
 import type { TurnUsage } from "./user-message";
 import { useEnhancerPreferences } from "../preferences";
 import { resolveLanguage } from "../i18n/settings-strings";
@@ -124,7 +124,9 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
           // Keep Copy clear of the composer in both desktop and compact layouts.
           // Above the host's footer the row takes back the host's room instead,
           // leaving the two rows `HOST_FOOTER_GAP` apart.
-          marginBottom: (hostFooter && hostFooter.spaceAbove > 0 ? HOST_FOOTER_GAP - hostFooter.spaceAbove : space.lg) - gap.correction,
+          marginBottom: (hostFooter && hostFooter.spaceAbove > 0 ? HOST_FOOTER_GAP - hostFooter.spaceAbove : space.lg)
+            // The turn footer's top margin follows the plugin items, not the reply.
+            + (gap.itemsFirst ? HOST_FOOTER_SPACE : 0) - gap.correction,
           flexDirection: "row",
           // A phone keeps one line and drops items instead (`fitOneLine`).
           flexWrap: compact ? "nowrap" : "wrap",
@@ -170,7 +172,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
           ...unselectable,
         },
       }),
-    [tokens, compact, hostFooter?.spaceAbove, gap.correction, lift],
+    [tokens, compact, hostFooter?.spaceAbove, gap.itemsFirst, gap.correction, lift],
   );
 
   if (hosted && !(translation && canTranslate) && !modelName && startedAt == null) return null;

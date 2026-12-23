@@ -119,7 +119,22 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
       values: { enabled: true, mode: "openai" },
     }));
     await daemon.start();
-    await installDirectoryPlugin(daemon, providerDir, PROVIDER);
+    // Give only this suite a second plugin's visible chat footer.
+    const fixture = path.join(daemon.home, "footer-fixture");
+    fs.cpSync(providerDir, fixture, { recursive: true });
+    fs.writeFileSync(path.join(fixture, "index.client.ts"), `
+      import React from "react";
+      import { View } from "react-native";
+      import { useAgent } from "@getpaseo/plugin/client";
+      function Memo({ agentId }) {
+        const title = useAgent(agentId, agent => agent.title);
+        return title === "footer memo" ? React.createElement(View, { testID: "fixture-memo", style: { height: 54 } }) : null;
+      }
+      export default function contribute(client) {
+        return client.addChatFooterItem?.({ id: "memo", Component: Memo });
+      }
+    `);
+    await installDirectoryPlugin(daemon, fixture, PROVIDER);
     plugin = pluginCopy(process.env.BP_FOOTER_PLUGIN_REF);
     await paseo(["plugin", "install", plugin, "--home", daemon.home], 600_000);
     cwd = path.join(daemon.home, "work");
@@ -158,8 +173,8 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
     // Paseo 0.19 asks before it runs a plugin in the app; this checkout's copy is the one under test.
     const toolbars = page.locator('[data-testid="footer-toolbar"]');
     const allow = page.getByText("Allow", { exact: true });
-    await Promise.race([allow.waitFor({ timeout: 60_000 }), toolbars.first().waitFor({ timeout: 60_000 })]).catch(() => {});
-    if (await allow.isVisible()) await allow.click();
+    await Promise.race([allow.first().waitFor({ timeout: 60_000 }), toolbars.first().waitFor({ timeout: 60_000 })]).catch(() => {});
+    for (let i = 0; i < 2 && await allow.first().isVisible(); i++) await allow.first().click();
     await toolbars.nth(5).waitFor({ timeout: 120_000 });
     // Footers settle a layout pass after they mount.
     await page.waitForTimeout(2_000);
@@ -323,6 +338,22 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
     expect(at.host!.top - at.plugin!.bottom).toBeCloseTo(GAP, 0);
     expect(Number(at.correction)).toBe(0);
     await expect.poll(() => page.getByText("Proceed?", { exact: true }).count()).toBe(1);
+  });
+
+  it.skipIf(!atLeast(webHostVersion(), [0, 20, 3]))("measures to another plugin's chat footer before the host controls", async () => {
+    const agent = await connection.api.agents.create({ config: { provider: `${PROVIDER}/footer` }, cwd,
+      title: "footer memo", prompt: "reply:memo-ready" });
+    await settle(agent.id);
+    await page.goto(agentUrl + agent.id);
+    const memo = page.getByTestId("fixture-memo");
+    await memo.waitFor();
+    await page.getByTestId("footer-toolbar").first().waitFor();
+    await page.waitForTimeout(2_000);
+    const at = await placement(page, "memo-ready");
+    const box = await memo.boundingBox();
+    expect(box!.y - at.plugin!.bottom).toBeCloseTo(GAP, 0);
+    expect(at.host!.top).toBeGreaterThanOrEqual(box!.y + box!.height);
+    expect(at.correction).toBe("0");
   });
 
   it("raises no page errors", () => {
