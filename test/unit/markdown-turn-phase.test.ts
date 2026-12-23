@@ -99,6 +99,7 @@ describe("turn phase chip in a reply", () => {
       render(`[${tag}]\n正文`);
       const chip = chips()[0]!;
       expect(chip.props.accessibilityLabel).toBe(labels[index]);
+      expect(chip.findAllByProps({ testID: "spinner-ring" }).length > 0).toBe(tag === "进度");
       expect(chip.findAll((node) => String(node.type) === "Text").map((node) => node.props.children)).toEqual([labels[index]]);
       act(() => renderer.unmount());
     });

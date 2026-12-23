@@ -3,6 +3,7 @@ import { Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { unselectable } from "../../selection";
 import { toolbarLabel } from "../../../i18n/toolbar-strings";
+import { SpinnerRing } from "../../../tasks/cards/status-icon";
 import { useEnhancerPreferences } from "../../../preferences";
 import { TURN_PHASE_LABELS, type TurnPhase } from "../turn-phase";
 import type { RenderContext } from "./context";
@@ -11,11 +12,10 @@ import type { RenderContext } from "./context";
 const CHIP_GAP = 6;
 
 const ICONS = {
-  progress: "LoaderCircle",
   pending: "CircleHelp",
   done: "CircleCheck",
   failed: "CircleAlert",
-} as const satisfies Record<TurnPhase, string>;
+} as const satisfies Record<Exclude<TurnPhase, "progress">, string>;
 
 function phaseColors(phase: TurnPhase, tokens: RenderContext["tokens"]) {
   switch (phase) {
@@ -54,7 +54,9 @@ export function TurnPhaseChip({ phase, context, tight }: {
         height, flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 6, paddingRight: 8,
         borderRadius: height / 2, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background,
       }}>
-        <Icon name={ICONS[phase]} size={fontSize} color={colors.color} />
+        {phase === "progress"
+          ? <SpinnerRing size={fontSize} color={colors.color} />
+          : <Icon name={ICONS[phase]} size={fontSize} color={colors.color} />}
         <Text selectable={false} numberOfLines={1} style={[unselectable, {
           fontFamily: tokens.fontUi, fontSize, lineHeight: fontSize + 4, fontWeight: "600", color: colors.color,
         }]}>{label}</Text>
