@@ -32,8 +32,9 @@ export function MentionSpan({ openId, style, name, children }: {
     };
   }, [lookup, openId]);
   const uri = useSyncExternalStore(store.subscribe, store.read, store.read);
+  const plainWebStyle = uri && Platform.OS === "web";
   return (
-    <ProseSpan selectable style={style}>
+    <ProseSpan selectable style={plainWebStyle ? [style, { backgroundColor: "transparent", borderRadius: 0 }] : style}>
       {uri ? <><Image accessible={false} source={{ uri }} onError={store.failed}
         style={{ width: 16, height: 16, borderRadius: 8, marginRight: 3, ...(Platform.OS === "web" ? { verticalAlign: "middle" } : {}) }} />{name}</> : children}
     </ProseSpan>

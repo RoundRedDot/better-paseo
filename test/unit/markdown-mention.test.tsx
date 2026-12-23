@@ -144,10 +144,22 @@ describe("Feishu <at> mentions", () => {
       expect(avatar).toHaveBeenCalledExactlyOnceWith({ openId: "ou_test_999" });
       const images = () => renderer.root.findAll((node) => node.props.source?.uri && typeof node.type === "string");
       expect(images()).toHaveLength(1);
+      const mentionStyle = () => {
+        const span = renderer.root.findAll((node) => typeof node.type === "string" &&
+          node.props.selectable && node.children.some((child) => child === "Alice" || child === "@Alice"))[0]!;
+        return Object.assign({}, ...[span.props.style].flat(Infinity));
+      };
+      if (platform === "web") {
+        expect(mentionStyle()).toMatchObject({ backgroundColor: "transparent", borderRadius: 0, color: tokens.link });
+      }
       expect(flattenText(renderer.toJSON())).toBe("Alice @All");
       expect(blockSelectionText(lexBlock(source))).toBe("@Alice @All");
       await act(async () => images()[0]!.props.onError());
       expect(images()).toHaveLength(0);
+      if (platform === "web") {
+        expect(mentionStyle().backgroundColor).not.toBe("transparent");
+        expect(mentionStyle().borderRadius).toBeGreaterThan(0);
+      }
       expect(flattenText(renderer.toJSON())).toContain("@Alice @All");
       await act(async () => renderer.unmount());
     }
