@@ -180,7 +180,17 @@ export const tasksSettingsSchema = z.object({
       showEmptyGroups: flag(true),
     })
     .catch({ doneWindow: "7d", hideSubtasks: false, laneWidth: "default", showArchived: true, showEmptyGroups: true }),
-  sidebar: z.object({ count: z.enum(SIDEBAR_COUNTS).catch("all") }).catch({ count: "all" }),
+  sidebar: z
+    .object({
+      count: z.enum(SIDEBAR_COUNTS).catch("all"),
+      /**
+       * Desktop and tablet boards: choosing a card opens its conversation in
+       * the details panel, with the host's message box, instead of its
+       * summary. Phones keep the summary and the read-only preview. Off by default.
+       */
+      openChat: flag(false),
+    })
+    .catch({ count: "all", openChat: false }),
 });
 
 export type TasksSettings = z.output<typeof tasksSettingsSchema>;

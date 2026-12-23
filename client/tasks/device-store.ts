@@ -67,7 +67,7 @@ export function sharedTasksSettings(next: TasksSettings, saved: TasksSettings): 
   return {
     ...next,
     board: { ...next.board, hideSubtasks: saved.board.hideSubtasks, showArchived: saved.board.showArchived, showEmptyGroups: saved.board.showEmptyGroups, laneWidth: saved.board.laneWidth },
-    sidebar: saved.sidebar,
+    sidebar: { ...next.sidebar, count: saved.sidebar.count },
   };
 }
 

@@ -279,7 +279,7 @@ export interface TaskDetailCardsProps extends TimeSource {
    * card fills its parent.
    */
   columns?: boolean;
-  chat?: { host?: string; preview: boolean; setPreview(open: boolean): void };
+  chat?: { host?: string; preview: boolean; composer: boolean; setPreview(open: boolean): void };
   /** The sidebar separates task information and messages. */
   tabs?: boolean;
   /** Restore the selected page when returning to this card. */
@@ -516,7 +516,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
     ) : null;
     const chat = props.chat?.preview && chatHost ? (
       <DetailChat theme={props.theme} card={card} hostId={chatHost} tokens={tokens} zh={props.language === "zh"} phone={!!props.compact}
-        onBack={() => props.chat?.setPreview(false)} onOpen={props.onOpen} />
+        composer={props.chat.composer} onBack={() => props.chat?.setPreview(false)} onOpen={props.onOpen} />
     ) : null;
     const sidebarChat = !props.compact && chat;
     const openFromPreview: TaskDetailCardsProps["onOpen"] = props.onOpen && ((...args) => {

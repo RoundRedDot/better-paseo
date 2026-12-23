@@ -75,6 +75,8 @@ export interface TasksSettingsStrings {
   sidebarCount: string;
   sidebarCountHint: string;
   sidebarCounts: Record<SidebarCount, string>;
+  openChat: string;
+  openChatHint: string;
   resetTitle: string;
   reset: string;
   resetHint: string;
@@ -171,6 +173,8 @@ export const TASKS_SETTINGS_STRINGS: Readonly<Record<TasksLanguage, TasksSetting
     sidebarCount: "Sidebar entry count",
     sidebarCountHint: "Saved on this device only. Defaults to hidden on phones to avoid background subscriptions while the board is closed.",
     sidebarCounts: { all: "Waiting · Running · Review", "input-only": "Waiting only", none: "Hidden" },
+    openChat: "Chat in the details panel",
+    openChatHint: "Choosing a card opens its conversation with a message box instead of its summary; ← Messages shows the summary. Desktop, web and tablets; phones keep the read-only preview.",
     resetTitle: "Reset",
     reset: "Restore the Tasks defaults",
     resetHint: "Restore card, board and sidebar options. The board switch and automatic titles are unchanged.",
@@ -264,6 +268,8 @@ export const TASKS_SETTINGS_STRINGS: Readonly<Record<TasksLanguage, TasksSetting
     sidebarCount: "侧边栏入口计数",
     sidebarCountHint: "仅保存在当前设备。手机端默认不显示，以减少看板关闭时的后台订阅流量。",
     sidebarCounts: { all: "待输入 · 运行中 · 待查看", "input-only": "只显示待输入", none: "不显示" },
+    openChat: "在详情侧栏中对话",
+    openChatHint: "选中卡片时直接打开对话并带输入框，不先显示摘要；「← 消息」返回摘要。适用于桌面、网页和平板，手机仍是只读预览。",
     resetTitle: "恢复",
     reset: "恢复任务看板默认设置",
     resetHint: "恢复卡片、看板和侧栏选项；看板开关和自动标题设置不变。",
