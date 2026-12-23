@@ -1,4 +1,5 @@
 import { performanceLog } from "../../client/debug/metrics";
+import { useSearchHistory } from "../../client/tasks/board/search-history";
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10432,6 +10433,34 @@ describe("Tasks data store, archived lane", () => {
       });
       expect(new Set(totals)).toEqual(new Set([2]));
       expect(lists()).toBe(listsBefore + 4);
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
+  it("finds 19-day-old archives across multiple search pages without manually loading the lane", async () => {
+    const old = recentIso(19 * 86_400_000);
+    const fake = createFakePaseo({
+      agents: [
+        ...Array.from({ length: 205 }, (_, i) => activeAgent("done-" + i, { status: "idle", updatedAt: recentIso(1000 + i) })),
+        activeAgent("historical", { status: "closed", updatedAt: old, archivedAt: old }),
+        activeAgent("historical-workspace", { status: "closed", updatedAt: old, workspaceId: "ws-archived" }),
+      ],
+      workspaces: [workspace()],
+      archivedWorkspaceIds: ["ws-archived"],
+    });
+    let current!: TasksHandle;
+    function Probe() {
+      current = useTasks(fake.paseo, { doneWindow: "all", includeDone: true, includeArchived: true });
+      useSearchHistory(current, "historical", true);
+      return null;
+    }
+    let renderer!: Renderer;
+    try {
+      await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+      await settleWorkspaceCheck();
+      expect(ids(current.lanes.archived).sort()).toEqual(["historical", "historical-workspace"]);
+      expect(current.lanes.archived.hasMore).toBe(false);
     } finally {
       act(() => renderer.unmount());
     }

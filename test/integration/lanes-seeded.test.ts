@@ -83,6 +83,9 @@ describe.skipIf(!paseoBin())("lanes on a private daemon, from stored records", (
     seed("done-old", early, { createdAt: iso(80 * HOUR), updatedAt: iso(70 * HOUR), lastUserMessageAt: iso(72 * HOUR) });
     seed("failed", early, { lastError: "Usage limit reached" });
     seed("archived", early, { archivedAt: iso(HOUR / 2) });
+    const old = iso(19 * 24 * HOUR);
+    seed("archived-19-days", early, { createdAt: old, updatedAt: old, archivedAt: old, lastUserMessageAt: old });
+    seed("old-in-archived-workspace", archivedWorkspace, { createdAt: old, updatedAt: old, lastUserMessageAt: old });
     // Prompted days ago, archived just now: the archived lane windows it by its archive time.
     seed("archived-old-task", early, { createdAt: iso(80 * HOUR), lastUserMessageAt: iso(72 * HOUR), updatedAt: iso(HOUR / 4), archivedAt: iso(HOUR / 4) });
     // These sit beyond the updatedAt window even though each must be on the board.
@@ -161,6 +164,19 @@ describe.skipIf(!paseoBin())("lanes on a private daemon, from stored records", (
     expect(board.current.byId.has(ids["translation-helper"]!)).toBe(false);
     // Its workspace was archived without it: unread, but not in review.
     expect(laneOf("workspace-archived")).toBe("archived");
+  });
+
+  it("finds both kinds of archive beyond the first 200 records with the All window", async () => {
+    expect(laneOf("archived-19-days")).toBeUndefined();
+    expect(laneOf("old-in-archived-workspace")).toBeUndefined();
+    const all = await mountBoard(connection.api, { doneWindow: "all" });
+    try {
+      await all.loadAllDone();
+      expect(all.current.byId.get(ids["archived-19-days"]!)?.lane).toBe("archived");
+      expect(all.current.byId.get(ids["old-in-archived-workspace"]!)?.lane).toBe("archived");
+    } finally {
+      await all.unmount();
+    }
   });
 
   it("keeps every lane once the board reconnects after a daemon restart", async () => {
