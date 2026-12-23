@@ -24,8 +24,14 @@ interface IndexedCall {
   outputLength: number;
 }
 
+interface ParsedOutput {
+  callId: string | undefined;
+  images: (string | undefined)[];
+}
+
 type Index = IndexedCall[] | null;
 const indexes = new Map<string, { stamp: BigIntStats; pending: Promise<Index> }>();
+const inflightOutputs = new Map<string, Promise<ParsedOutput | null>>();
 
 function sameStamp(a: BigIntStats, b: BigIntStats) {
   return a.dev === b.dev && a.ino === b.ino && a.size === b.size &&
@@ -116,6 +122,42 @@ async function readSlice(fh: FileHandle, offset: number, length: number): Promis
   return buf;
 }
 
+async function parseOutputSlice(fh: FileHandle, offset: number, length: number): Promise<ParsedOutput | null> {
+  const slice = await readSlice(fh, offset, length);
+  if (!slice) return null;
+  let row: RolloutRow;
+  try {
+    row = JSON.parse(slice.toString("utf8")) as RolloutRow;
+  } catch {
+    return null;
+  }
+  const part = row.payload;
+  if (row.type !== "response_item" || part?.type !== "custom_tool_call_output" || !Array.isArray(part.output)) {
+    return null;
+  }
+  return {
+    callId: part.call_id,
+    images: part.output.filter(item => item?.type === "input_image").map(item => item.image_url),
+  };
+}
+
+function readOutputRow(
+  fh: FileHandle,
+  path: string,
+  stamp: BigIntStats,
+  offset: number,
+  length: number,
+): Promise<ParsedOutput | null> {
+  const key = `${path}\0${stamp.dev}:${stamp.ino}:${stamp.size}:${stamp.mtimeNs}:${stamp.ctimeNs}:${offset}:${length}`;
+  const existing = inflightOutputs.get(key);
+  if (existing) return existing;
+  const pending: Promise<ParsedOutput | null> = parseOutputSlice(fh, offset, length).finally(() => {
+    if (inflightOutputs.get(key) === pending) inflightOutputs.delete(key);
+  });
+  inflightOutputs.set(key, pending);
+  return pending;
+}
+
 /**
  * Codex records ImageView paths between an exec call and its output. The
  * output carries the pixels in display order, even after a temp file moves.
@@ -129,20 +171,26 @@ export async function readCodexImage(agent: SessionAgent, target: string, mime: 
   const rollout = await findCodexRollout(agent.createdAt, session, { includeArchived: true });
   if (!rollout) return null;
   const url = pathToFileURL(target).href;
-  const file = await open(rollout, "r");
-  try {
-    const stamp = await file.stat({ bigint: true });
-    const calls = await rolloutIndex(file, rollout, session, stamp);
-    if (!calls) return null;
-    const result = await resolveFromIndex(file, calls, target, url, mime, limit, imageBatch, imageReplyAt, timeline);
-    return sameStamp(stamp, await file.stat({ bigint: true })) ? result : null;
-  } finally {
-    await file.close();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const file = await open(rollout, "r");
+    try {
+      const stamp = await file.stat({ bigint: true });
+      const calls = await rolloutIndex(file, rollout, session, stamp);
+      const result = calls
+        ? await resolveFromIndex(file, rollout, stamp, calls, target, url, mime, limit, imageBatch, imageReplyAt, timeline)
+        : null;
+      if (sameStamp(stamp, await file.stat({ bigint: true }))) return result;
+    } finally {
+      await file.close();
+    }
   }
+  return null;
 }
 
 async function resolveFromIndex(
   fh: FileHandle,
+  rollout: string,
+  stamp: BigIntStats,
   calls: IndexedCall[],
   target: string,
   url: string,
@@ -168,22 +216,11 @@ async function resolveFromIndex(
     });
     if (!views.length) continue;
     if (entry.outputOffset < 0) return null;
-    const slice = await readSlice(fh, entry.outputOffset, entry.outputLength);
-    if (!slice) return null;
-    let row: RolloutRow;
-    try {
-      row = JSON.parse(slice.toString("utf8")) as RolloutRow;
-    } catch {
-      return null;
-    }
-    const part = row.payload;
-    if (row.type !== "response_item" || part?.type !== "custom_tool_call_output" ||
-        part.call_id !== entry.callId || !Array.isArray(part.output)) {
-      return null;
-    }
+    const output = await readOutputRow(fh, rollout, stamp, entry.outputOffset, entry.outputLength);
     const count = entry.views.length;
-    const images = part.output.filter(item => item.type === "input_image");
-    if (images.length !== count) return null;
+    if (!output || output.callId !== entry.callId || output.images.length !== count) {
+      return null;
+    }
 
     const nearReply = imageReplyAt !== undefined && Math.abs(imageReplyAt - entry.views[0]!.at) <= 1000;
     const batchMatches = imageBatch?.length === count && entry.views.every((view, i) => {
@@ -196,11 +233,11 @@ async function resolveFromIndex(
       if (repeatedImage || !timeline || imageBatch?.length !== 1 || imageBatch[0] !== target) return null;
       const position = await repeatedViewPosition(timeline, url, views, imageReplyAt);
       if (position < 0) return null;
-      repeatedImage = images[views[position]!.index]?.image_url;
+      repeatedImage = output.images[views[position]!.index];
       if (!repeatedImage) return null;
       continue;
     }
-    const bytes = decodeImage(images[views[0]!.index]?.image_url, mime, limit);
+    const bytes = decodeImage(output.images[views[0]!.index], mime, limit);
     if (!bytes) return null;
     if (batchMatches) {
       if (exact && !exact.equals(bytes)) exactConflict = true;

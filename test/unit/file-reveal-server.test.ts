@@ -1,4 +1,4 @@
-import { appendFile, open, chmod, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, open, chmod, mkdir, mkdtemp, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -868,6 +868,58 @@ describe("automatic file.image and file.stat stay within the current workspace",
       await expect(batch([first], at + 5076)).resolves.toMatchObject(denied);
       refetch.mockResolvedValue({ entries: [reply(5076), reply(5076)], hasOlder: false });
       await expect(batch([first], at + 5076)).resolves.toMatchObject(denied);
+      // Appending an unrelated token record mid-read triggers one bounded retry and still succeeds.
+      refetch.mockReset()
+        .mockImplementationOnce(async () => {
+          await appendFile(rollout, JSON.stringify({ type: "token_usage_record" }) + "\n");
+          return { entries: [reply(5076), reply(5125)], hasOlder: false };
+        })
+        .mockResolvedValueOnce({ entries: [reply(5076), reply(5125)], hasOlder: false });
+      await expect(batch([first], at + 5076)).resolves.toMatchObject({ dataUri: uri, error: null });
+      expect(refetch).toHaveBeenCalledTimes(2);
+      // Continuous mutations across both attempts stay fail-closed after the single bounded retry.
+      refetch.mockReset().mockImplementation(async () => {
+        await appendFile(rollout, JSON.stringify({ type: "token_usage_record" }) + "\n");
+        return { entries: [reply(5076), reply(5125)], hasOlder: false };
+      });
+      await expect(batch([first], at + 5076)).resolves.toMatchObject(denied);
+      expect(refetch).toHaveBeenCalledTimes(2);
+      // A conflicting call appended mid-read is detected on retry and denied.
+      const conflicting = { ...call, payload: { ...call.payload, call_id: "three" } };
+      refetch.mockReset()
+        .mockImplementationOnce(async () => {
+          await appendFile(rollout, [conflicting, preview(5070), result("three", other)].map(row => JSON.stringify(row)).join("\n") + "\n");
+          return { entries: [reply(5076), reply(5125)], hasOlder: false };
+        })
+        .mockResolvedValueOnce({ entries: [reply(5076), reply(5125)], hasOlder: false });
+      await expect(batch([first], at + 5076)).resolves.toMatchObject(denied);
+      expect(refetch).toHaveBeenCalledTimes(2);
+      // A first scan returning null due to an in-flight write retries once and succeeds once flushed.
+      const partialView = JSON.stringify(viewed(second));
+      const splitAt = partialView.indexOf('"ImageView"') + '"ImageView"'.length;
+      await writeFile(
+        rollout,
+        [call, viewed(first), result("one", uri), next].map(row => JSON.stringify(row)).join("\n") + "\n" + partialView.slice(0, splitAt),
+      );
+      const scanProbe = await open(rollout, "r");
+      const scanProto = Object.getPrototypeOf(scanProbe);
+      const origCreateReadStream = scanProto.createReadStream;
+      await scanProbe.close();
+      const retryScanSpy = vi.spyOn(scanProto, "createReadStream").mockImplementationOnce(function (this: unknown, ...args: unknown[]) {
+        const stream = origCreateReadStream.apply(this, args);
+        return {
+          async *[Symbol.asyncIterator]() {
+            for await (const chunk of stream) yield chunk;
+            await appendFile(rollout, partialView.slice(splitAt) + "\n" + JSON.stringify(result("two", other)) + "\n");
+          },
+        };
+      });
+      try {
+        await expect(read(first)).resolves.toMatchObject({ dataUri: uri, error: null });
+        expect(retryScanSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        retryScanSpy.mockRestore();
+      }
       await write(call, viewed(first), result("one", uri));
       const archive = join(codex, "archived_sessions");
       await mkdir(archive);
@@ -962,6 +1014,129 @@ describe("automatic file.image and file.stat stay within the current workspace",
     }
   });
 
+  it("shares one in-flight read and JSON parse for concurrent reads of a multi-image exec output, releases on completion, and validates each query independently", async () => {
+    const codex = join(root, "codex-shared-output");
+    const day = join(codex, "sessions", "2026", "10", "19");
+    await mkdir(day, { recursive: true });
+    const sessionId = "thread-shared-output";
+    const rollout = join(day, `rollout-${sessionId}.jsonl`);
+    const agent = { provider: "codex", cwd: workspaceA, createdAt: "2026-10-19T12:00:00Z", persistence: { sessionId } };
+    const context = { paseo: { agents: { ref: () => ({ refresh: async () => ({ agent }) }) } } };
+    const viewed = (path: string) => ({
+      type: "event_msg",
+      payload: { type: "item_completed", thread_id: sessionId, item: { type: "ImageView", path: pathToFileURL(path).href } },
+    });
+    const execCall = { type: "response_item", payload: { type: "custom_tool_call", name: "exec", call_id: "gallery-10" } };
+    const targets = Array.from({ length: 10 }, (_, i) => ({
+      path: join(tmpdir(), `codex-gallery-${i}.png`),
+      uri: "data:image/png;base64," + Buffer.concat([PNG_1PX, Buffer.of(i + 10)]).toString("base64"),
+    }));
+    const wrongMimePath = join(tmpdir(), "codex-gallery-wrong-mime.jpg");
+    const wrongMimeUri = "data:image/png;base64," + Buffer.concat([PNG_1PX, Buffer.of(99)]).toString("base64");
+    const hugePath = join(tmpdir(), "codex-gallery-huge.png");
+    const hugeUri = "data:image/png;base64," + "A".repeat(4 * 1024 * 1024 + 4);
+    const outputRow = {
+      type: "response_item",
+      payload: {
+        type: "custom_tool_call_output",
+        call_id: "gallery-10",
+        output: [
+          { type: "input_text", text: "10 images" },
+          ...targets.map(t => ({ type: "input_image", image_url: t.uri })),
+          { type: "input_image", image_url: wrongMimeUri },
+          { type: "input_image", image_url: hugeUri },
+        ],
+      },
+    };
+    const rows = [
+      execCall,
+      ...targets.map(t => viewed(t.path)),
+      viewed(wrongMimePath),
+      viewed(hugePath),
+      outputRow,
+    ];
+    await writeFile(rollout, rows.map(r => JSON.stringify(r)).join("\n") + "\n");
+
+    const probe = await open(rollout, "r");
+    const proto = Object.getPrototypeOf(probe);
+    await probe.close();
+    vi.stubEnv("CODEX_HOME", codex);
+    try {
+      const image = await revealHandler("file.image");
+      const read = (path: string) => image({ cwd: workspaceA, path, agentId: "a" }, context);
+
+      // Warm the index with a miss so only the output-row read/parse path is exercised below.
+      await expect(read(join(tmpdir(), "codex-gallery-miss.png"))).resolves.toMatchObject({
+        dataUri: null, error: "Image is outside the workspace",
+      });
+
+      const origStat = proto.stat;
+      const origRead = proto.read;
+      const totalConcurrent = targets.length + 2;
+      let initialStats = 0;
+      let resolveAllStated!: () => void;
+      const allStated = new Promise<void>(resolve => { resolveAllStated = resolve; });
+      let resolveReadStarted!: () => void;
+      const readStarted = new Promise<void>(resolve => { resolveReadStarted = resolve; });
+      let releaseRead!: () => void;
+      const readGate = new Promise<void>(resolve => { releaseRead = resolve; });
+      let gatedFirstRead = false;
+
+      const statSpy = vi.spyOn(proto, "stat").mockImplementation(async function (this: unknown, ...args: unknown[]) {
+        const result = await origStat.apply(this, args);
+        if (++initialStats === totalConcurrent) resolveAllStated();
+        return result;
+      });
+      const readSpy = vi.spyOn(proto, "read").mockImplementation(async function (this: unknown, ...args: unknown[]) {
+        if (!gatedFirstRead) {
+          gatedFirstRead = true;
+          resolveReadStarted();
+          await readGate;
+        }
+        return origRead.apply(this, args);
+      });
+      const parseSpy = vi.spyOn(JSON, "parse");
+
+      try {
+        const pending = Promise.all([
+          ...targets.map(t => read(t.path)),
+          read(wrongMimePath),
+          read(hugePath),
+        ]);
+
+        // Wait deterministically until all concurrent requests have stated the file and
+        // the leader has registered the in-flight output read, then flush microtasks so
+        // every follower joins before the first read completes.
+        await Promise.all([allStated, readStarted]);
+        await new Promise<void>(resolve => setImmediate(resolve));
+        releaseRead();
+
+        const results = await pending;
+        for (let i = 0; i < targets.length; i++) {
+          expect(results[i]).toMatchObject({ dataUri: targets[i]!.uri, error: null });
+        }
+        expect(results[targets.length]).toMatchObject({ dataUri: null, error: "Image is outside the workspace" });
+        expect(results[targets.length + 1]).toMatchObject({ dataUri: null, error: "Too large to preview" });
+
+        const sliceStarts = () => readSpy.mock.calls.filter(args => args[1] === 0).length;
+        const outputParses = () => parseSpy.mock.calls.filter(args => typeof args[0] === "string" && args[0].includes('"custom_tool_call_output"')).length;
+        expect(sliceStarts()).toBe(1);
+        expect(outputParses()).toBe(1);
+
+        // Once settled, the in-flight entry is released (no image/output caching): a subsequent read reads and parses again.
+        await expect(read(targets[0]!.path)).resolves.toMatchObject({ dataUri: targets[0]!.uri, error: null });
+        expect(sliceStarts()).toBe(2);
+        expect(outputParses()).toBe(2);
+      } finally {
+        statSpy.mockRestore();
+        readSpy.mockRestore();
+        parseSpy.mockRestore();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("rebuilds the Codex image index on in-place overwrite, head/tail-preserving rewrite, and appended conflicts", async () => {
     const codex = join(root, "codex-mutate");
     const day = join(codex, "sessions", "2026", "10", "18");
@@ -969,6 +1144,7 @@ describe("automatic file.image and file.stat stay within the current workspace",
     const sessionId = "thread-mutate";
     const rollout = join(day, `rollout-${sessionId}.jsonl`);
     const first = join(tmpdir(), "codex-mut-first.png");
+    const firstAlt = join(tmpdir(), "codex-mut-other.png");
     const second = join(tmpdir(), "codex-mut-second.png");
     const third = join(tmpdir(), "codex-mut-third.png");
     const agent = { provider: "codex", cwd: workspaceA, createdAt: "2026-10-18T12:00:00Z", persistence: { sessionId } };
@@ -997,11 +1173,15 @@ describe("automatic file.image and file.stat stay within the current workspace",
 
       // Initial write + warm cache.
       await write(head, callRow("1"), viewRow(first), outRow("1", uriA), tail);
+      const initialSize = (await stat(rollout)).size;
       await expect(read(first)).resolves.toMatchObject({ dataUri: uriA, error: null });
 
-      // Same-size in-place overwrite immediately after warm read must invalidate and rebuild.
-      await write(head, callRow("1"), viewRow(first), outRow("1", uriB), tail);
-      await expect(read(first)).resolves.toMatchObject({ dataUri: uriB, error: null });
+      // Same-size in-place overwrite with an equal-length replacement path must invalidate
+      // and rebuild the index (rejecting the old path and serving the new one).
+      await write(head, callRow("1"), viewRow(firstAlt), outRow("1", uriB), tail);
+      expect((await stat(rollout)).size).toBe(initialSize);
+      await expect(read(first)).resolves.toMatchObject(denied);
+      await expect(read(firstAlt)).resolves.toMatchObject({ dataUri: uriB, error: null });
 
       // Larger-size rewrite with identical head & tail bytes must rebuild (not assume append-only).
       await write(
