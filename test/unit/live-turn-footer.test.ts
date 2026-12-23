@@ -128,7 +128,8 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
       expect(renderer.root.findByProps({ testID: "reply-markdown" }).props.streaming).toBe(streaming);
     } finally { await act(async () => renderer.unmount()); }
   });
-  it("shows the turn end time while matching the reply by its original timestamp", async () => {
+  it.each(["codex", "antigravity"])("keeps the original Codex details and end time when the current provider is %s", async (provider) => {
+    runtime.agent.provider = provider;
     const startedAt = new Date(2026, 9, 16, 9, 1, 0).getTime();
     const replyAt = startedAt + 10000;
     const endedAt = startedAt + 82000;
@@ -143,7 +144,7 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
     });
     const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
     runtime.api = { agents: { ref: () => ({ timeline: { refetch, subscribe: () => release } }) },
-      providers: { listModels: async () => catalog } };
+      providers: { listModels: async (name: string) => name === "codex" ? catalog : { ...catalog, provider: name, models: [] } } };
     let renderer!: ReturnType<typeof TestRenderer.create>;
     await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer, {
       agentId: "end-time", theme, host: { id: "local", label: "Local" }, layout: { platform, compact: platform !== "web" },

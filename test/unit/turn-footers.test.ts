@@ -61,7 +61,7 @@ describe("completed turn footers", () => {
   it("excludes system envelopes and still uses the turn's final event for timing", () => {
     const rows = [prompt(1), reply(2, "answer"), entry({ type: "reasoning", text: "later" }, 3),
       reply(4, "<system-notice>Job finished</system-notice>")];
-    expect(completedTurnFooters(rows, false, null)).toEqual([{ at: 2000, text: "answer", startedAt: 1000, completedAt: 4000, durationMs: 3000, endsTurn: false }]);
+    expect(completedTurnFooters(rows, false, null)).toEqual([{ provider: "codex", at: 2000, text: "answer", startedAt: 1000, completedAt: 4000, durationMs: 3000, endsTurn: false }]);
   });
 
   it("marks the reply that is its turn's last item, where the host footer hangs", () => {
@@ -124,7 +124,7 @@ describe("completed turn footers", () => {
     const rows = [prompt(1), reply(2, "answer"), reply(3, "."),
       entry({ type: "tool_call", callId: "c1", name: "read", status: "completed", error: null,
         detail: { type: "plain_text", label: "Read", text: "file" } }, 4)];
-    expect(completedTurnFooters(rows, false, null)).toEqual([{ at: 2000, text: "answer", startedAt: 1000, completedAt: 4000, durationMs: 3000, endsTurn: false }]);
+    expect(completedTurnFooters(rows, false, null)).toEqual([{ provider: "codex", at: 2000, text: "answer", startedAt: 1000, completedAt: 4000, durationMs: 3000, endsTurn: false }]);
   });
 
   it("retains prompt boundaries when canonical turn IDs are unavailable", () => {

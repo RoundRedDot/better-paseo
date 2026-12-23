@@ -1061,7 +1061,7 @@ const TurnFooter = memo(function TurnFooter({
   if (!timing || !shown) return null;
   return <CompletedReplyFooter agentId={agentId} replyAt={at.getTime()} text={text} theme={theme} at={new Date(timing.completedAt)} tokens={tokens}
     compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage}
-    turnModel={timing.model} turnThinkingOptionId={timing.thinkingOptionId}
+    turnProvider={timing.provider} turnModel={timing.model} turnThinkingOptionId={timing.thinkingOptionId}
     hostFooterBelow={timing.endsTurn || hiddenQuestion}
     takenBack={takenBack - (hiddenQuestion ? HOST_ITEM_GAP : 0)} />;
 });
@@ -1083,7 +1083,7 @@ function hostFooterSpace(takenBack: number): { spaceAbove: number } {
 /** The host's footer hangs under a later row of the turn: nothing to take back. */
 const HOST_FOOTER_ELSEWHERE = { spaceAbove: 0 };
 
-function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage, turnModel, turnThinkingOptionId, hostFooterBelow, takenBack }: {
+function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage, turnProvider, turnModel, turnThinkingOptionId, hostFooterBelow, takenBack }: {
   agentId: string;
   /** The reply row's timestamp, which its split rows share. */
   replyAt: number;
@@ -1095,6 +1095,7 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   durationMs: number | null;
   startedAt: number | null;
   usage?: TurnUsage;
+  turnProvider?: string;
   /** Model recorded for this completed turn; undefined when unavailable. */
   turnModel?: string | null;
   /** Thinking level recorded for this completed turn; null means model default, undefined means unknown. */
@@ -1107,7 +1108,8 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   hostFooterBelow: boolean;
   takenBack: number;
 }) {
-  const agentName = useAgent(agentId, (agent) => agent.provider);
+  const currentProvider = useAgent(agentId, (agent) => agent.provider);
+  const agentName = turnProvider ?? currentProvider;
   const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
   const hostDraws = useDetectHostTurnFooter(workspaceId);
   const cwd = useAgent(agentId, (agent) => agent.cwd);

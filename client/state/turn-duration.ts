@@ -93,6 +93,7 @@ export function runtimeEnds(entries: readonly Entry[]): Map<string, number> {
 }
 
 export interface CompletedTurnFooter {
+  provider?: Entry["provider"];
   continuesRuntime?: true;
   turnId?: string;
   /** Provider assistant message ID on the reply entry, used to match session-file model records. */
@@ -203,7 +204,7 @@ export function completedTurnFooters(
       ...(turnId ? { turnId } : {}),
       ...(messageId ? { messageId } : {}),
       ...(turnMetricModel ? { model: turnMetricModel } : {}),
-      at, text: reply.item.text, completedAt,
+      provider: reply.provider, at, text: reply.item.text, completedAt,
       startedAt: Number.isFinite(duration) && duration >= 0 ? startedAt : null,
       durationMs: Number.isFinite(duration) && duration >= 0 ? duration : null,
       endsTurn: hostFooterUnderReply(entries, replyIndex, dropped),

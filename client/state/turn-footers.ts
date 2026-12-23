@@ -399,7 +399,7 @@ export function createTurnFooterStore(
       const value = previous?.completedAt === footer.completedAt && previous.startedAt === footer.startedAt &&
         previous.continuesRuntime === footer.continuesRuntime && previous.durationMs === footer.durationMs && previous.turnId === footer.turnId && previous.endsTurn === footer.endsTurn &&
         previous.trailingQuestion?.callId === footer.trailingQuestion?.callId &&
-        previous.usage === footer.usage && previous.model === footer.model &&
+        previous.provider === footer.provider && previous.usage === footer.usage && previous.model === footer.model &&
         previous.thinkingOptionId === footer.thinkingOptionId ? previous : footer;
       let at = next.get(footer.at);
       if (!at) next.set(footer.at, at = new Map());
