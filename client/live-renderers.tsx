@@ -64,7 +64,7 @@ import { useHostStacksRows } from "./host-row-gap";
 import { BlockPlacementContext, type BlockKind } from "./details/contracts";
 import { DetailsHostSlot } from "./details/shell/details-host-slot";
 import type { TaskListData, TaskItemData, NoticeCalloutData } from "../shared/contracts";
-import { revealPathRpc } from "../shared/file-rpc";
+import { useRevealPath } from "./use-reveal-path";
 import { revealWithSetting } from "./i18n/file-open-error";
 import { isImagePath, readShownImage, useImageFile } from "./image-file";
 import { imageRpc } from "../shared/image-rpc";
@@ -201,8 +201,8 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
     item.data.callId ?? item.data.name,
     item.data.phase === undefined ? null : item.data.phase === "streaming",
   );
-  const revealPath = useRpc(revealPathRpc);
   const toast = useToast();
+  const { reveal: revealPath } = useRevealPath(toast);
   const preferences = useEnhancerPreferences();
   const tokens = useThemeTokens(theme, preferences, layout.platform);
   useSelectionActions(tokens, preferences.selectionActions);
@@ -709,8 +709,8 @@ function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inlin
   const preferences = useEnhancerPreferences();
   const tokens = useThemeTokens(theme, preferences, layout.platform);
   useSelectionActions(tokens, preferences.selectionActions);
-  const revealPath = useRpc(revealPathRpc);
   const toast = useToast();
+  const { reveal: revealPath } = useRevealPath(toast);
   const cwd = useAgent(agentId, (agent) => agent.cwd);
   const provider = useAgent(agentId, (agent) => agent.provider);
   const codex = useCodexProvider(provider);
@@ -830,8 +830,8 @@ function LiveAssistantMessageRenderer({
   const replyPaths = useReplyPaths(imagePaths, timestamp.getTime());
   // A path in the prose reveals like a path in a tool card: one daemon RPC,
   // relative to the agent's directory.
-  const revealPath = useRpc(revealPathRpc);
   const toast = useToast();
+  const { reveal: revealPath } = useRevealPath(toast);
   const cwd = useAgent(agentId, (agent) => agent.cwd);
   const handleRevealPath = useCallback(
     (path: string, onMissing?: () => void) => {

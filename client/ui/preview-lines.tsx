@@ -12,7 +12,9 @@ import {
 } from "react-native";
 import { space, type ExtendedThemeTokens } from "../components/theme-tokens";
 import { diffLineNumbers } from "../components/diff-lines";
-import { lineNumberWidth } from "../components/syntax-highlight";
+import { MAX_CODE_BYTES, MAX_CODE_LINES, MAX_LINE_CHARS } from "../../shared/highlight-limits";
+import { useHighlightedLines } from "../highlight";
+import { lineNumberWidth, renderShikiLine } from "../components/syntax-highlight";
 import { selectionCodeText, selectionSurface } from "../components/selection-actions";
 import { surfaceProps } from "../components/view-props";
 import { bindSelectionScopeElement, selectionScopeDataSet, SelectionTranslationContext } from "../translation/selection";
@@ -112,6 +114,21 @@ export function measureWebTops(root: HTMLElement, lineHeight: number, count: num
     tops[index] = Number.isFinite(tops[index]) ? tops[index]! - first : tops[index - 1]! + lineHeight;
   }
   return tops;
+}
+
+export function SourcePreviewLines({ filename, ...props }: PreviewLinesProps & { filename: string }) {
+  const { tokens, text } = props;
+  // Skip obvious oversize requests before hashing or transferring the file.
+  // The daemon checks the exact UTF-8 byte count.
+  const oversized = useMemo(() => text.length > MAX_CODE_BYTES || props.lines.length > MAX_CODE_LINES
+    || props.lines.some((line) => line.length > MAX_LINE_CHARS), [text, props.lines]);
+  const { lines } = useHighlightedLines({ code: oversized ? "" : text, filename, dark: tokens.isDark });
+  const renderLine = useCallback((line: string, index: number) => {
+    const runs = lines?.[index];
+    if (!runs || runs.map((run) => run.text).join("") !== line) return <SelectableSpan>{line}</SelectableSpan>;
+    return renderShikiLine(runs, tokens, SelectableSpan);
+  }, [lines, tokens]);
+  return <PreviewLines {...props} renderLine={lines ? renderLine : undefined} />;
 }
 
 interface PreviewLinesProps {

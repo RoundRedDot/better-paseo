@@ -41,6 +41,25 @@ describe("provider family", () => {
     unsubscribe();
   });
 
+  it.each([new Error("Transport closed"), Object.assign(new Error("private"), { name: "DaemonConnectionError" }),
+    { code: "DAEMON_REQUEST_TIMEOUT" }, { code: "DAEMON_CONNECTION_LOST" }])("separates disconnects from server failures (%o)", async (failure) => {
+    const store = createProviderFamilyStore();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const read = vi.fn().mockRejectedValue(failure);
+    try {
+      await store.load("custom", read);
+      await store.load("custom", read);
+      expect(warn).toHaveBeenCalledExactlyOnceWith("Provider family lookup interrupted by daemon connection.");
+      expect(error).not.toHaveBeenCalled();
+      await store.load("custom", async () => { throw new Error("private"); });
+      expect(error).toHaveBeenCalledExactlyOnceWith("Could not determine provider family.");
+      await store.load("custom", async () => ({ codex: true }));
+      await store.load("custom", read, true);
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally { warn.mockRestore(); error.mockRestore(); }
+  });
+
   it("reports a failed lookup without caching it and permits a later retry", async () => {
     const store = createProviderFamilyStore();
     const error = vi.spyOn(console, "error").mockImplementation(() => {});

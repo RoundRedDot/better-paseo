@@ -3,7 +3,8 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 import { useRpc } from "../debug/use-rpc";
 import * as pluginClient from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
-import { isHtmlPath, revealPathRpc } from "../../shared/file-rpc";
+import { isHtmlPath } from "../../shared/file-rpc";
+import { useRevealPath } from "../use-reveal-path";
 import { TEXT_PREVIEW_MIB, isMarkdownPath, isPdfPath, isSvgPath, pdfFileRpc, previewsAsText, textFileRpc, workspacePanelOnly, type TextFileErrorKind } from "../../shared/text-file-rpc";
 import { copyOpenerFallback, fileOpenError } from "../i18n/file-open-error";
 import { BlockPlacementContext, DetailsShellContext, type BlockEntry, type Detent, type DetailsShellValue, type DetailsZoom } from "./contracts";
@@ -28,7 +29,7 @@ import { MarkdownView } from "../components/markdown/markdown-view";
 import { DetailsBodyScrolledContext, HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext, usePanelWrap, type PreviewActions } from "../ui/hover-preview";
 import { TextZoomContext, zoomTokens, useZoomedTokens } from "../ui/text-zoom";
 import { ToolbarActionButton, ToolbarCopyButton } from "../ui/toolbar-button";
-import { PreviewLines } from "../ui/preview-lines";
+import { PreviewLines, SourcePreviewLines } from "../ui/preview-lines";
 import { selectionColorProps } from "../components/text-selection";
 import { PathContext } from "../ui/path-text";
 import { shortenHome } from "../paths/format-path";
@@ -726,8 +727,8 @@ const FilePreview = memo(function FilePreview({ anchor, lineStart, agentId, at =
   const file = useTextFile(path, remoteHostId);
   const shownPath = file?.status === "ready" && file.path ? file.path : path;
   const folder = folderOf(shownPath);
-  const revealPath = useRpc(revealPathRpc);
   const toast = useToast();
+  const { reveal: revealPath } = useRevealPath(toast);
   const openFolder = useCallback(() => {
     if (!folder) return;
     void revealPath({ cwd: folder, path: shownPath, reveal: true })
@@ -787,7 +788,9 @@ const FilePreview = memo(function FilePreview({ anchor, lineStart, agentId, at =
       </View>
     );
   } else if (text !== null) {
-    body = <PreviewLines text={text} lines={lines} tokens={bodyTokens} style={mono} />;
+    // An installation-scoped highlighter must never receive another host's file.
+    const source = { text, lines, tokens: bodyTokens, style: mono };
+    body = remoteHostId ? <PreviewLines {...source} /> : <SourcePreviewLines {...source} filename={shownPath} />;
   } else {
     const message = file?.status === "error" ? fileErrorText(file.errorKind, file.error, language, file.path ?? shownPath) : say(STRINGS.loading, language);
     body = <View style={{ paddingVertical: space.md }}>
@@ -838,8 +841,8 @@ const PdfFilePreview = memo(function PdfFilePreview({ agentId, path, context, re
   const file = usePdfFile(path);
   const shownPath = file?.status === "ready" && file.path ? file.path : path;
   const folder = folderOf(shownPath);
-  const revealPath = useRpc(revealPathRpc);
   const toast = useToast();
+  const { reveal: revealPath } = useRevealPath(toast);
   const openFolder = useCallback(() => {
     if (!folder) return;
     void revealPath({ cwd: folder, path: shownPath, reveal: true })

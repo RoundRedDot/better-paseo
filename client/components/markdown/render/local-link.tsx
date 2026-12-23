@@ -1,8 +1,8 @@
 import React, { useContext, type ReactNode } from "react";
 import { Platform, type TextStyle } from "react-native";
-import { useRpc } from "../../../debug/use-rpc";
 import { useToast } from "@getpaseo/plugin/client/ui";
-import { isHtmlPath, revealPathRpc } from "../../../../shared/file-rpc";
+import { isHtmlPath } from "../../../../shared/file-rpc";
+import { useRevealPath } from "../../../use-reveal-path";
 import { copyOpenerFallback, fileOpenError } from "../../../i18n/file-open-error";
 import { ProseSpan } from "../../../ui/prose-text";
 import { resolveLocalLink } from "./local-path";
@@ -50,8 +50,8 @@ export function LocalLink({
   const preview = useFilePreview(context, absolutePath);
   const touchFirst = capabilities.touch && !capabilities.hover;
   const web = Platform.OS === "web";
-  const openPath = useRpc(revealPathRpc);
   const toast = useToast();
+  const { reveal: openPath } = useRevealPath(toast);
   const html = isHtmlPath(absolutePath);
   const htmlLink = !foreign && web && capabilities.hover && html;
   // On older Paseo hosts without HtmlFrame, desktop HTML links keep opening in the default browser.

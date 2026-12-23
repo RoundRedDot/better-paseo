@@ -7,10 +7,19 @@ const builtins = new Set(["claude", "copilot", "opencode", "pi", "omp"]);
 const REFRESH_MS = 30_000;
 type ReadFamily = (input: { provider: string }) => Promise<{ codex: boolean }>;
 
+function connectionInterrupted(error: unknown): boolean {
+  if (error && typeof error === "object") {
+    const { name, code } = error as { name?: unknown; code?: unknown };
+    if (name === "DaemonConnectionError" || code === "DAEMON_CONNECTION_LOST" || code === "DAEMON_REQUEST_TIMEOUT") return true;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return /^(?:Transport (?:closed|not connected)(?:\s*\([^)]+\))?|Connection lost|Daemon client closed)$/.test(message);
+}
+
 export function createProviderFamilyStore() {
   const values = new Map<string, boolean>();
   const pending = new Map<string, Promise<void>>();
-  const failed = new Set<string>();
+  const failed = new Map<string, Set<"connection" | "server">>();
   const watches = new Map<string, { count: number; active: boolean; timer?: ReturnType<typeof setTimeout>; read: ReadFamily }>();
   const listeners = new Set<() => void>();
   return {
@@ -26,9 +35,13 @@ export function createProviderFamilyStore() {
           values.set(provider, result.codex);
           for (const listener of listeners) listener();
         }
-      }).catch(() => {
-        if (!failed.has(provider)) console.error("Could not determine provider family.");
-        failed.add(provider);
+      }).catch((error: unknown) => {
+        const kind = connectionInterrupted(error) ? "connection" : "server";
+        const seen = failed.get(provider) ?? new Set<"connection" | "server">();
+        if (seen.has(kind)) return;
+        failed.set(provider, seen.add(kind));
+        if (kind === "connection") console.warn("Provider family lookup interrupted by daemon connection.");
+        else console.error("Could not determine provider family.");
       }).finally(() => { pending.delete(provider); });
       pending.set(provider, request);
       return request;

@@ -8,7 +8,7 @@ import { resolveLanguage } from "../i18n/settings-strings";
 import { useEnhancerPreferences } from "../preferences";
 import { previewKind } from "./text-formats";
 import { DiagramView, JsonTree, TableView } from "./text-views";
-import { PreviewLines } from "../ui/preview-lines";
+import { SourcePreviewLines } from "../ui/preview-lines";
 
 type FileHandle = { path: string; size: number; watch(listener: () => void): () => void };
 type PanelProps = { params?: { lineStart?: number }; file: FileHandle; theme: PluginTheme; workspaceId: string };
@@ -91,11 +91,11 @@ function TextContent(props: DocumentProps) {
   </View>;
 }
 
-function PlainText({ text, tokens }: DocumentProps) {
+function PlainText({ text, tokens, path }: DocumentProps) {
   const lines = useMemo(() => text.split("\n"), [text]);
   const { size, lineHeight } = tokens.typography.mono;
   return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 12 }}>
-    <PreviewLines text={text} lines={lines} tokens={tokens}
+    <SourcePreviewLines filename={path} text={text} lines={lines} tokens={tokens}
       style={{ color: tokens.foreground, fontFamily: tokens.fontMono, fontSize: size, lineHeight }} />
   </ScrollView>;
 }

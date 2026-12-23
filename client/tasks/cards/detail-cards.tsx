@@ -6,10 +6,9 @@ import { createDetailChrome, useDetailChrome, type DetailChrome, type DetailChro
 import { Animated, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent, type TextStyle, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import * as pluginClient from "@getpaseo/plugin/client";
-import { useRpc } from "../../debug/use-rpc";
 import { useCodexProvider } from "../../state/provider-family";
 import { Icon, ScrollView as SheetScrollView, useToast } from "@getpaseo/plugin/client/ui";
-import { revealPathRpc } from "../../../shared/file-rpc";
+import { useRevealPath } from "../../use-reveal-path";
 import { copyOpenerFallback, fileOpenError } from "../../i18n/file-open-error";
 import { PathContext } from "../../ui/path-text";
 import { pathRootsFor } from "../../paths/format-path";
@@ -323,8 +322,8 @@ export function TaskDetailCards(props: TaskDetailCardsProps) {
   const words = cardStrings(props.language).details;
   // A file link opens in its default app (a folder in Finder) on the daemon's
   // machine, as the chat's do, instead of copying its path.
-  const revealPath = useRpc(revealPathRpc);
   const toast = useToast();
+  const { reveal: revealPath } = useRevealPath(toast, props.card.host);
   // Kept the same across renders: a new one would draw the prose again.
   const reveal = useRef({ revealPath, toast, words, language: props.language, cwd });
   reveal.current = { revealPath, toast, words, language: props.language, cwd };
@@ -1618,8 +1617,8 @@ function Properties(props: Inner) {
   const input = useInputCapabilities();
   // The folder opens on this plugin's server's machine: not another host's.
   const canOpenFolder = Platform.OS === "web" && !props.touch && !input.touch && !remoteCard(card);
-  const revealPath = useRpc(revealPathRpc);
   const toast = useToast();
+  const { reveal: revealPath } = useRevealPath(toast, card.host);
   const openFolder = async () => {
     try {
       const result = await revealPath({ cwd: location.cwd, path: location.cwd });

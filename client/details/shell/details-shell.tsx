@@ -19,7 +19,6 @@
  */
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Animated, Modal, Platform, StyleSheet, View, useWindowDimensions, type ViewStyle } from "react-native";
-import { useRpc } from "../../debug/use-rpc";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
 import { DetailsShellContext, type BlockEntry, type Detent, type DetailsForm, type DetailsShellValue, type DetailsZoom } from "../contracts";
@@ -39,7 +38,7 @@ import { useInputCapabilities } from "../../ui/use-input-capabilities";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { useListScrollLock } from "../../ui/scroll-anchor";
-import { revealPathRpc } from "../../../shared/file-rpc";
+import { useRevealPath } from "../../use-reveal-path";
 import { revealWithSetting } from "../../i18n/file-open-error";
 import { DETAILS_MOTION, animate, useNativeAnimatedValue } from "./motion";
 import { OVERDRAG, panelResponder, type DragTarget } from "./gestures";
@@ -133,8 +132,8 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   const layout = useDetailsLayout(pointer, host, reserveTimeline, paneRef);
   const [insets, insetProbe] = useSafeInsets();
   const lockList = useListScrollLock();
-  const revealPath = useRpc(revealPathRpc);
   const toast = useToast();
+  const { reveal: revealPath } = useRevealPath(toast);
   const cwd = useRef<string | undefined>(undefined);
   const reveal = useCallback((path: string, onMissing?: () => void) => {
     revealWithSetting(revealPath, toast, cwd.current ?? "", path, onMissing);

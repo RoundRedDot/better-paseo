@@ -1,3 +1,4 @@
+import { MAX_CODE_BYTES, MAX_CODE_LINES, MAX_LINE_CHARS } from "../shared/highlight-limits";
 import type { HighlightLine, HighlightToken } from "../shared/highlight-rpc";
 import type { Highlighter } from "./highlight-dependencies";
 
@@ -8,23 +9,6 @@ import type { Highlighter } from "./highlight-dependencies";
 
 export const DARK_THEME = "github-dark-default";
 export const LIGHT_THEME = "github-light-default";
-
-/**
- * A runaway tool output would hold the highlighter for every other block, and
- * in a checkout, where it runs on the plugin's own event loop, every other
- * request too. Code past 400 KB or 4000 lines comes back unhighlighted
- * instead.
- *
- * The line limit is separate because the heavy grammars, TypeScript and shell
- * among them, cost time quadratic in the length of one line: measured here,
- * one 1 KB line takes about 40 ms, one 4 KB line about 640 ms, and one 400 KB
- * line never finishes. A line that long is minified code or an encoded blob,
- * whose colours nobody reads, so a single over-long line makes the whole block
- * plain as well.
- */
-const MAX_CODE_BYTES = 400 * 1024;
-const MAX_CODE_LINES = 4000;
-const MAX_LINE_CHARS = 1000;
 
 /** shiki packs the style flags into one number. Only these two reach the client. */
 const FONT_STYLE_ITALIC = 1;
