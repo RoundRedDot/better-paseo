@@ -25,10 +25,10 @@ import { imageRpc } from "./shared/image-rpc";
 import { fileStatRpc } from "./shared/file-stat-rpc";
 import { isPdfPath, pdfFileRpc, previewsAsText, textFileRpc, workspacePanelOnly } from "./shared/text-file-rpc";
 import { previewPdfFile, previewTextFile } from "./server/text-file";
-import { faviconRpc } from "./shared/favicon-rpc";
+import { faviconRpc, resolveFaviconRpc } from "./shared/favicon-rpc";
 import { mentionAvatarRpc } from "./shared/mention-avatar";
 import { readMentionAvatar } from "./server/mention-avatar";
-import { createFaviconLookup } from "./server/favicon";
+import { createFaviconLookup, createSiteIconLookup } from "./server/favicon";
 import { linkTitleRpc } from "./shared/link-title-rpc";
 import { createLinkTitleLookup } from "./server/link-title";
 import { markBitmapsRpc } from "./shared/mark-rpc";
@@ -370,6 +370,13 @@ export default function contribute(hostContext: PluginServerContext) {
   });
 
   const lookupFavicon = createFaviconLookup();
+  const lookupSiteIcon = createSiteIconLookup();
+  server.handle(resolveFaviconRpc, async ({ host, googleAllowed }) => {
+    const site = await lookupSiteIcon(host);
+    if (site.dataUri || !googleAllowed) return { ...site, fromSite: true };
+    const google = await lookupFavicon(host);
+    return { ...google, retry: google.retry || (!google.dataUri && site.retry), fromSite: false };
+  });
   server.handle(faviconRpc, async ({ host }) => lookupFavicon(host));
   server.handle(mentionAvatarRpc, async ({ openId }) => readMentionAvatar(openId));
   const lookupTitle = createLinkTitleLookup();

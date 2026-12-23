@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createLinkTitleLookup, extractTitle, pageCharset, privateAddress } from "../../server/link-title";
+import { createLinkTitleLookup, extractIcon, extractTitle, pageCharset, privateAddress } from "../../server/link-title";
 
 type Page = { status?: number; headers?: Record<string, string>; body?: string };
 const html = (body: string, headers: Record<string, string> = {}, status = 200): Page =>
@@ -395,4 +395,12 @@ describe("script inside an svg", () => {
   it("holds CDATA whose </svg> closes nothing", () => {
     expect(extractTitle(`<svg><script><![CDATA[ s = "</script></svg>"; ]]></script><title>Figure</title></svg><p>none</p>`)).toBeNull();
   });
+});
+
+it("reads a real icon link, skipping markup inside comments, scripts and SVG", () => {
+  const page = new URL("https://www.example.org/");
+  const fake = '<link rel="icon" href="/wrong">';
+  expect(extractIcon(`<!--${fake}--><script>${fake}</script><svg>${fake}</svg>
+    <link rel="apple-touch-icon" href="/apple"><LINK href="logo.png?a=1&amp;b=2" REL="shortcut ICON">`, page)?.href)
+    .toBe("https://www.example.org/logo.png?a=1&b=2");
 });

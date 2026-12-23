@@ -11,8 +11,7 @@ import { builtinFavicon } from "./favicon-builtin";
  *   (the browser's HTTP cache, Fresco on Android, the native prose cache on iOS);
  * - failed: later ones show the globe and send no request, for ten minutes;
  * - pending: a prefetch already in flight is not sent again;
- * - Google's answer, when the user allows it and the site's own failed
- *   (`googleFavicons`): asked once per site through the daemon.
+ * - homepage icon, then Google when allowed: asked once through the daemon.
  *
  * A site whose favicon ships with the plugin (`favicon-builtin.ts`) is
  * always loaded: it draws the shipped icon and nothing is asked for it.
@@ -34,14 +33,18 @@ const loaded = new Set<string>();
 const failed = new Map<string, number>();
 const pending = new Set<string>();
 /**
- * Google's answer per site, one bounded record: asked (with the request that
+ * Daemon answer per site, one bounded record: asked (with the request that
  * may answer), found, or none until a retry time (ten minutes, or half a
  * minute when the daemon had no answer this time). Only the request a record
  * names, or a load error of the icon it holds, can change it, so a late
  * answer for an evicted or re-asked site changes nothing.
  */
-type GoogleRecord = { state: "asked"; request: number } | { state: "found"; uri: string } | { state: "none"; retryAt: number; timer?: ReturnType<typeof setTimeout> };
-const google = new Map<string, GoogleRecord>();
+type ResolvedIcon = { googleAllowed: boolean } & (
+  | { state: "asked"; request: number }
+  | { state: "found"; uri: string; fromSite: boolean }
+  | { state: "none"; retryAt: number; timer?: ReturnType<typeof setTimeout> }
+);
+const resolved = new Map<string, ResolvedIcon>();
 let requests = 0;
 const RETRY_SOON_MS = 30 * 1000;
 const listeners = new Map<string, Set<() => void>>();
@@ -72,17 +75,17 @@ function capped(store: Set<string> | Map<string, unknown>): void {
       }
       continue;
     }
-    if (store === google) setGoogle(oldest, undefined);
+    if (store === resolved) setResolved(oldest, undefined);
     else store.delete(oldest);
   }
 }
 
-/** Replaces (or, with undefined, drops) a site's Google record, cancelling the retry timer the old one held. */
-function setGoogle(site: string, record: GoogleRecord | undefined): void {
-  const previous = google.get(site);
+/** Replaces (or, with undefined, drops) a site's lookup record, cancelling the retry timer the old one held. */
+function setResolved(site: string, record: ResolvedIcon | undefined): void {
+  const previous = resolved.get(site);
   if (previous?.state === "none" && previous.timer !== undefined) clearTimeout(previous.timer);
-  if (record) google.set(site, record);
-  else google.delete(site);
+  if (record) resolved.set(site, record);
+  else resolved.delete(site);
 }
 
 function notify(site: string): void {
@@ -140,73 +143,75 @@ export function settleFavicon(site: string, ok: boolean): void {
   notify(site);
 }
 
-/** Looks a host up in Google's favicon service: the icon or none, and `retry` when there was no answer this time. */
-export type FaviconLookup = (host: string) => Promise<{ dataUri: string | null; retry: boolean }>;
+export type FaviconLookup = {
+  (host: string): Promise<{ dataUri: string | null; retry: boolean; fromSite?: boolean }>;
+  googleAllowed?: boolean;
+};
 
-/**
- * The address to draw for a site: its own favicon until it fails, then
- * Google's (when allowed and found), else null for the globe. Asks Google
- * once per site, the first time it is needed.
- */
+/** After the direct image fails, share one lookup per site across all links. */
 export function faviconSource(site: string, lookup: FaviconLookup | null): string | null {
   if (!faviconFailed(site)) return siteFaviconUrl(site);
   if (!lookup) return null;
-  let record = google.get(site);
-  if (record?.state === "none" && Date.now() >= record.retryAt) {
-    setGoogle(site, undefined);
+  let record = resolved.get(site);
+  const googleAllowed = lookup.googleAllowed ?? true;
+  if (record?.state === "found" && record.fromSite) return record.uri;
+  if (record && (record.googleAllowed !== googleAllowed || (record.state === "none" && Date.now() >= record.retryAt))) {
+    setResolved(site, undefined);
     record = undefined;
   }
   if (!record) {
     const request = ++requests;
-    setGoogle(site, { state: "asked", request });
-    capped(google);
+    setResolved(site, { state: "asked", request, googleAllowed });
+    capped(resolved);
     lookup(siteHost(site)).then(
-      (answer) => settleGoogle(site, request, answer.dataUri, answer.retry),
-      () => settleGoogle(site, request, null, true),
+      (answer) => settleResolved(site, request, answer.dataUri, answer.retry, answer.fromSite),
+      () => settleResolved(site, request, null, true),
     );
     return null;
   }
   return record.state === "found" ? record.uri : null;
 }
 
-function settleGoogle(site: string, request: number, dataUri: string | null, retry: boolean): void {
-  const record = google.get(site);
+function settleResolved(site: string, request: number, dataUri: string | null, retry: boolean, fromSite = false): void {
+  const record = resolved.get(site);
   if (record?.state !== "asked" || record.request !== request) return;
   const found = typeof dataUri === "string" && dataUri.startsWith("data:image/") ? dataUri : null;
-  const next: GoogleRecord = found ? { state: "found", uri: found } : { state: "none", retryAt: Date.now() + (retry ? RETRY_SOON_MS : FAILED_TTL_MS) };
+  const { googleAllowed } = record;
+  const next: ResolvedIcon = found
+    ? { state: "found", uri: found, fromSite, googleAllowed }
+    : { state: "none", googleAllowed, retryAt: Date.now() + (retry ? RETRY_SOON_MS : FAILED_TTL_MS) };
   // No answer this time: when the short wait is up, what shows the site asks
   // again. The timer goes with the record (evicted or replaced).
   if (!found && retry && next.state === "none") {
     next.timer = setTimeout(() => {
       next.timer = undefined;
-      if (google.get(site) === next) notify(site);
+      if (resolved.get(site) === next) notify(site);
     }, RETRY_SOON_MS + 50);
   }
-  setGoogle(site, next);
+  setResolved(site, next);
   notify(site);
 }
 
 /**
  * What a site already showed, without asking anything: its own favicon unless
- * it failed, then Google's if it was found and Google is still allowed, else
+ * it failed, then the homepage icon or an allowed Google icon, else
  * null for the globe.
  */
 export function knownFavicon(site: string, googleAllowed: boolean): string | null {
   if (!faviconFailed(site)) return siteFaviconUrl(site);
-  if (!googleAllowed) return null;
-  const record = google.get(site);
-  return record?.state === "found" ? record.uri : null;
+  const record = resolved.get(site);
+  return record?.state === "found" && (record.fromSite || googleAllowed) ? record.uri : null;
 }
 
 /**
- * Google's icon for a site could not be drawn after all: show the globe. Only
+ * The resolved icon for a site could not be drawn after all: show the globe. Only
  * the icon the site still holds counts; an error from one evicted or replaced
  * meanwhile changes nothing.
  */
 export function dropGoogleFavicon(site: string, uri: string): void {
-  const record = google.get(site);
+  const record = resolved.get(site);
   if (record?.state !== "found" || record.uri !== uri) return;
-  setGoogle(site, { state: "none", retryAt: Date.now() + FAILED_TTL_MS });
+  setResolved(site, { state: "none", googleAllowed: record.googleAllowed, retryAt: Date.now() + FAILED_TTL_MS });
   notify(site);
 }
 
@@ -226,7 +231,7 @@ function subscribeSites(sites: readonly string[], listener: () => void): () => v
     // now, a few at a time, rather than only when the next site arrives.
     capped(loaded);
     capped(failed);
-    capped(google);
+    capped(resolved);
   };
 }
 
@@ -238,7 +243,7 @@ export function subscribeFaviconSite(site: string, listener: () => void): () => 
 /** A short key for what is known about a site; it changes only when that site's state does. */
 function siteState(site: string): string {
   const own = loaded.has(site) ? "l" : faviconFailed(site) ? "f" : "-";
-  const record = google.get(site);
+  const record = resolved.get(site);
   if (record?.state === "none") return own + (Date.now() >= record.retryAt ? "" : "n");
   return own + (record === undefined ? "" : record.state === "asked" ? "p" : "g");
 }
@@ -332,5 +337,5 @@ export function resetFaviconCache(): void {
   loaded.clear();
   failed.clear();
   pending.clear();
-  for (const site of [...google.keys()]) setGoogle(site, undefined);
+  for (const site of [...resolved.keys()]) setResolved(site, undefined);
 }

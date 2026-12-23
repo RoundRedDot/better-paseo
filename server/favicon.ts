@@ -4,8 +4,9 @@
  * Requests go through `safe-fetch.ts` (a streamed size cap and one deadline),
  * at most four at a time; no redirect is followed.
  */
+import { extractIcon } from "./link-title";
 import { publicHost } from "../shared/public-host";
-import { createLimiter, createSafeGet, OVERLOADED, thirdPartyVerdict, type SafeGet, type ThirdPartyVerdict } from "./safe-fetch";
+import { createLimiter, createSafeGet, OVERLOADED, transientError, thirdPartyVerdict, type SafeGet, type ThirdPartyVerdict } from "./safe-fetch";
 
 const SERVICE = "https://t1.gstatic.com/faviconV2";
 const TIMEOUT_MS = 5_000;
@@ -31,10 +32,6 @@ export type FaviconAnswer = { dataUri: string | null; retry: boolean };
 export function createFaviconLookup(deps: { get: SafeGet; verdict(host: string): Promise<ThirdPartyVerdict>; now(): number } = {
   get: createSafeGet(), verdict: (host) => thirdPartyVerdict(host), now: Date.now,
 }) {
-  const cache = new Map<string, { dataUri: string | null; at: number }>();
-  const inflight = new Map<string, Promise<FaviconAnswer>>();
-  const limit = createLimiter(CONCURRENCY, QUEUE);
-
   async function ask(host: string): Promise<FaviconAnswer> {
     // One budget for the DNS check and Google's answer.
     const deadline = deps.now() + TIMEOUT_MS;
@@ -64,11 +61,51 @@ export function createFaviconLookup(deps: { get: SafeGet; verdict(host: string):
     }
   }
 
+  return cachedLookup(ask, deps.now);
+}
+
+export function createSiteIconLookup(get: SafeGet = createSafeGet(), now = Date.now) {
+  return cachedLookup(async (host) => {
+    const page = new URL(`https://${host}/`);
+    const deadline = now() + TIMEOUT_MS;
+    const none = { dataUri: null, retry: false };
+    const retry = { dataUri: null, retry: true };
+    try {
+      const html = await get(page, {
+        timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES,
+        headers: { accept: "text/html", "accept-encoding": "identity" },
+        wantBody: (status, headers) => status === 200 && /^text\/html\b/i.test(String(headers["content-type"])),
+      });
+      if (html.status === 408 || html.status === 429 || html.status >= 500) return retry;
+      if (html.status !== 200 || !html.body.length) return none;
+      const icon = extractIcon(html.body.toString("utf8"), page);
+      if (!icon || (icon.origin === page.origin && icon.pathname === "/favicon.ico" && !icon.search)) return none;
+      const left = deadline - now();
+      if (left <= 0) return retry;
+      const image = await get(icon, {
+        timeoutMs: left, maxBytes: MAX_BYTES, wantBody: (status) => status === 200,
+      });
+      if (image.status === 408 || image.status === 429 || image.status >= 500) return retry;
+      const type = String(image.headers["content-type"]).split(";")[0]!.trim().toLowerCase();
+      if (image.status !== 200 || !/^image\/(png|jpeg|webp|gif|x-icon|vnd\.microsoft\.icon)$/.test(type)
+        || image.truncated || !image.body.length) return none;
+      return { dataUri: `data:${type};base64,${image.body.toString("base64")}`, retry: false };
+    } catch (error) {
+      return { dataUri: null, retry: transientError(error) };
+    }
+  }, now);
+}
+
+function cachedLookup(ask: (host: string) => Promise<FaviconAnswer>, now: () => number) {
+  const cache = new Map<string, { dataUri: string | null; at: number }>();
+  const inflight = new Map<string, Promise<FaviconAnswer>>();
+  const limit = createLimiter(CONCURRENCY, QUEUE);
+
   return async function lookup(rawHost: string): Promise<FaviconAnswer> {
     const host = rawHost.trim().toLowerCase();
     if (!publicHost(host)) return { dataUri: null, retry: false };
     const known = cache.get(host);
-    if (known && deps.now() - known.at < (known.dataUri ? FOUND_TTL_MS : MISSING_TTL_MS)) return { dataUri: known.dataUri, retry: false };
+    if (known && now() - known.at < (known.dataUri ? FOUND_TTL_MS : MISSING_TTL_MS)) return { dataUri: known.dataUri, retry: false };
     const running = inflight.get(host);
     if (running) return running;
     const request = limit(() => ask(host)).then(
@@ -79,7 +116,7 @@ export function createFaviconLookup(deps: { get: SafeGet; verdict(host: string):
       // No answer this time (busy, slow, down): nothing to remember.
       if (answer.retry) return answer;
       cache.delete(host);
-      cache.set(host, { dataUri: answer.dataUri, at: deps.now() });
+      cache.set(host, { dataUri: answer.dataUri, at: now() });
       if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value!);
       return answer;
     });

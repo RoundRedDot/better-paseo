@@ -155,7 +155,7 @@ const RAW_TEXT = new Set(["title", "script", "style", "textarea"]);
  */
 function scanMarkup(
   head: string,
-  visit: { meta(attributes: Map<string, string>): boolean; title?(text: string): boolean },
+  visit: { link?(attributes: Map<string, string>): boolean; meta(attributes: Map<string, string>): boolean; title?(text: string): boolean },
 ): void {
   // ASCII letters only: a full toLowerCase can change the length (Turkish
   // dotted I), and offsets found here cut the original.
@@ -187,7 +187,7 @@ function scanMarkup(
       at = lower.indexOf("<", at + 1);
       continue;
     }
-    const tag = readTag(head, lower, at, at + 1 + name.length, name === "meta");
+    const tag = readTag(head, lower, at, at + 1 + name.length, name === "meta" || (name === "link" && !!visit.link));
     const end = tag.end;
     if (end === -1) return;
     let next = end + 1;
@@ -198,6 +198,8 @@ function scanMarkup(
     } else if (svgDepth > 0) {
       // Inside SVG, <title>, <script> and <style> hold markup and CDATA, not
       // raw text: read on through them, CDATA skipped above.
+    } else if (name === "link") {
+      if (tag.attributes && visit.link?.(tag.attributes)) return;
     } else if (RAW_TEXT.has(name) && !tag.selfClosing) {
       const close = closingTag(lower, name, next);
       if (close === -1) return;
@@ -206,6 +208,24 @@ function scanMarkup(
     }
     at = lower.indexOf("<", next);
   }
+}
+
+/** First HTTPS icon declared by the site, including a CDN or relative path. */
+export function extractIcon(html: string, page: URL): URL | null {
+  let icon: URL | null = null;
+  scanMarkup(html, {
+    meta: () => false,
+    link(attributes) {
+      if (!attributes.get("rel")?.toLowerCase().split(/\s+/).includes("icon")) return false;
+      const href = decodeEntities(attributes.get("href")?.trim() ?? "");
+      if (!href || !URL.canParse(href, page)) return false;
+      const url = new URL(href, page);
+      if (!allowed(url) || url.protocol !== "https:" || url.port) return false;
+      icon = url;
+      return true;
+    },
+  });
+  return icon;
 }
 
 /** The page's own title: `og:title`, then `twitter:title`, then the first `<title>`; null when blank. */

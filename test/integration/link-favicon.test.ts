@@ -13,6 +13,8 @@ import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable 
  * placeholder); a site that is not listed still asks its own /favicon.ico.
  * `BP_FAVICON_PLUGIN_REF=<commit>` installs that commit's plugin instead.
  */
+// Optional live fixture: a site with a missing /favicon.ico and a declared PNG.
+const iconHost = process.env.BP_FAVICON_TEST_HOST;
 const runnable = Boolean(paseoBin()) && webHostAvailable();
 let web: Awaited<ReturnType<typeof serveWebHost>>;
 let daemon: PrivateDaemon;
@@ -32,7 +34,8 @@ beforeAll(async () => {
   try {
     id = (await connection.api.agents.create({
       config: { provider: "bp-footer/footer" }, cwd: daemon.home, title: "Link favicons",
-      prompt: "reply:See_[Notion_page](https://app.notion.com/p/abc)_and_[Other_site](https://docs.unlisted-site.example.org/p)_now.",
+      prompt: "reply:See_[Notion_page](https://app.notion.com/p/abc)_and_[Other_site](https://docs.unlisted-site.example.org/p)_now." +
+        (iconHost ? `_[Homepage](https://${iconHost}/a)_[Second](https://${iconHost}/b)` : ""),
     })).id;
   } finally {
     await connection.close();
@@ -75,6 +78,13 @@ it.skipIf(!runnable)("draws a shipped favicon without a request, and still asks 
     const asked = await page.evaluate(() => performance.getEntriesByType("resource")
       .map((entry) => entry.name).filter((name) => /notion|unlisted-site/.test(name)));
     expect(asked).toEqual(["https://docs.unlisted-site.example.org/favicon.ico"]);
+    if (iconHost) {
+      for (const path of ["a", "b"]) {
+        const link = page.locator(`[data-bclinkhref="https://${iconHost}/${path}"]`).last();
+        await expect.poll(() => look(link), { timeout: 15_000 })
+          .toEqual({ placeholder: 0, painted: 'url("data:image/png;base64,', opacity: "1" });
+      }
+    }
     expect(errors.filter((error) => !/favicon|ERR_FAILED/.test(error))).toEqual([]);
   } finally {
     await page.context().close();

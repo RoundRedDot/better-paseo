@@ -39,7 +39,9 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   };
 });
 const openExternalUrl = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: (rpc?: { name?: string }) => rpc?.name === "file.text" ? readText : rpc?.name === "file.reveal" ? openPath : async () => null, usePaseo: () => null, openExternalUrl }));
+// The SDK keeps its RPC callback stable while context and contract are unchanged.
+const emptyRpc = vi.hoisted(() => async () => null);
+vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: (rpc?: { name?: string }) => rpc?.name === "file.text" ? readText : rpc?.name === "file.reveal" ? openPath : emptyRpc, usePaseo: () => null, openExternalUrl }));
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");

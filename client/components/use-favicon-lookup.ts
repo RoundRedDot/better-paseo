@@ -1,18 +1,18 @@
 import { useMemo } from "react";
 import { useRpc } from "../debug/use-rpc";
-import { faviconRpc } from "../../shared/favicon-rpc";
+import { resolveFaviconRpc } from "../../shared/favicon-rpc";
 import { useEnhancerPreferences } from "../preferences";
 import type { FaviconLookup } from "./favicon-cache";
 
-/** Google's favicon service through the daemon, or null when `enabled` is off. */
-export function useGoogleFaviconLookup(enabled: boolean): FaviconLookup | null {
-  const ask = useRpc(faviconRpc);
-  return useMemo(() => enabled
-    ? (host: string) => ask({ host }).then((result) => ({ dataUri: result?.dataUri ?? null, retry: result?.retry ?? false }))
-    : null, [enabled, ask]);
+/** A homepage icon is independent of permission to ask Google. */
+export function useSiteIconLookup(googleAllowed: boolean): FaviconLookup {
+  const ask = useRpc(resolveFaviconRpc);
+  return useMemo(() => Object.assign(
+    async (host: string) => (await ask({ host, googleAllowed })) ?? { dataUri: null, retry: true },
+    { googleAllowed },
+  ), [googleAllowed, ask]);
 }
 
-/** The same, following the user's `googleFavicons` setting. */
-export function useFaviconLookup(): FaviconLookup | null {
-  return useGoogleFaviconLookup(useEnhancerPreferences().googleFavicons);
+export function useFaviconLookup(): FaviconLookup {
+  return useSiteIconLookup(useEnhancerPreferences().googleFavicons);
 }

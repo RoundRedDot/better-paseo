@@ -16,3 +16,10 @@ export const faviconRpc = defineRpc({
   /** `retry`: no answer this time (the daemon was busy or the network slow); ask again later. */
   output: z.object({ dataUri: z.string().nullable(), retry: z.boolean().optional() }),
 });
+
+/** Resolve a homepage icon first. Only an explicit opt-in permits a Google request. */
+export const resolveFaviconRpc = defineRpc({
+  name: "favicon.resolve",
+  input: z.object({ host: z.string(), googleAllowed: z.boolean() }),
+  output: z.object({ dataUri: z.string().nullable(), retry: z.boolean(), fromSite: z.boolean() }),
+});

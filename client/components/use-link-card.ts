@@ -15,7 +15,7 @@ import type { ExtendedThemeTokens } from "./theme-tokens";
 import { paneIdFor, retainLinkPane, updateLinkPane, type LinkCardConfig } from "./link-card";
 import { FILE_OPEN_ICONS } from "./file-open-icons";
 import { fileOpenTip, type TitleLookup } from "./link-card-model";
-import { useGoogleFaviconLookup } from "./use-favicon-lookup";
+import { useSiteIconLookup } from "./use-favicon-lookup";
 import type { FaviconLookup } from "./favicon-cache";
 
 // Older clients cannot confirm that the installation belongs to this desktop.
@@ -30,7 +30,7 @@ export const ChatBrowserContext = createContext<((url: string) => void) | undefi
 
 /** What a reply's web links need from their pane: handed down in the render context, not read per link. */
 export interface LinkServices {
-  /** Google's favicon service through the daemon, or null when off. */
+  /** Homepage lookup with optional Google lookup through the daemon. */
   favicon: FaviconLookup | null;
   /** The pane a link names on its element, so the link card asks this pane's daemon. */
   pane: string;
@@ -46,7 +46,7 @@ export function useLinkServices(tokens: ExtendedThemeTokens): LinkServices {
   const { linkTitles, googleFavicons, language, fileOpenApp } = useEnhancerPreferences();
   const translationAllowed = translationOffered(useTranslationSettingsState());
   const local = useIsLocalDaemon();
-  const favicon = useGoogleFaviconLookup(googleFavicons);
+  const favicon = useSiteIconLookup(googleFavicons);
   const ask = useRpc(linkTitleRpc);
   const reveal = useRpc(revealPathRpc);
   const stat = useRpc(fileStatRpc);

@@ -220,12 +220,12 @@ describe("a streamed chunk draws only what it changed", () => {
     updateEnhancerPreferences({ googleFavicons: true, linkTitles: true });
     // This file's react-native mock draws the web path, where links show favicons.
     try {
-      // The site's own favicon failed: drawing its link goes through Google's lookup.
+      // The site's own favicon failed: the daemon may ask Google after the homepage.
       cache.settleFavicon("https://docs.example.org", false);
       stableRpc.mockClear();
       const before = "请在[文档](https://docs.example.org/a)查看。\n\nAnd [more](https://example.org/b).\n\nFour";
       expect(textsDrawn(before, `${before}th grows`)).toEqual(["Fourth grows"]);
-      expect(stableRpc).toHaveBeenCalledWith({ host: "docs.example.org" });
+      expect(stableRpc).toHaveBeenCalledWith({ host: "docs.example.org", googleAllowed: true });
     } finally {
       cache.resetFaviconCache();
       updateEnhancerPreferences({ googleFavicons: false, linkTitles: true });

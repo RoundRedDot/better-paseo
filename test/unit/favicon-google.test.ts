@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createFaviconLookup, googleFaviconUrl, publicHost } from "../../server/favicon";
+import { createFaviconLookup, createSiteIconLookup, googleFaviconUrl, publicHost } from "../../server/favicon";
 
 vi.mock("react-native", async () => await import("./helpers/rn-mock"));
 const cache = await import("../../client/components/favicon-cache");
@@ -307,5 +307,42 @@ describe("sites on screen and the cache limit", () => {
     // Once off screen they are ordinary again, and room is made as they go.
     const kept = [...sites, ...Array.from({ length: 600 }, (_, i) => `https://u${i}.example.org`)].filter((site) => cache.faviconLoaded(site));
     expect(kept.length).toBeLessThanOrEqual(512);
+  });
+});
+
+describe("homepage icons", () => {
+  const page = (href: string) => ({
+    ...png(200, "text/html"), body: Buffer.from(`<link rel="icon" href="${href}">`),
+  });
+
+  it("shares a homepage and CDN request across simultaneous links and later reads", async () => {
+    const get = vi.fn(async (url: URL) => url.pathname === "/" ? page("https://cdn.example.org/site.png") : png());
+    const lookup = createSiteIconLookup(get);
+    const read = () => lookup("www.example.org");
+    const answers = await Promise.all([read(), read(), read(), read()]);
+    expect(answers).toEqual(Array(4).fill(found("data:image/png;base64,iVBORw==")));
+    expect(await read()).toEqual(answers[0]);
+    expect(get.mock.calls.map(([url]) => url.href)).toEqual(["https://www.example.org/", "https://cdn.example.org/site.png"]);
+  });
+
+  it("does not request private destinations, repeat the failed icon, or accept partial images", async () => {
+    for (const href of ["https://127.0.0.1/i", "https://intranet.local/i", "/favicon.ico"]) {
+      const get = vi.fn(async () => page(href));
+      expect(await createSiteIconLookup(get)("www.example.org")).toEqual(none);
+      expect(get).toHaveBeenCalledTimes(1);
+    }
+    const lookup = createSiteIconLookup(async (url) => url.pathname === "/" ? page("/logo.png") : png(200, "image/png", true));
+    expect(await lookup("www.example.org")).toEqual(none);
+  });
+
+  it("keeps site icons with Google disabled but hides earlier Google results", async () => {
+    const site = "https://www.example.org";
+    cache.settleFavicon(site, false);
+    cache.faviconSource(site, async () => found("data:image/png;base64,OLD"));
+    await Promise.resolve();
+    const off = Object.assign(async () => ({ ...found("data:image/png;base64,NEW"), fromSite: true }), { googleAllowed: false });
+    expect(cache.faviconSource(site, off)).toBeNull();
+    await Promise.resolve();
+    expect(cache.knownFavicon(site, false)).toBe("data:image/png;base64,NEW");
   });
 });
