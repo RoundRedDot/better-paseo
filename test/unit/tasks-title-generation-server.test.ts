@@ -618,6 +618,14 @@ describe("background title generation", () => {
     expect(f.rename).toHaveBeenCalledOnce();
   });
 
+  it("keeps the workspace check when applying a manually generated title", async () => {
+    const f = await fixture();
+    f.refreshWorkspace.mockResolvedValueOnce({ projectId: "source-project", name: "Original" }).mockResolvedValue(null);
+    f.start();
+    expect(await f.settle()).toMatchObject({ state: "error", error: expect.stringContaining("workspace_unavailable") });
+    expect(f.rename).not.toHaveBeenCalled();
+  });
+
   it("can apply a title when the source was archived during generation", async () => {
     const f = await fixture();
     f.refresh.mockResolvedValueOnce(f.original).mockResolvedValueOnce({ ...f.original, agent: { ...f.original.agent, archivedAt: "2026-10-27T00:00:00Z" } });
@@ -684,6 +692,15 @@ describe("title when the first message starts", () => {
     expect(await f.started()).toBe(true);
     expect(await f.settle()).toMatchObject({ state: "done" });
     expect(f.run.mock.calls[1]![0]).toBe(`${DEFAULT_TITLE_PROMPT}\n\n${JSON.stringify({ messages: [{ role: "user_message", text }] })}`);
+  });
+
+  it("saves an automatic title if the workspace archives while the helper runs", async () => {
+    const f = await first();
+    f.refreshWorkspace.mockResolvedValueOnce({ projectId: "source-project", name: "Original" }).mockResolvedValue(null);
+    expect(await f.started()).toBe(true);
+    expect(await f.settle()).toMatchObject({ state: "done" });
+    expect(f.rename).toHaveBeenCalledExactlyOnceWith("source", "Updated 中文 title");
+    expect(f.setTitle).not.toHaveBeenCalled();
   });
 
   it("updates the workspace only when its current name matches the original task title", async () => {

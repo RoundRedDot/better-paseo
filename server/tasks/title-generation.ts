@@ -228,8 +228,11 @@ export function createTitleGenerator(deps: Dependencies) {
     await (deps.delay ?? sleep)(TITLE_SAVE_DELAY_MS);
     const current = await source.refresh();
     if (!current) throw new Error("The original agent no longer exists.");
-    const currentIssue = await taskUpdateIssue(current, paseo);
-    if (currentIssue) throw new Error(taskIssueError(currentIssue));
+    // An automatic title can outlive its workspace. Saving agent metadata needs no working directory.
+    if (firstPrompt === undefined) {
+      const currentIssue = await taskUpdateIssue(current, paseo);
+      if (currentIssue) throw new Error(taskIssueError(currentIssue));
+    }
     if (current.agent.title !== original.agent.title) throw new Error("The title changed during generation. Keep the current title and retry if needed.");
     const renamed = await deps.rename(agentId, title);
     if (!renamed.ok) throw new Error(renamed.error || "Could not update the title.");
