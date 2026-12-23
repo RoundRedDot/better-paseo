@@ -56,6 +56,17 @@ const favicons = (node: { findAll(test: (node: Found) => boolean): unknown[] }) 
   node.findAll((child) => typeof child.type === "string" && child.props.testID === "inline-favicon");
 
 describe("prose web links", () => {
+  it("decorates only the destination of a linked image", async () => {
+    os.__rnMockOS = "web";
+    const renderer = await render("[![Play](https://cdn.example.com/poster.png)](https://example.com/video.mp4)");
+    expect.soft(favicons(renderer.root)).toHaveLength(1);
+    expect(links(renderer).map(node => node.props.dataSet.bclinkarrow)).toEqual([""]);
+    expect(JSON.stringify(renderer.toJSON())).toContain("Play");
+    const image = renderer.root.findAll(node => typeof node.type === "string" && node.props.testID === "inline-favicon-image");
+    expect(image.map(node => node.props.source.uri)).toEqual(["https://example.com/favicon.ico"]);
+    await act(async () => renderer.unmount());
+  });
+
   it("marks every markdown link for the arrow without changing their text", async () => {
     os.__rnMockOS = "web";
     const renderer = await render("[查看前后对比](file:///tmp/page.html) · [Better Design 设计稿](http://127.0.0.1:8080/d/demo/) [preview](https://localhost:3000/) [notes](./notes.md) [site](https://example.com/page.html)");

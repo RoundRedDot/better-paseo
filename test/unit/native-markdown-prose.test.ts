@@ -111,6 +111,11 @@ describe("native prose source", () => {
     expect(nativeBlockSource(Lexer.lex("- [gh](https://github.com/a)"), (site) => `${site}/favicon.ico`).markdown)
       .toBe("- \u2060![](https://github.com/favicon.ico)\u00a0[**gh**](bc-prose://0)");
   });
+  it("uses a linked image as a label, keeping only the outer action", () => {
+    const source = nativeProseSource(inline("[**![Play](poster.png)**](https://example.com/video.mp4)"));
+    expect(source.links).toEqual([{ kind: "url", target: "https://example.com/video.mp4" }]);
+    expect(source.markdown).toBe("[**Play**](bc-prose://0)");
+  });
   it("bolds a link's label once, even when the label is already bold", () => {
     expect(nativeProseSource(inline("[**docs** and more](https://example.com)")).markdown)
       .toBe("[**docs and more**](bc-prose://0)");

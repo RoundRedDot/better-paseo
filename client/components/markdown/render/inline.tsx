@@ -51,6 +51,7 @@ export function renderInline(
   keyPrefix: string,
   /** Inside a heading or `strong`: a code span keeps the bold weight. */
   inBold = false,
+  inLink = false,
 ): React.ReactNode[] {
   const runs = normalizeInlineRuns(tokens);
   if (!runs) return [];
@@ -101,7 +102,7 @@ export function renderInline(
       case "text":
         // A list item's text token wraps its own inline run.
         if (token.tokens && token.tokens.length > 0) {
-          out.push(...renderInline(token.tokens, context, key, inBold));
+          out.push(...renderInline(token.tokens, context, key, inBold, inLink));
         } else {
           out.push(context.renderText ? context.renderText(softBreaks(decodeEntities(token.text))) : softBreaks(decodeEntities(token.text)));
         }
@@ -136,27 +137,27 @@ export function renderInline(
       case "strong":
         out.push(
           <ProseSpan key={key} selectable style={styles.strong}>
-            {renderInline(token.tokens, context, key, true)}
+            {renderInline(token.tokens, context, key, true, inLink)}
           </ProseSpan>,
         );
         return;
       case "em":
         out.push(
           <ProseSpan key={key} selectable style={styles.emphasis}>
-            {renderInline(token.tokens, context, key, inBold)}
+            {renderInline(token.tokens, context, key, inBold, inLink)}
           </ProseSpan>,
         );
         return;
       case "del":
         out.push(
           <ProseSpan key={key} selectable style={styles.strike}>
-            {renderInline(token.tokens, context, key, inBold)}
+            {renderInline(token.tokens, context, key, inBold, inLink)}
           </ProseSpan>,
         );
         return;
       case "link": {
         // A code path in a link's label must not replace its destination on hover.
-        const children = renderInline(token.tokens, { ...context, links: undefined }, key, inBold);
+        const children = renderInline(token.tokens, { ...context, links: undefined }, key, inBold, true);
         const local = localDestination(token.href);
         const spacing = inlineLinkSpacing(runs[index - 1], runs[index + 1], context.metrics.bodySize);
         out.push(
@@ -172,9 +173,9 @@ export function renderInline(
       }
       case "image": {
         // Images are not drawn in a chat row; the alt text links to the image.
-        // An image still streaming has no address yet: its alt text alone.
+        // A linked image is the outer link’s label, never a second press target.
         const label = token.text !== "" ? token.text : token.href;
-        if (token.href === INCOMPLETE_IMAGE_PLACEHOLDER) {
+        if (inLink || token.href === INCOMPLETE_IMAGE_PLACEHOLDER) {
           out.push(label);
           return;
         }
