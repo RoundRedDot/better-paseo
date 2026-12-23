@@ -179,6 +179,7 @@ export function createTitleGenerator(deps: Dependencies) {
           ...(restrictions ? restrictedHelperConfig(restrictions) : {}),
           ...(thinkingOptionId ? { thinkingOptionId } : {}),
         },
+        background: true,
         title: "Title generator", labels: { [TITLE_HELPER_LABEL]: TITLE_HELPER_PURPOSE },
       });
       helperId = helper.id;

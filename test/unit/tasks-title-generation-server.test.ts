@@ -73,6 +73,13 @@ async function fixture() {
 }
 
 describe("background title generation", () => {
+  it("creates the helper agent in the background so its completion raises no attention", async () => {
+    const f = await fixture();
+    f.start();
+    expect(await f.settle()).toMatchObject({ state: "done" });
+    expect(f.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ background: true, title: "Title generator" }));
+  });
+
   it("restores the recorded title only while the generated title remains current", async () => {
     const f = await fixture();
     f.start();

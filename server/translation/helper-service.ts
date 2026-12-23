@@ -209,6 +209,7 @@ export function createTimelineTranslator(deps: Dependencies) {
           ...(restrictions ? restrictedHelperConfig(restrictions) : {}),
           ...(thinkingOptionId ? { thinkingOptionId } : {}),
         },
+        background: true,
         title: "Timeline translator",
         labels: { [TRANSLATION_HELPER_LABEL]: TRANSLATION_HELPER_PURPOSE },
       });
