@@ -4,9 +4,10 @@ import { mentionAvatarRpc } from "../../../../shared/mention-avatar";
 import { useRpc } from "../../../debug/use-rpc";
 import { ProseSpan } from "../../../ui/prose-text";
 
-export function MentionSpan({ openId, style, name, children }: {
+export function MentionSpan({ openId, style, nameColor, name, children }: {
   openId: string;
   style: StyleProp<TextStyle>;
+  nameColor: TextStyle["color"];
   name: ReactNode;
   children: ReactNode;
 }) {
@@ -32,11 +33,11 @@ export function MentionSpan({ openId, style, name, children }: {
     };
   }, [lookup, openId]);
   const uri = useSyncExternalStore(store.subscribe, store.read, store.read);
-  const plainWebStyle = uri && Platform.OS === "web";
+  const web = Platform.OS === "web";
   return (
-    <ProseSpan selectable style={plainWebStyle ? [style, { backgroundColor: "transparent", borderRadius: 0 }] : style}>
+    <ProseSpan selectable style={uri ? [style, { color: nameColor, backgroundColor: "transparent", borderRadius: 0 }] : style}>
       {uri ? <><Image accessible={false} source={{ uri }} onError={store.failed}
-        style={{ width: 16, height: 16, borderRadius: 8, marginRight: 3, ...(Platform.OS === "web" ? { verticalAlign: "middle" } : {}) }} />{name}</> : children}
+        style={{ width: 16, height: 16, borderRadius: 8, marginRight: 3, ...(web ? { verticalAlign: "middle", top: -1.5 } : {}) }} />{name}</> : children}
     </ProseSpan>
   );
 }

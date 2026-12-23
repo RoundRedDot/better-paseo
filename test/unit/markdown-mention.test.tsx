@@ -15,6 +15,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");
+const { buildStyles, variantMetrics } = await import("../../client/components/markdown/render/styles");
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");
 const { lexBlock } = await import("../../client/components/markdown/lex");
 const { createBlockCache, splitBlocks } = await import("../../client/components/markdown/blocks");
@@ -149,13 +150,17 @@ describe("Feishu <at> mentions", () => {
           node.props.selectable && node.children.some((child) => child === "Alice" || child === "@Alice"))[0]!;
         return Object.assign({}, ...[span.props.style].flat(Infinity));
       };
+      const metrics = variantMetrics("document", tokens.typography.content.size);
+      expect(mentionStyle().color).toBe(buildStyles(tokens, "document", metrics).paragraph.color);
       if (platform === "web") {
-        expect(mentionStyle()).toMatchObject({ backgroundColor: "transparent", borderRadius: 0, color: tokens.link });
+        expect(mentionStyle()).toMatchObject({ backgroundColor: "transparent", borderRadius: 0 });
+        expect(images()[0]!.props.style.top).toBeLessThan(0);
       }
       expect(flattenText(renderer.toJSON())).toBe("Alice @All");
       expect(blockSelectionText(lexBlock(source))).toBe("@Alice @All");
       await act(async () => images()[0]!.props.onError());
       expect(images()).toHaveLength(0);
+      expect(mentionStyle().color).toBe(tokens.link);
       if (platform === "web") {
         expect(mentionStyle().backgroundColor).not.toBe("transparent");
         expect(mentionStyle().borderRadius).toBeGreaterThan(0);
