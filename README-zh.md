@@ -461,6 +461,7 @@ Oh My Pi 的 `hub` 工具和它的 GitHub 设备调用按工具名识别，有�
 - 复制统一走宿主的 `copyText`，在 iOS 和 Android 上同样可用：桌面悬停、触控设备上的行菜单（长按），或 `⋯` 菜单。纯文本代码块可换行，并带复制按钮。
 - 网页和桌面上，在卡片里选中文字会出现「复制」和「添加到对话」，开启[翻译](#翻译)时还有「翻译」；「添加到对话」把选中内容作为引用放进输入框，选自代码时放成代码块。页面滚动时工具栏会收起；当前没有可见输入框时，「添加到对话」会改为复制选中内容。
 - 触控设备上，点按回复正文里的路径会复制显示出来的文字，点按工具行里的路径复制绝对路径（文本文件则改为在详情面板中打开，见[打开文件](#打开文件)）。在任何设备上，链接指向的文件已不存在时，会复制按下的文字。
+- 在 iOS 和 Android 上，长按回复里的网页链接会复制它的地址并给出提示；点按则打开链接。
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--docs--images--selection-actions-dark.png"><img alt="选中文字后出现复制和添加到对话操作" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--docs--images--selection-actions-light.png"></picture>
 

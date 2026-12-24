@@ -342,6 +342,38 @@ describe("iOS Markdown prose", () => {
     expect(link.props.onLongPress).toBeUndefined();
     await act(async () => renderer.unmount());
   });
+  it("copies a web link on a hold on iOS native prose and opens it on a tap", async () => {
+    const open = vi.spyOn(Linking, "openURL");
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(MarkdownProse,
+      { context, style: context.styles.paragraph, tokens: inline("[docs](https://example.com)") }));
+    });
+    const props = native(renderer)[0]!.props;
+    // With the preview off the native view reports a hold and shows no menu of its own.
+    expect(props.enableLinkPreview).toBe(false);
+    await act(async () => props.onLinkLongPress({ nativeEvent: { url: "bc-prose://0" } }));
+    expect(copy).toHaveBeenCalledExactlyOnceWith("https://example.com", { feedback: "toast", label: "Copy link" });
+    expect(open).not.toHaveBeenCalled();
+    await act(async () => props.onLinkLongPress({ nativeEvent: { url: "bc-prose://999" } }));
+    expect(copy).toHaveBeenCalledTimes(1);
+    props.onLinkPress({ nativeEvent: { url: "bc-prose://0" } });
+    expect(open).toHaveBeenCalledWith("https://example.com");
+    await act(async () => renderer.unmount());
+  });
+  it("copies a held web link beside a path on iOS native prose and leaves a held path alone", async () => {
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
+      { value: { roots: [], mode: "relative", cwd: "/project" } },
+      React.createElement(MarkdownProse, { context, style: context.styles.paragraph,
+        tokens: inline("`src/a.ts:42` [docs](https://example.com)") })));
+    });
+    const props = native(renderer)[0]!.props;
+    await act(async () => props.onLinkLongPress({ nativeEvent: { url: "bc-prose://1" } }));
+    expect(copy).toHaveBeenCalledExactlyOnceWith("https://example.com", { feedback: "toast", label: "Copy link" });
+    await act(async () => props.onLinkLongPress({ nativeEvent: { url: "bc-prose://path/0" } }));
+    expect(copy).toHaveBeenCalledTimes(1);
+    await act(async () => renderer.unmount());
+  });
   it("opens a text file link in the details panel on a phone instead of copying it", async () => {
     const { updateEnhancerPreferences, resetEnhancerPreferences } = await import("../../client/preferences");
     const { BlockPlacementContext } = await import("../../client/details/contracts");

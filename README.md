@@ -682,6 +682,8 @@ names and addresses are never read. A local file link gets a file card instead (
   row copies the absolute path (a text file opens in the details panel instead; see
   [Opening files](#opening-files)). On any device, a link to a file that no longer exists copies
   the pressed text.
+- On iOS and Android, a hold on a web link in a reply copies its address and confirms with a toast;
+  a tap opens it.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--docs--images--selection-actions-dark.png"><img alt="Selected text with Copy and Add to chat actions" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--docs--images--selection-actions-light.png"></picture>
 
