@@ -95,7 +95,7 @@ export function renderInline(
         const style = spacing ? [mentionStyle, spacing] : mentionStyle;
         const text = context.renderText ? context.renderText(label) : label;
         out.push(openIdPattern.test(userId)
-          ? <MentionSpan key={key} openId={userId} style={style} nameColor={styles.paragraph.color} name={context.renderText ? context.renderText(name) : name}>{text}</MentionSpan>
+          ? <MentionSpan key={key} tokens={context.tokens} openId={userId} style={style} nameColor={styles.paragraph.color} name={context.renderText ? context.renderText(name) : name}>{text}</MentionSpan>
           : <ProseSpan key={key} selectable style={style}>{text}</ProseSpan>);
         return;
       }

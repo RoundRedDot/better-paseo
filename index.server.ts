@@ -26,8 +26,8 @@ import { fileStatRpc } from "./shared/file-stat-rpc";
 import { isPdfPath, pdfFileRpc, previewsAsText, textFileRpc, workspacePanelOnly } from "./shared/text-file-rpc";
 import { previewPdfFile, previewTextFile } from "./server/text-file";
 import { faviconRpc, resolveFaviconRpc } from "./shared/favicon-rpc";
-import { mentionAvatarRpc } from "./shared/mention-avatar";
-import { readMentionAvatar } from "./server/mention-avatar";
+import { mentionAvatarRpc, mentionProfileRpc } from "./shared/mention-avatar";
+import { readMentionAvatar, readMentionProfile } from "./server/mention-avatar";
 import { createFaviconLookup, createSiteIconLookup } from "./server/favicon";
 import { linkTitleRpc } from "./shared/link-title-rpc";
 import { createLinkTitleLookup } from "./server/link-title";
@@ -378,6 +378,7 @@ export default function contribute(hostContext: PluginServerContext) {
     return { ...google, retry: google.retry || (!google.dataUri && site.retry), fromSite: false };
   });
   server.handle(faviconRpc, async ({ host }) => lookupFavicon(host));
+  server.handle(mentionProfileRpc, async ({ openId }) => readMentionProfile(openId));
   server.handle(mentionAvatarRpc, async ({ openId }) => readMentionAvatar(openId));
   const lookupTitle = createLinkTitleLookup();
   server.handle(linkTitleRpc, async ({ url }) => lookupTitle(url));

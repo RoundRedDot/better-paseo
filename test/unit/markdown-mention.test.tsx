@@ -6,10 +6,13 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   copyText: vi.fn(async () => {}),
   useToast: () => ({ show() {}, error() {} }),
 }));
+const profile = vi.hoisted(() => vi.fn(async (): Promise<{ name: string; department: string; jobTitle: string } | null> => null));
+const openLink = vi.hoisted(() => vi.fn());
+vi.mock("../../client/components/open-link", () => ({ openLink }));
 const avatar = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null));
 vi.mock("@getpaseo/plugin/client", () => ({
   useSettings: () => ({ data: undefined }),
-  useRpc: (rpc: { name: string }) => rpc.name === "mention.avatar" ? avatar : async () => null,
+  useRpc: (rpc: { name: string }) => rpc.name === "mention.avatar" ? avatar : rpc.name === "mention.profile" ? profile : async () => null,
   usePaseo: () => null,
 }));
 await import("./helpers/quiet-renderer");
@@ -130,6 +133,32 @@ describe("Feishu <at> mentions", () => {
       expect(incremental).toEqual(full);
     }
     expect(splitBlocks(sample).join("")).toBe(sample);
+  });
+
+  it("fetches on tap, opens the sender chat, and keeps a minimal card without contacts", async () => {
+    for (const platform of ["ios", "android"] as const) {
+      os.__rnMockOS = platform;
+      avatar.mockResolvedValueOnce("data:image/png;base64,AQ==");
+      profile.mockClear().mockResolvedValueOnce({ name: "Alice", department: "Studio", jobTitle: "Artist" });
+      const tokens = buildThemeTokens(colors, undefined, { platform });
+      let renderer!: ReturnType<typeof TestRenderer.create>;
+      await act(async () => {
+        renderer = TestRenderer.create(<MarkdownView text={'<at id="ou_test">A</at>'} tokens={tokens} variant="document" />);
+      });
+      const press = () => renderer.root.findAll(n => typeof n.type === "string" && n.props.selectable && n.props.onPress)[0]!.props.onPress();
+      expect(profile).not.toHaveBeenCalled();
+      await act(async () => press());
+      expect(profile).toHaveBeenCalledExactlyOnceWith({ openId: "ou_test" });
+      expect(flattenText(renderer.toJSON())).toContain("AliceStudio · Artist");
+      await act(async () => renderer.root.findAll(n => String(n.type) === "Pressable" && n.props.accessibilityLabel)[0]!.props.onPress());
+      expect(openLink).toHaveBeenCalledWith("https://applink.feishu.cn/client/chat/open?openId=ou_test");
+      expect(flattenText(renderer.toJSON())).toBe("A");
+      await act(async () => press());
+      expect(flattenText(renderer.toJSON())).not.toContain("Studio");
+      await act(async () => renderer.root.findAll(n => String(n.type) === "Modal")[0]!.props.onRequestClose());
+      expect(flattenText(renderer.toJSON())).toBe("A");
+      await act(async () => renderer.unmount());
+    }
   });
 
   it("loads only sender avatars and preserves the label on image failure", async () => {

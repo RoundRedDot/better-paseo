@@ -1,10 +1,15 @@
-import React, { useMemo, useSyncExternalStore, type ReactNode } from "react";
-import { Image, Platform, type TextStyle, type StyleProp } from "react-native";
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Image, Modal, Platform, Pressable, View, type TextStyle, type StyleProp } from "react-native";
 import { mentionAvatarRpc } from "../../../../shared/mention-avatar";
 import { useRpc } from "../../../debug/use-rpc";
 import { ProseSpan } from "../../../ui/prose-text";
+import { unselectable } from "../../selection";
+import { bindDetailsEscape, bindPreviewPointer, bindTouchDismiss, openToolbarDetailsLayer } from "../../../web";
+import type { ExtendedThemeTokens } from "../../theme-tokens";
+import { MentionCard } from "./mention-card";
 
-export function MentionSpan({ openId, style, nameColor, name, children }: {
+export function MentionSpan({ tokens, openId, style, nameColor, name, children }: {
+  tokens: ExtendedThemeTokens;
   openId: string;
   style: StyleProp<TextStyle>;
   nameColor: TextStyle["color"];
@@ -34,10 +39,64 @@ export function MentionSpan({ openId, style, nameColor, name, children }: {
   }, [lookup, openId]);
   const uri = useSyncExternalStore(store.subscribe, store.read, store.read);
   const web = Platform.OS === "web";
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLElement>(null);
+  const panel = useRef<View>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancel = useCallback(() => clearTimeout(timer.current), []);
+  const close = useCallback(() => {
+    cancel();
+    setOpen(false);
+  }, [cancel]);
+  const leave = useCallback(() => {
+    cancel();
+    timer.current = setTimeout(close, 200);
+  }, [cancel, close]);
+  useLayoutEffect(() => {
+    if (!web || !uri) return;
+    const release = bindPreviewPointer(anchor.current, () => {
+      cancel();
+      timer.current = setTimeout(() => {
+        if (!anchor.current?.ownerDocument.getSelection()?.toString()) setOpen(true);
+      }, 300);
+    }, leave);
+    return () => { cancel(); release(); };
+  }, [web, uri, cancel, leave]);
+  useLayoutEffect(() => {
+    if (!web || !open || !uri) return;
+    const layer = openToolbarDetailsLayer(panel.current, anchor.current, "above");
+    const hover = bindPreviewPointer(panel.current, cancel, leave);
+    const dismiss = bindTouchDismiss(panel.current, close, {
+      keep: (event) => anchor.current?.contains(event.target as Node) ?? false,
+    });
+    const escape = bindDetailsEscape(panel.current, close);
+    return () => { layer(); hover(); dismiss(); escape(); };
+  }, [web, open, uri, cancel, leave, close]);
+
+  if (!uri) return <ProseSpan selectable style={style}>{children}</ProseSpan>;
+  const card = open ? <MentionCard openId={openId} name={name} uri={uri} tokens={tokens} close={close} /> : null;
   return (
-    <ProseSpan selectable style={uri ? [style, { color: nameColor, backgroundColor: "transparent", borderRadius: 0 }] : style}>
-      {uri ? <><Image accessible={false} source={{ uri }} onError={store.failed}
-        style={{ width: 16, height: 16, borderRadius: 8, marginRight: 3, ...(web ? { verticalAlign: "middle", top: -1.5 } : {}) }} />{name}</> : children}
-    </ProseSpan>
+    <>
+      <ProseSpan selectable {...(web ? { ref: anchor } : {})} accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => {
+          cancel();
+          if (!anchor.current?.ownerDocument.getSelection()?.toString()) setOpen(!open);
+        }}
+        style={[style, { color: nameColor, backgroundColor: "transparent", borderRadius: 0 }]}>
+        <Image accessible={false} source={{ uri }} onError={store.failed}
+          style={{ width: 16, height: 16, borderRadius: 8, marginRight: 3, ...(web ? { verticalAlign: "middle", top: -1.5 } : {}) }} />{name}
+      </ProseSpan>
+      {card && (web ? (
+        <View ref={panel} style={{ position: "absolute", width: 282, paddingVertical: 8, ...unselectable }}>{card}</View>
+      ) : (
+        <Modal visible transparent animationType="fade" onRequestClose={close}>
+          <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.16)" }}>
+            <Pressable accessibilityRole="button" onPress={close} style={{ position: "absolute", inset: 0 }} />
+            <View accessibilityViewIsModal style={{ width: 282, maxWidth: "92%" }}>{card}</View>
+          </View>
+        </Modal>
+      ))}
+    </>
   );
 }
