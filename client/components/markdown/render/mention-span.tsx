@@ -6,7 +6,8 @@ import { ProseSpan } from "../../../ui/prose-text";
 import { unselectable } from "../../selection";
 import { bindDetailsEscape, bindPreviewPointer, bindTouchDismiss, openToolbarDetailsLayer } from "../../../web";
 import type { ExtendedThemeTokens } from "../../theme-tokens";
-import { MentionCard } from "./mention-card";
+import { ToolbarDetailsFrame } from "../../../ui/toolbar-button";
+import { MentionCard, mentionAvatarSize, mentionInset } from "./mention-card";
 
 export function MentionSpan({ tokens, openId, style, nameColor, name, children }: {
   tokens: ExtendedThemeTokens;
@@ -42,6 +43,8 @@ export function MentionSpan({ tokens, openId, style, nameColor, name, children }
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLElement>(null);
   const panel = useRef<View>(null);
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const [side, setSide] = useState<"above" | "below">("above");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cancel = useCallback(() => clearTimeout(timer.current), []);
   const close = useCallback(() => {
@@ -54,17 +57,40 @@ export function MentionSpan({ tokens, openId, style, nameColor, name, children }
   }, [cancel, close]);
   useLayoutEffect(() => {
     if (!web || !uri) return;
-    const release = bindPreviewPointer(anchor.current, () => {
+    const node = anchor.current;
+    const track = (event: MouseEvent) => {
+      pointer.current = { x: event.clientX, y: event.clientY };
+    };
+    const useAnchor = () => { pointer.current = null; };
+    node?.addEventListener("keydown", useAnchor);
+    node?.addEventListener("mouseenter", track);
+    node?.addEventListener("mousemove", track);
+    node?.addEventListener("pointerdown", track);
+    const release = bindPreviewPointer(node, () => {
       cancel();
       timer.current = setTimeout(() => {
         if (!anchor.current?.ownerDocument.getSelection()?.toString()) setOpen(true);
       }, 300);
     }, leave);
-    return () => { cancel(); release(); };
+    return () => {
+      node?.removeEventListener("keydown", useAnchor);
+      node?.removeEventListener("mouseenter", track);
+      node?.removeEventListener("mousemove", track);
+      node?.removeEventListener("pointerdown", track);
+      cancel();
+      release();
+    };
   }, [web, uri, cancel, leave]);
   useLayoutEffect(() => {
     if (!web || !open || !uri) return;
-    const layer = openToolbarDetailsLayer(panel.current, anchor.current, "above");
+    const node = anchor.current;
+    if (!node) return;
+    // Snapshot the last position before opening so the link stays still on approach.
+    const rect = node.getBoundingClientRect();
+    const point = pointer.current ?? { x: rect.left + rect.width / 2, y: rect.top };
+    const layer = openToolbarDetailsLayer(panel.current, node, "above", undefined, setSide, {
+      ...point, offsetX: mentionInset + mentionAvatarSize / 2, gap: 12,
+    });
     const hover = bindPreviewPointer(panel.current, cancel, leave);
     const dismiss = bindTouchDismiss(panel.current, close, {
       keep: (event) => anchor.current?.contains(event.target as Node) ?? false,
@@ -74,7 +100,11 @@ export function MentionSpan({ tokens, openId, style, nameColor, name, children }
   }, [web, open, uri, cancel, leave, close]);
 
   if (!uri) return <ProseSpan selectable style={style}>{children}</ProseSpan>;
-  const card = open ? <MentionCard openId={openId} name={name} uri={uri} tokens={tokens} close={close} /> : null;
+  const card = open ? (
+    <ToolbarDetailsFrame tokens={tokens} side={side}>
+      <MentionCard openId={openId} name={name} uri={uri} tokens={tokens} close={close} />
+    </ToolbarDetailsFrame>
+  ) : null;
   return (
     <>
       <ProseSpan selectable {...(web ? { ref: anchor } : {})} accessibilityRole="button"
@@ -88,12 +118,14 @@ export function MentionSpan({ tokens, openId, style, nameColor, name, children }
           style={{ width: 16, height: 16, borderRadius: 8, marginRight: 3, ...(web ? { verticalAlign: "middle", top: -1.5 } : {}) }} />{name}
       </ProseSpan>
       {card && (web ? (
-        <View ref={panel} style={{ position: "absolute", width: 282, paddingVertical: 8, ...unselectable }}>{card}</View>
+        <View ref={panel} style={{ position: "absolute", ...unselectable }}>
+          <View style={{ minWidth: 154, maxWidth: 248 }}>{card}</View>
+        </View>
       ) : (
         <Modal visible transparent animationType="fade" onRequestClose={close}>
           <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.16)" }}>
             <Pressable accessibilityRole="button" onPress={close} style={{ position: "absolute", inset: 0 }} />
-            <View accessibilityViewIsModal style={{ width: 282, maxWidth: "92%" }}>{card}</View>
+            <View accessibilityViewIsModal style={{ width: 190, maxWidth: "92%" }}>{card}</View>
           </View>
         </Modal>
       ))}

@@ -54,6 +54,21 @@ describe("question option expansion", () => {
 });
 
 describe("toolbar layer window edges", () => {
+  it.each([
+    [98, 244, 70, 170], [145, 244, 117, 170],
+    [14, 30, 8, 42], [790, 590, 630, 516],
+  ])("pins the avatar to pointer %i,%i independent of inline flow", (x, y, left, top) => {
+    const view = { innerWidth: 800, innerHeight: 600, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      ResizeObserver: class { observe() {} disconnect() {} } };
+    const panel = { ownerDocument: { defaultView: view }, style: {}, getAttribute: () => null,
+      setAttribute: vi.fn(), removeAttribute: vi.fn(), showPopover: vi.fn(), hidePopover: vi.fn(), matches: () => true,
+      getBoundingClientRect: () => ({ left: 157, width: 162, height: 62 }) };
+    const anchor = { getBoundingClientRect: () => ({ left: 90, top: 232, bottom: 254 }) };
+    const release = openToolbarDetailsLayer(panel, anchor, "above", undefined, undefined, { x, y, offsetX: 28, gap: 12 });
+    expect(panel.style).toMatchObject({ left: `${left}px`, top: `${top}px` });
+    release();
+  });
+
   it.each([262, 322, 382])("matches a %s px task card and follows its resize", (width) => {
     let resize!: () => void;
     let cardWidth = width;

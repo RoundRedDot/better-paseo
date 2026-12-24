@@ -149,6 +149,8 @@ describe("Feishu <at> mentions", () => {
       expect(profile).not.toHaveBeenCalled();
       await act(async () => press());
       expect(profile).toHaveBeenCalledExactlyOnceWith({ openId: "ou_test" });
+      expect(renderer.root.findAll(n => typeof n.type === "string" && n.props.testID === "toolbar-details-frame")).toHaveLength(1);
+      expect(renderer.root.findAll(n => typeof n.type === "string" && n.props.source?.uri).map(n => n.props.style.width)).toEqual([16, 40]);
       expect(flattenText(renderer.toJSON())).toContain("AliceStudio · Artist");
       await act(async () => renderer.root.findAll(n => String(n.type) === "Pressable" && n.props.accessibilityLabel)[0]!.props.onPress());
       expect(openLink).toHaveBeenCalledWith("https://applink.feishu.cn/client/chat/open?openId=ou_test");

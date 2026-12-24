@@ -273,7 +273,11 @@ export function pinTooltipLayer(node: unknown, anchor: unknown): () => void {
 }
 
 /** Keep interactive toolbar details above timeline stacking contexts without moving their React tree. */
-export function openToolbarDetailsLayer(node: unknown, anchor: unknown, side: "above" | "below", matchBounds?: unknown, onPlacement?: (placement: "above" | "below") => void): () => void {
+export function openToolbarDetailsLayer(
+  node: unknown, anchor: unknown, side: "above" | "below", matchBounds?: unknown,
+  onPlacement?: (placement: "above" | "below") => void,
+  pointer?: { x: number; y: number; offsetX: number; gap: number },
+): () => void {
   if (Platform.OS !== "web") return () => {};
   const panel = node as HTMLElement | null;
   const trigger = anchor as HTMLElement | null;
@@ -287,7 +291,7 @@ export function openToolbarDetailsLayer(node: unknown, anchor: unknown, side: "a
   panel.setAttribute("popover", "manual");
   Object.assign(panel.style, {
     position: "fixed", inset: "auto", margin: "0", border: "0", background: "transparent",
-    overflow: "visible", width: `${initial.width}px`, maxWidth: "calc(100vw - 16px)",
+    overflow: "visible", width: pointer ? "max-content" : `${initial.width}px`, maxWidth: "calc(100vw - 16px)",
     maxHeight: `${Math.max(0, view.innerHeight - 16)}px`,
   });
   panel.showPopover();
@@ -297,15 +301,16 @@ export function openToolbarDetailsLayer(node: unknown, anchor: unknown, side: "a
     const matched = bounds?.getBoundingClientRect();
     if (matched) panel.style.width = `${matched.width}px`;
     const { width, height } = panel.getBoundingClientRect();
-    const above = rect.top - height;
-    const below = rect.bottom;
+    const above = (pointer ? pointer.y - pointer.gap : rect.top) - height;
+    const below = pointer ? pointer.y + pointer.gap : rect.bottom;
     const fitsAbove = above >= 8;
     const fitsBelow = below + height <= view.innerHeight - 8;
     const placement = side === "above"
       ? (fitsAbove || !fitsBelow ? "above" : "below")
       : (fitsBelow || !fitsAbove ? "below" : "above");
     const top = placement === "above" ? above : below;
-    panel.style.left = `${Math.max(8, Math.min(matched ? matched.left : rect.left + offset, view.innerWidth - width - 8))}px`;
+    const left = pointer ? pointer.x - pointer.offsetX : matched?.left ?? rect.left + offset;
+    panel.style.left = `${Math.max(8, Math.min(left, view.innerWidth - width - 8))}px`;
     panel.style.top = `${Math.max(8, Math.min(top, view.innerHeight - height - 8))}px`;
     onPlacement?.(placement);
   };
