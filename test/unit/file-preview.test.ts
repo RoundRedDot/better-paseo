@@ -5,13 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act } from "react-test-renderer";
-import { Animated, StyleSheet } from "react-native";
+import { Animated, Image, StyleSheet } from "react-native";
 import "./helpers/quiet-renderer";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 const state = vi.hoisted(() => ({
   read: vi.fn(async (input: { cwd: string; path: string; workspaceDirectory?: string; skipContentInWorkspace?: boolean }): Promise<TextFileReply & { path: string; bytes: number }> =>
     ({ path: input.path, text: input.skipContentInWorkspace && input.workspaceDirectory ? null : "# Plan\n\nBody text", bytes: 18, error: null, inWorkspace: Boolean(input.workspaceDirectory) })),
+  readImage: vi.fn(),
+  remoteImage: vi.fn(),
   hostRpc: true,
   remote: vi.fn(),
   readPdf: vi.fn(async (input: { cwd: string; path: string; workspaceDirectory?: string; skipContentInWorkspace?: boolean }) =>
@@ -57,12 +59,13 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useWorkspaceLayout: (id: string) => state.layout ? { open: (target: unknown, options?: unknown) => state.open(id, target, options) } : null,
   get useFileUrl() { return state.documentFrame ? () => ({ status: "ready", url: "blob:test" }) : undefined; },
   useIsLocalDaemon: () => state.local,
-  useHostRpc: (rpc: { name: string }) => state.hostRpc && rpc.name === "file.text" ? state.remote : undefined,
+  useHostRpc: (rpc: { name: string }) => state.hostRpc ? rpc.name === "file.text" ? state.remote : rpc.name === "file.image" ? state.remoteImage : undefined : undefined,
   useRpc: (rpc?: { name?: string }) => {
     if (rpc?.name === "highlight.tokens") return state.highlight;
     if (rpc?.name === "file.reveal") return state.browser;
     if (rpc?.name === "file.home") return readHome;
     if (rpc?.name === "file.text") return state.read;
+    if (rpc?.name === "file.image") return state.readImage;
     if (rpc?.name === "file.pdf") return state.readPdf;
     return async () => ({});
   },
@@ -75,7 +78,7 @@ import { getEnhancerPreferences, resetEnhancerPreferences, updateEnhancerPrefere
 import { BlockPlacementContext, DetailsShellContext, type DetailsShellValue } from "../../client/details/contracts";
 import { getBlock } from "../../client/details/block-registry";
 import { detailsApi, readDetails } from "../../client/details/details-store";
-import { SidebarFileBleedContext, SidebarFilePanel, previewsAsText, useFilePreview } from "../../client/details/file-preview";
+import { SidebarFileBleedContext, SidebarFilePanel, folderOf, previewsAsText, useFilePreview } from "../../client/details/file-preview";
 import { getTextFile, loadTextFile, resetTextFiles, useTextFile, type TextFileReply } from "../../client/details/text-file-store";
 import { MAX_TEXT_BYTES, previewTextFile, readTextFile } from "../../server/text-file";
 import { PathContext, PathProvider, PathText } from "../../client/ui/path-text";
@@ -144,6 +147,14 @@ describe("previewsAsText", () => {
   });
 });
 
+it.each([
+  ["/image.png", "/"], ["/tmp/image.png", "/tmp"],
+  ["C:\\image.png", "C:\\"], ["C:/image.png", "C:/"],
+  ["C:\\shots\\image.png", "C:\\shots"],
+])("keeps the image parent directory absolute (%s)", (path, directory) => {
+  expect(folderOf(path)).toBe(directory);
+});
+
 describe("text file store", () => {
   afterEach(resetTextFiles);
   it("drops a reply a later read has overtaken, and keeps the old text while reloading", async () => {
@@ -193,6 +204,8 @@ describe("file links in the timeline", () => {
     state.local = false;
     state.hostRpc = true;
     state.remote.mockReset();
+    state.readImage.mockReset();
+    state.remoteImage.mockReset();
     state.copy.mockClear();
     state.show.mockClear();
     state.highlight.mockClear();
@@ -895,7 +908,7 @@ describe("file links in the timeline", () => {
     });
   };
 
-  it.each(["docs/assets/avatar.png", "macos/Resources/AppIcon.icns", "macos/Resources/Model.usdz"])("opens an inline workspace path beside the chat (%s)", async (relative) => {
+  it.each(["macos/Resources/AppIcon.icns", "macos/Resources/Model.usdz"])("opens an inline workspace path beside the chat (%s)", async (relative) => {
     const path = "/repo/" + relative;
     renderChat(relative, true, true, "See `" + relative + "`");
     await pressLink(path);
@@ -917,7 +930,164 @@ describe("file links in the timeline", () => {
     },
   );
 
-  it.each(["png", "icns", "usdz"])("keeps the path action outside the workspace (%s)", async (extension) => {
+  it.each(["png", "JPG", "jpeg", "gif", "webp"])("opens an explicitly clicked outside-workspace image in the client without a text gate (%s)", async (extension) => {
+    const path = "/tmp/output." + extension;
+    // The old route asks file.text, which rejects images outside the workspace.
+    state.read.mockResolvedValueOnce({ path, text: null, bytes: 0, error: "Not a text file type", errorKind: "unsupported", inWorkspace: false });
+    renderChat(path);
+    expect(state.open).not.toHaveBeenCalled();
+    expect(state.read).not.toHaveBeenCalled();
+    await pressLink(path);
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      "chat-workspace", { panelId: "paseo/file", params: { path } }, { placement: { type: "beside" } },
+    );
+    expect(state.read).not.toHaveBeenCalled();
+    expect(reveal).not.toHaveBeenCalled();
+    expect(state.error).not.toHaveBeenCalled();
+  });
+
+  it("opens an inline workspace image by path without reading it as text", async () => {
+    const path = "/repo/docs/assets/avatar.png";
+    renderChat("docs/assets/avatar.png", true, true, "See `docs/assets/avatar.png`");
+    await pressLink(path);
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      "chat-workspace", { panelId: "paseo/file", params: { path } }, { placement: { type: "beside" } },
+    );
+    expect(state.read).not.toHaveBeenCalled();
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["/home/alice/projects/other/docs/preview.png", "/home/alice/projects/other/docs/preview.png"],
+    ["file:///tmp/My%20Shots/output.png", "/tmp/My Shots/output.png"],
+    ["~/shots/output.png", "/home/alice/shots/output.png"],
+  ])("opens the image path resolved in the chat's host context (%s)", async (href, path) => {
+    renderChat(href);
+    await act(async () => { await Promise.resolve(); });
+    await pressLink(href.startsWith("~/") ? href : path);
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      "chat-workspace", { panelId: "paseo/file", params: { path } }, { placement: { type: "beside" } },
+    );
+    expect(state.read).not.toHaveBeenCalled();
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it("shows a layout open error without launching the image on the daemon", async () => {
+    state.open.mockImplementationOnce(() => { throw new Error("Host workspace unavailable"); });
+    renderChat("/tmp/output.png");
+    await pressLink("/tmp/output.png");
+    expect(state.error).toHaveBeenCalledExactlyOnceWith("Host workspace unavailable");
+    expect(state.read).not.toHaveBeenCalled();
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it.each(["foreign", "other-agent", "details"])("does not route a %s image into this chat's workspace", async (scope) => {
+    state.workspaceId = "chat-workspace";
+    state.layout = true;
+    state.hover = true;
+    platform.__rnMockOS = "web";
+    updateEnhancerPreferences({ blockDetails: true });
+    let child: React.ReactElement = React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "activity" } },
+      React.createElement(MarkdownView, { text: "[Image](/tmp/output.png)", tokens, variant: "document" }));
+    if (scope === "details") child = React.createElement(DetailsShellContext.Provider, { value: {} as DetailsShellValue }, child);
+    act(() => {
+      renderer = TestRenderer.create(React.createElement(PathContext.Provider, { value: {
+        roots: [], cwd: "/repo", mode: "relative", reveal,
+        agentId: scope === "other-agent" ? "other-agent" : "file-agent",
+        workspace: { id: "chat-workspace", directory: "/repo" },
+        ...(scope === "foreign" && { foreign: true, remoteHostId: "other-host" }),
+      } }, child));
+    });
+    await pressLink("/tmp/output.png");
+    expect(state.open).not.toHaveBeenCalled();
+    expect(state.read).not.toHaveBeenCalled();
+    expect(state.remote).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("previews an explicit Tasks sidebar image on its own host (foreign=%s)", async (foreign) => {
+    platform.__rnMockOS = "web";
+    state.hover = true;
+    updateEnhancerPreferences({ blockDetails: false });
+    const path = "/tmp/output.png";
+    const reply = { dataUri: "data:image/png;base64,aGVsbG8=", width: 1120, height: 760, bytes: 5, error: null };
+    state.readImage.mockResolvedValue(reply);
+    state.remoteImage.mockResolvedValue(reply);
+    act(() => {
+      renderer = TestRenderer.create(React.createElement(SidebarFilePanel, { taskId: "task" },
+        React.createElement(PathContext.Provider, { value: {
+          roots: [], cwd: "/repo", mode: "relative", reveal: foreign ? undefined : reveal,
+          ...(foreign && { foreign: true, remoteHostId: "other-host" }),
+        } }, React.createElement(MarkdownView, { text: "[Image](/tmp/output.png)", tokens, variant: "document" }))));
+    });
+    expect(state.readImage).not.toHaveBeenCalled();
+    expect(state.remoteImage).not.toHaveBeenCalled();
+    await pressLink(path);
+    expect(renderer!.root.findAllByProps({ testID: "sidebar-file-panel" }).length).toBeGreaterThan(0);
+    if (foreign) {
+      expect(state.remoteImage).toHaveBeenCalledExactlyOnceWith("other-host", { cwd: "/tmp", path });
+      expect(state.readImage).not.toHaveBeenCalled();
+    } else {
+      expect(state.readImage).toHaveBeenCalledExactlyOnceWith({ cwd: "/tmp", path });
+      expect(state.remoteImage).not.toHaveBeenCalled();
+    }
+    expect(renderer!.root.findAllByType(Image).some((node) => node.props.source?.uri === reply.dataUri)).toBe(true);
+    expect(state.read).not.toHaveBeenCalled();
+    expect(state.open).not.toHaveBeenCalled();
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it.each(["C:\\image.png", "C:/image.png"])("roots an explicit sidebar image read at the Windows drive root (%s)", async (path) => {
+    let open: ReturnType<typeof useFilePreview>;
+    const Link = () => { open = useFilePreview({ tokens, onRevealPath: reveal }, path); return null; };
+    state.readImage.mockResolvedValue({ dataUri: null, width: null, height: null, bytes: null, error: "missing" });
+    act(() => { renderer = TestRenderer.create(React.createElement(SidebarFilePanel, {}, React.createElement(Link))); });
+    await act(async () => { expect(open!(path)).toBe(true); });
+    expect(state.readImage).toHaveBeenCalledExactlyOnceWith({ cwd: "C:/", path: "C:/image.png" });
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it("clears the previously shown image while a repeated sidebar click is reading", async () => {
+    const path = "/tmp/image.png";
+    const reply = { dataUri: "data:image/png;base64,aGVsbG8=", width: 12, height: 12, bytes: 5, error: null };
+    let finish!: (value: typeof reply) => void;
+    state.readImage.mockResolvedValueOnce(reply).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    let open: ReturnType<typeof useFilePreview>;
+    const Link = () => { open = useFilePreview({ tokens, onRevealPath: reveal }, path); return null; };
+    act(() => { renderer = TestRenderer.create(React.createElement(SidebarFilePanel, {}, React.createElement(Link))); });
+    await act(async () => { open!(path); });
+    const shown = () => renderer!.root.findAllByType(Image).filter((node) => node.props.source?.uri === reply.dataUri);
+    expect(shown().length).toBeGreaterThan(0);
+    await act(async () => { open!(path); });
+    expect(shown()).toHaveLength(0);
+    await act(async () => finish(reply));
+    expect(shown().length).toBeGreaterThan(0);
+  });
+
+  it("bridges an explicit image from an embedded chat to its task sidebar using the source host reader", async () => {
+    platform.__rnMockOS = "web";
+    updateEnhancerPreferences({ blockDetails: false });
+    const path = "/tmp/output.png";
+    state.readImage.mockResolvedValue({ dataUri: null, width: null, height: null, bytes: null, error: "No such file" });
+    let taskPanel!: ReturnType<typeof TestRenderer.create>;
+    act(() => { taskPanel = TestRenderer.create(React.createElement(SidebarFilePanel, { taskId: "secondary\u0000remote-agent" }, React.createElement("SidebarChildren"))); });
+    try {
+      act(() => {
+        renderer = TestRenderer.create(React.createElement(PathContext.Provider, { value: {
+          roots: [], cwd: "/remote", mode: "relative", hostId: "secondary", agentId: "remote-agent",
+        } }, React.createElement(MarkdownView, { text: "[Image](/tmp/output.png)", tokens, variant: "document" })));
+      });
+      expect(state.readImage).not.toHaveBeenCalled();
+      await pressLink(path);
+      expect(taskPanel.root.findAllByProps({ testID: "sidebar-file-panel" }).length).toBeGreaterThan(0);
+      expect(state.readImage).toHaveBeenCalledExactlyOnceWith({ cwd: "/tmp", path });
+      expect(texts(taskPanel.root)).toContain("No such file");
+      expect(state.remoteImage).not.toHaveBeenCalled();
+      expect(state.read).not.toHaveBeenCalled();
+      expect(reveal).not.toHaveBeenCalled();
+    } finally { act(() => taskPanel.unmount()); }
+  });
+
+  it.each(["icns", "usdz"])("keeps the path action outside the workspace (%s)", async (extension) => {
     const path = "/tmp/output." + extension;
     state.read.mockResolvedValueOnce({ path, text: null, bytes: 0, error: "Not a text file type", errorKind: "unsupported", inWorkspace: false });
     renderChat(path);
@@ -927,9 +1097,14 @@ describe("file links in the timeline", () => {
     expect(state.error).not.toHaveBeenCalled();
   });
 
-  it.each([[true, false], [false, true]])("keeps workspace image path actions with layout=%s hover=%s", async (layout, hover) => {
-    renderChat("docs/avatar.png", layout, hover);
-    await pressLink("/repo/docs/avatar.png");
+  it.each([
+    [true, false, "docs/avatar.png", "/repo/docs/avatar.png"],
+    [false, true, "docs/avatar.png", "/repo/docs/avatar.png"],
+    [true, false, "/tmp/output.png", "/tmp/output.png"],
+    [false, true, "/tmp/output.png", "/tmp/output.png"],
+  ] as const)("keeps image path actions with layout=%s hover=%s (%s)", async (layout, hover, href, path) => {
+    renderChat(href, layout, hover);
+    await pressLink(path);
     expect(state.read).not.toHaveBeenCalled();
     expect(state.open).not.toHaveBeenCalled();
     if (hover) expect(reveal).toHaveBeenCalled();
