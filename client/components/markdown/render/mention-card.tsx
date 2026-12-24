@@ -2,7 +2,7 @@ import React, { useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { Image, Platform, Pressable, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { mentionProfileRpc } from "../../../../shared/mention-avatar";
-import { useRpc } from "../../../debug/use-rpc";
+import { useHostRpc, useRpc } from "../../../debug/use-rpc";
 import { toolbarLabel } from "../../../i18n/toolbar-strings";
 import { useEnhancerPreferences } from "../../../preferences";
 import { FLOAT } from "../../../ui/tokens/float";
@@ -13,7 +13,8 @@ import type { ExtendedThemeTokens } from "../../theme-tokens";
 export const mentionAvatarSize = 32;
 export const mentionInset = 12;
 
-export function MentionCard({ openId, uri, name, tokens, close }: {
+export function MentionCard({ hostId, openId, uri, name, tokens, close }: {
+  hostId?: string;
   openId: string;
   uri: string;
   name: ReactNode;
@@ -21,13 +22,15 @@ export function MentionCard({ openId, uri, name, tokens, close }: {
   close(): void;
 }) {
   const lookup = useRpc(mentionProfileRpc);
+  const remote = useHostRpc(mentionProfileRpc);
   const store = useMemo(() => {
     let profile: Awaited<ReturnType<typeof lookup>> = null;
     return {
       read: () => profile,
       subscribe(notify: () => void) {
         let active = true;
-        void lookup({ openId }).then((value) => {
+        const request = hostId ? remote?.(hostId, { openId }) : lookup({ openId });
+        void request?.then((value) => {
           if (!active) return;
           profile = value;
           notify();
@@ -35,7 +38,7 @@ export function MentionCard({ openId, uri, name, tokens, close }: {
         return () => { active = false; };
       },
     };
-  }, [lookup, openId]);
+  }, [hostId, lookup, remote, openId]);
   const profile = useSyncExternalStore(store.subscribe, store.read, store.read);
   const details = [profile?.department, profile?.jobTitle].filter(Boolean).join(" · ");
   const { language } = useEnhancerPreferences();

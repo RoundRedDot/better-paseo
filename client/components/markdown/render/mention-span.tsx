@@ -1,7 +1,8 @@
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import React, { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Image, Modal, Platform, Pressable, View, type TextStyle, type StyleProp } from "react-native";
 import { mentionAvatarRpc } from "../../../../shared/mention-avatar";
-import { useRpc } from "../../../debug/use-rpc";
+import { useHostRpc, useRpc } from "../../../debug/use-rpc";
+import { PathContext } from "../../../ui/path-context";
 import { ProseSpan } from "../../../ui/prose-text";
 import { unselectable } from "../../selection";
 import { bindDetailsEscape, bindPreviewPointer, bindTouchDismiss, openToolbarDetailsLayer } from "../../../web";
@@ -9,15 +10,33 @@ import type { ExtendedThemeTokens } from "../../theme-tokens";
 import { ToolbarDetailsFrame } from "../../../ui/toolbar-button";
 import { MentionCard, mentionAvatarSize, mentionInset } from "./mention-card";
 
-export function MentionSpan({ tokens, openId, style, nameColor, name, children }: {
+type MentionProps = {
   tokens: ExtendedThemeTokens;
   openId: string;
   style: StyleProp<TextStyle>;
   nameColor: TextStyle["color"];
   name: ReactNode;
   children: ReactNode;
+};
+
+export function MentionSpan(props: MentionProps) {
+  const { foreign, remoteHostId } = useContext(PathContext);
+  const remote = useHostRpc(mentionAvatarRpc);
+  const local = useRpc(mentionAvatarRpc);
+  const lookup = useCallback(() => {
+    if (!foreign) return local({ openId: props.openId });
+    return remoteHostId && remote ? remote(remoteHostId, { openId: props.openId }) : Promise.resolve(null);
+  }, [foreign, remoteHostId, remote, local, props.openId]);
+
+  // A host switch must also discard the open card and its pending hover timer.
+  return <SenderMention key={JSON.stringify([foreign, remoteHostId, props.openId])}
+    {...props} hostId={foreign ? remoteHostId : undefined} lookup={lookup} />;
+}
+
+function SenderMention({ tokens, openId, style, nameColor, name, children, hostId, lookup }: MentionProps & {
+  hostId?: string;
+  lookup(): Promise<string | null>;
 }) {
-  const lookup = useRpc(mentionAvatarRpc);
   const store = useMemo(() => {
     let uri: string | null = null;
     let notify: (() => void) | undefined;
@@ -25,7 +44,7 @@ export function MentionSpan({ tokens, openId, style, nameColor, name, children }
       read: () => uri,
       subscribe(listener: () => void) {
         notify = listener;
-        void lookup({ openId }).then((value) => {
+        void lookup().then((value) => {
           if (notify !== listener) return;
           uri = value;
           listener();
@@ -37,7 +56,7 @@ export function MentionSpan({ tokens, openId, style, nameColor, name, children }
         notify?.();
       },
     };
-  }, [lookup, openId]);
+  }, [lookup]);
   const uri = useSyncExternalStore(store.subscribe, store.read, store.read);
   const web = Platform.OS === "web";
   const [open, setOpen] = useState(false);
@@ -102,7 +121,7 @@ export function MentionSpan({ tokens, openId, style, nameColor, name, children }
   if (!uri) return <ProseSpan selectable style={style}>{children}</ProseSpan>;
   const card = open ? (
     <ToolbarDetailsFrame tokens={tokens} side={side}>
-      <MentionCard openId={openId} name={name} uri={uri} tokens={tokens} close={close} />
+      <MentionCard hostId={hostId} openId={openId} name={name} uri={uri} tokens={tokens} close={close} />
     </ToolbarDetailsFrame>
   ) : null;
   return (

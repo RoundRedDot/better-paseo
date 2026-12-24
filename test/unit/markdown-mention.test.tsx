@@ -6,11 +6,18 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   copyText: vi.fn(async () => {}),
   useToast: () => ({ show() {}, error() {} }),
 }));
+const remote = vi.hoisted(() => ({
+  supported: true,
+  avatar: vi.fn(async (host: string, _input: { openId: string }) => "data:image/png;base64," + host),
+  profile: vi.fn(async (host: string, _input: { openId: string }) => ({ name: host, department: "Team", jobTitle: "" })),
+}));
 const profile = vi.hoisted(() => vi.fn(async (): Promise<{ name: string; department: string; jobTitle: string } | null> => null));
 const openLink = vi.hoisted(() => vi.fn());
 vi.mock("../../client/components/open-link", () => ({ openLink }));
 const avatar = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null));
 vi.mock("@getpaseo/plugin/client", () => ({
+  useHostRpc: (rpc: { name: string }) => remote.supported
+    ? (rpc.name === "mention.avatar" ? remote.avatar : remote.profile) : undefined,
   useSettings: () => ({ data: undefined }),
   useRpc: (rpc: { name: string }) => rpc.name === "mention.avatar" ? avatar : rpc.name === "mention.profile" ? profile : async () => null,
   usePaseo: () => null,
@@ -19,6 +26,7 @@ await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");
 const { buildStyles, variantMetrics } = await import("../../client/components/markdown/render/styles");
+const { PathContext } = await import("../../client/ui/path-context");
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");
 const { lexBlock } = await import("../../client/components/markdown/lex");
 const { createBlockCache, splitBlocks } = await import("../../client/components/markdown/blocks");
@@ -31,6 +39,7 @@ const { renderMarkdownDom } = await import("../../client/components/markdown/ren
 const os = globalThis as { __rnMockOS?: string };
 afterEach(() => {
   os.__rnMockOS = undefined;
+  remote.supported = true;
 });
 
 const colors = {
@@ -133,6 +142,51 @@ describe("Feishu <at> mentions", () => {
       expect(incremental).toEqual(full);
     }
     expect(splitBlocks(sample).join("")).toBe(sample);
+  });
+
+  it("routes avatar and open card to the selected host and clears both on a host switch", async () => {
+    os.__rnMockOS = "ios";
+    const tokens = buildThemeTokens(colors);
+    const view = (host: string) => (
+      <PathContext.Provider value={{ roots: [], mode: "relative", foreign: true, remoteHostId: host }}>
+        <MarkdownView text={'<at id="ou_test">Alice</at>'} tokens={tokens} variant="document" />
+      </PathContext.Provider>
+    );
+    avatar.mockClear();
+    profile.mockClear();
+    remote.avatar.mockClear();
+    remote.profile.mockClear();
+    let tree!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { tree = TestRenderer.create(view("host-a")); });
+    for (const host of ["host-a", "host-b"]) {
+      if (host === "host-b") await act(async () => tree.update(view(host)));
+      expect(remote.avatar).toHaveBeenLastCalledWith(host, { openId: "ou_test" });
+      expect(tree.root.findAll(n => typeof n.type === "string" && n.props.source?.uri).map(n => n.props.source.uri))
+        .toEqual(["data:image/png;base64," + host]);
+      expect(flattenText(tree.toJSON())).toBe("Alice");
+      await act(async () => tree.root.find(n => typeof n.type === "string" && n.props.selectable && n.props.onPress).props.onPress());
+      expect(remote.profile).toHaveBeenLastCalledWith(host, { openId: "ou_test" });
+      expect(flattenText(tree.toJSON())).toContain(host + "Team");
+    }
+    expect(avatar).not.toHaveBeenCalled();
+    expect(profile).not.toHaveBeenCalled();
+    await act(async () => tree.unmount());
+  });
+
+  it("leaves foreign mentions as text without a host RPC and never asks the local bridge", async () => {
+    remote.supported = false;
+    avatar.mockClear();
+    let tree!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => {
+      tree = TestRenderer.create(
+        <PathContext.Provider value={{ roots: [], mode: "relative", foreign: true, remoteHostId: "host-a" }}>
+          <MarkdownView text={'<at id="ou_test">Alice</at>'} tokens={buildThemeTokens(colors)} variant="document" />
+        </PathContext.Provider>,
+      );
+    });
+    expect(avatar).not.toHaveBeenCalled();
+    expect(flattenText(tree.toJSON())).toBe("@Alice");
+    await act(async () => tree.unmount());
   });
 
   it("fetches on tap, opens the sender chat, and keeps a minimal card without contacts", async () => {

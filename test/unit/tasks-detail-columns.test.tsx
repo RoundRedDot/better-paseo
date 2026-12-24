@@ -112,6 +112,22 @@ describe("details columns", () => {
     }
   });
 
+  it("keeps the selected host on mentions in the latest human message and assistant reply", async () => {
+    const base = props(false);
+    const message = (text: string) => ({ prompt: { state: "ready" as const, text }, load() {} });
+    const mention = '<at id="ou_test">Alice</at>';
+    await act(async () => {
+      renderer = TestRenderer.create(<TaskDetailCards {...base} tabs
+        card={{ ...base.card, host: { id: "host-a", label: "A", online: true, local: false } }}
+        firstPrompt={message("First")} humanMessage={message(mention + " request")} lastMessage={message(mention + " reply")} />);
+    });
+    for (const id of ["detail-human", "detail-message"]) {
+      const section = host(renderer!.root, id);
+      expect(section.findByType(MarkdownView).props.text).toContain(mention);
+      expect(section.findByType("span").props["data-paths"]).toMatchObject({ foreign: true, remoteHostId: "host-a" });
+    }
+  });
+
   it.each([false, true])("uses the selected local session and ordered image batch only for replies (touch: %s)", async (touch) => {
     const base = props(false);
     const message = (text: string) => ({ prompt: { state: "ready" as const, text }, load() {} });
