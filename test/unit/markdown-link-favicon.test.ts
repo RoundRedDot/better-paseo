@@ -122,7 +122,7 @@ describe("prose web links", () => {
       expect(flat(web!.props.style).fontWeight).toBe("600");
       // The gap to the label is in the favicon's own width (Android drops an inline view's margins).
       const frame = flat((favicons(web!)[0] as Found).props.style);
-      expect(frame.width).toBe(14 + 5);
+      expect(frame.width).toBe(platform === "android" ? 23 : 19);
       expect(frame.marginRight).toBeUndefined();
       expect(tokens.link).toBe("#2F5FB3");
       await act(async () => renderer.unmount());
@@ -295,11 +295,24 @@ describe("favicon cache", () => {
           backgroundColor: "#B4B8BD", borderRadius: 8, position: "absolute", left: -1, top: -1, width: 16, height: 16,
         });
         expect(flat(image.props.style)).toMatchObject({ width: 14, height: 14, borderRadius: 7, opacity: 1 });
-        expect(flat(hostNodes(renderer, "inline-favicon")[0]!.props.style)).toMatchObject({ width: 19, height: 14 });
+        expect(flat(hostNodes(renderer, "inline-favicon")[0]!.props.style)).toMatchObject({ width: platform === "android" ? 23 : 19, height: 14 });
         await act(async () => renderer.unmount());
       }
     });
   }
+
+  it("keeps the Android dark plate clear of the character between links", async () => {
+    os.__rnMockOS = "android";
+    const renderer = await render("参考[文档](https://a.example.org)和[价格](https://b.example.org)",
+      undefined, { ...context, tokens: { ...tokens, isDark: true } });
+    await act(async () => hostNodes(renderer, "inline-favicon-image")[1]!.props.onLoad());
+    const frame = flat(hostNodes(renderer, "inline-favicon")[1]!.props.style);
+    const plate = flat(hostNodes(renderer, "favicon-plate")[0]!.props.style);
+    const offset = (frame.transform as { translateX?: number }[]).find(t => t.translateX)?.translateX ?? 0;
+    expect(offset + Number(plate.left)).toBeGreaterThanOrEqual(3);
+    expect(Number(frame.width) - offset - 14).toBe(5);
+    await act(async () => renderer.unmount());
+  });
 
   it("asks a failed host no more: later links show the link placeholder without an image", async () => {
     os.__rnMockOS = "web";

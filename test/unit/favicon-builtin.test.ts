@@ -19,7 +19,7 @@ describe("shipped favicons", () => {
       "https://platform.openai.com", "https://docs.anthropic.com", "https://code.claude.com",
       "https://applink.feishu.cn", "https://acme.feishu.cn", "https://acme.atlassian.net",
       "https://api-docs.deepseek.com", "https://dev.mysql.com", "https://manual.nssurge.com",
-      "https://github.com:443", "HTTPS://GitHub.com",
+      "https://help.aliyun.com", "https://github.com:443", "HTTPS://GitHub.com",
     ]) expect(isIcon(builtinFavicon(site)), site).toBe(true);
   });
 

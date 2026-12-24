@@ -24,7 +24,7 @@ import { normalizeInlineRuns } from "./normalize-inline";
 import { InlineFollowup } from "./codex-cards";
 import { parseWebLink } from "../../../tools/web-link";
 import { publicHost } from "../../../../shared/public-host";
-import { InlineFavicon, INLINE_FAVICON_GAP } from "../../inline-favicon";
+import { InlineFavicon, inlineFaviconWidth } from "../../inline-favicon";
 
 import { LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE } from "../../link-card-model";
 import { dashKey, ensureLinkHoverStyle, linkHoverProps } from "./link-hover";
@@ -332,7 +332,7 @@ export function inlineWidth(tokens: readonly Token[] | undefined, size: number, 
           else current += textWidth(softBreaks(decodeEntities(token.text)), size, ratio);
           break;
         case "link":
-          if (faviconSite(parseWebLink(token.href))) current += linkFaviconSize(bodySize) + INLINE_FAVICON_GAP;
+          if (faviconSite(parseWebLink(token.href))) current += inlineFaviconWidth(linkFaviconSize(bodySize));
           if (token.tokens) walk(token.tokens);
           break;
         case "codespan":
