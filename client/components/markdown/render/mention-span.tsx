@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Image, Modal, Platform, Pressable, View, type TextStyle, type StyleProp } from "react-native";
 import { mentionAvatarRpc } from "../../../../shared/mention-avatar";
 import { useHostRpc, useRpc } from "../../../debug/use-rpc";
@@ -9,6 +9,36 @@ import { bindDetailsEscape, bindPreviewPointer, bindTouchDismiss, openToolbarDet
 import type { ExtendedThemeTokens } from "../../theme-tokens";
 import { ToolbarDetailsFrame } from "../../../ui/toolbar-button";
 import { MentionCard, mentionAvatarSize, mentionInset } from "./mention-card";
+
+// A Modal under native Text is measured as an inline attachment.
+const MentionModalContext = createContext<React.Dispatch<ReactNode> | null>(null);
+
+export function MentionModalHost({ children }: { children: ReactNode }) {
+  const [modal, setModal] = useState<ReactNode>(null);
+  return (
+    <MentionModalContext.Provider value={setModal}>
+      {children}
+      {modal}
+    </MentionModalContext.Provider>
+  );
+}
+
+function NativeMentionModal({ children, close }: { children: ReactNode; close(): void }) {
+  const setModal = useContext(MentionModalContext);
+  useLayoutEffect(() => {
+    if (!setModal) throw new Error("NativeMentionModal requires MentionModalHost");
+    setModal(
+      <Modal visible transparent animationType="fade" onRequestClose={close}>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.16)" }}>
+          <Pressable accessibilityRole="button" onPress={close} style={{ position: "absolute", inset: 0 }} />
+          <View accessibilityViewIsModal style={{ width: 190, maxWidth: "92%" }}>{children}</View>
+        </View>
+      </Modal>
+    );
+    return () => setModal(null);
+  }, [children, close, setModal]);
+  return null;
+}
 
 type MentionProps = {
   tokens: ExtendedThemeTokens;
@@ -141,12 +171,7 @@ function SenderMention({ tokens, openId, style, nameColor, name, children, hostI
           <View style={{ minWidth: 154, maxWidth: 248 }}>{card}</View>
         </View>
       ) : (
-        <Modal visible transparent animationType="fade" onRequestClose={close}>
-          <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.16)" }}>
-            <Pressable accessibilityRole="button" onPress={close} style={{ position: "absolute", inset: 0 }} />
-            <View accessibilityViewIsModal style={{ width: 190, maxWidth: "92%" }}>{card}</View>
-          </View>
-        </Modal>
+        <NativeMentionModal close={close}>{card}</NativeMentionModal>
       ))}
     </>
   );

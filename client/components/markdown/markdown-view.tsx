@@ -11,6 +11,7 @@ import { repairTail } from "./repair";
 import type { RenderContext } from "./render/context";
 import { useLinkServices } from "../use-link-card";
 import { anchorsReplyTranslation } from "./render/first-line";
+import { MentionModalHost } from "./render/mention-span";
 import { MdBlock } from "./render/md-block";
 import { buildStyles, variantMetrics, type MarkdownTextTone, type MarkdownVariant } from "./render/styles";
 import { TextZoomContext, useZoomedTokens } from "../../ui/text-zoom";
@@ -270,6 +271,10 @@ export function MarkdownView({
     return () => bindSelectionScopeElement(node, null);
   }, [scope]);
 
+  const content = location < 0 ? nodes : nodes.map((node, index) => index !== location ? node : (
+    <View key={"location-" + lineStart} testID="markdown-location"
+      onLayout={(event) => onLocation?.(event.nativeEvent.layout.y)}>{node}</View>
+  ));
   return (
     // The terminal variant sets the whole body in the mono face, so the whole
     // reply is a code surface the host's UI font rule must skip.
@@ -283,10 +288,7 @@ export function MarkdownView({
         !firstBlock && { paddingTop: listContinuation ? metrics.itemGap : metrics.blockGap },
       ]}
     >
-      {location < 0 ? nodes : nodes.map((node, index) => index !== location ? node : (
-        <View key={"location-" + lineStart} testID="markdown-location"
-          onLayout={(event) => onLocation?.(event.nativeEvent.layout.y)}>{node}</View>
-      ))}
+      {web ? content : <MentionModalHost>{content}</MentionModalHost>}
     </View>
   );
 }

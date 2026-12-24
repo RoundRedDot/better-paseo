@@ -203,6 +203,10 @@ describe("Feishu <at> mentions", () => {
       expect(profile).not.toHaveBeenCalled();
       await act(async () => press());
       expect(profile).toHaveBeenCalledExactlyOnceWith({ openId: "ou_test" });
+      const modal = renderer.root.find(n => String(n.type) === "Modal");
+      for (let parent = modal.parent; parent; parent = parent.parent) {
+        expect(parent.type).not.toBe("Text");
+      }
       expect(renderer.root.findAll(n => typeof n.type === "string" && n.props.testID === "toolbar-details-frame")).toHaveLength(1);
       expect(renderer.root.findAll(n => typeof n.type === "string" && n.props.source?.uri).map(n => n.props.style.width)).toEqual([16, 40]);
       expect(flattenText(renderer.toJSON())).toContain("AliceStudio · Artist");
