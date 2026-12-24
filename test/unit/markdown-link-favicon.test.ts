@@ -19,6 +19,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { PathContext } = await import("../../client/ui/path-text");
+const { inlineWidth } = await import("../../client/components/markdown/render/inline");
 const { MarkdownProse } = await import("../../client/components/markdown/render/prose");
 const { buildStyles, variantMetrics } = await import("../../client/components/markdown/render/styles");
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");
@@ -122,7 +123,7 @@ describe("prose web links", () => {
       expect(flat(web!.props.style).fontWeight).toBe("600");
       // The gap to the label is in the favicon's own width (Android drops an inline view's margins).
       const frame = flat((favicons(web!)[0] as Found).props.style);
-      expect(frame.width).toBe(platform === "android" ? 23 : 19);
+      expect(frame.width).toBe(19);
       expect(frame.marginRight).toBeUndefined();
       expect(tokens.link).toBe("#2F5FB3");
       await act(async () => renderer.unmount());
@@ -292,25 +293,30 @@ describe("favicon cache", () => {
         await act(async () => image.props.onLoad());
         expect(plates()).toHaveLength(isDark ? 1 : 0);
         if (isDark) expect(flat(plates()[0]!.props.style)).toMatchObject({
-          backgroundColor: "#B4B8BD", borderRadius: 8, position: "absolute", left: -1, top: -1, width: 16, height: 16,
+          backgroundColor: "#B4B8BD", borderRadius: 8, position: "absolute", left: platform === "android" ? 1 : -1, top: -1, width: 16, height: 16,
         });
         expect(flat(image.props.style)).toMatchObject({ width: 14, height: 14, borderRadius: 7, opacity: 1 });
-        expect(flat(hostNodes(renderer, "inline-favicon")[0]!.props.style)).toMatchObject({ width: platform === "android" ? 23 : 19, height: 14 });
+        expect(flat(hostNodes(renderer, "inline-favicon")[0]!.props.style)).toMatchObject({ width: 19, height: 14 });
         await act(async () => renderer.unmount());
       }
     });
   }
 
-  it("keeps the Android dark plate clear of the character between links", async () => {
+  it("balances Android favicons after a space and directly after prose without moving on load", async () => {
     os.__rnMockOS = "android";
-    const renderer = await render("参考[文档](https://a.example.org)和[价格](https://b.example.org)",
-      undefined, { ...context, tokens: { ...tokens, isDark: true } });
-    await act(async () => hostNodes(renderer, "inline-favicon-image")[1]!.props.onLoad());
-    const frame = flat(hostNodes(renderer, "inline-favicon")[1]!.props.style);
-    const plate = flat(hostNodes(renderer, "favicon-plate")[0]!.props.style);
-    const offset = (frame.transform as { translateX?: number }[]).find(t => t.translateX)?.translateX ?? 0;
-    expect(offset + Number(plate.left)).toBeGreaterThanOrEqual(3);
-    expect(Number(frame.width) - offset - 14).toBe(5);
+    const source = "参考 [文档](https://a.example.org)和[价格](https://b.example.org)";
+    const renderer = await render(source, undefined, { ...context, tokens: { ...tokens, isDark: true } });
+    const styles = (id: string) => hostNodes(renderer, id).map(node => flat(node.props.style));
+    const widths = styles("inline-favicon").map(frame => frame.width);
+    expect(widths).toEqual([19, 23]);
+    expect(styles("inline-favicon-placeholder").map(style => style.left)).toEqual([2, 6]);
+    await act(async () => hostNodes(renderer, "inline-favicon-image").forEach(node => node.props.onLoad()));
+    const images = styles("inline-favicon-image");
+    expect(images.map(style => style.left)).toEqual([2, 6]);
+    expect(styles("favicon-plate").map(style => style.left)).toEqual([1, 5]);
+    expect(styles("inline-favicon").map((frame, i) =>
+      Number(frame.width) - Number(images[i]!.left) - Number(images[i]!.width))).toEqual([3, 3]);
+    expect(inlineWidth(inline(source), 16, 0.5)).toBe(inlineWidth(inline("参考 文档和价格"), 16, 0.5) + 19 + 23);
     await act(async () => renderer.unmount());
   });
 

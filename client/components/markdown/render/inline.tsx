@@ -166,7 +166,7 @@ export function renderInline(
               {children}
             </LocalLink>
           ) : (
-            <WebLink key={key} href={token.href} context={context} spacing={spacing}>{children}</WebLink>
+            <WebLink key={key} href={token.href} before={runs[index - 1]} context={context} spacing={spacing}>{children}</WebLink>
           ),
         );
         return;
@@ -191,7 +191,7 @@ export function renderInline(
           );
           return;
         }
-        out.push(<WebLink key={key} href={token.href} context={context}>{[label]}</WebLink>);
+        out.push(<WebLink key={key} href={token.href} before={runs[index - 1]} context={context}>{[label]}</WebLink>);
         return;
       }
       default:
@@ -226,6 +226,12 @@ export function linkFaviconSize(bodySize: number): number {
   return Math.max(12, Math.round(bodySize * 0.875));
 }
 
+function faviconInset(before: Token | undefined): number {
+  if (Platform.OS !== "android") return 0;
+  // A word space already separates the attachment from the preceding text.
+  return before && before.type !== "br" && !/\s$/.test(before.raw) ? 6 : 2;
+}
+
 function faviconSite(web: ReturnType<typeof parseWebLink>) {
   return Platform.OS === "ios" || !web || !publicHost(new URL(web.origin).hostname) ? null : web.origin;
 }
@@ -245,8 +251,8 @@ const PRESSED: TextStyle = { opacity: 0.6 };
  * so it keeps the label alone there; its native prose places the favicon
  * itself (`native-prose-source.ts`).
  */
-function WebLink({ href, context, children, spacing }: {
-  href: string; context: RenderContext; children: React.ReactNode[]; spacing?: TextStyle;
+function WebLink({ href, context, children, spacing, before }: {
+  href: string; before?: Token; context: RenderContext; children: React.ReactNode[]; spacing?: TextStyle;
 }) {
   const [pressed, setPressed] = useState(false);
   const { copy } = useCopy();
@@ -258,7 +264,7 @@ function WebLink({ href, context, children, spacing }: {
   // local network (a dev server, a router) is never requested by drawing it.
   const site = faviconSite(web);
   const favicon = site
-    ? <InlineFavicon key="favicon" site={site} size={linkFaviconSize(context.metrics.bodySize)} tokens={context.tokens} lookup={lookup} />
+    ? <InlineFavicon key="favicon" site={site} inset={faviconInset(before)} size={linkFaviconSize(context.metrics.bodySize)} tokens={context.tokens} lookup={lookup} />
     : null;
   return (
     <ProseSpan
@@ -321,7 +327,8 @@ export function inlineWidth(tokens: readonly Token[] | undefined, size: number, 
   let longest = 0;
   let current = 0;
   const walk = (runs: readonly Token[]) => {
-    for (const token of normalizeInlineRuns(runs) ?? []) {
+    const normalized = normalizeInlineRuns(runs) ?? [];
+    for (const [index, token] of normalized.entries()) {
       switch (token.type) {
         case "br":
           if (current > longest) longest = current;
@@ -332,7 +339,9 @@ export function inlineWidth(tokens: readonly Token[] | undefined, size: number, 
           else current += textWidth(softBreaks(decodeEntities(token.text)), size, ratio);
           break;
         case "link":
-          if (faviconSite(parseWebLink(token.href))) current += inlineFaviconWidth(linkFaviconSize(bodySize));
+          if (faviconSite(parseWebLink(token.href))) {
+            current += inlineFaviconWidth(linkFaviconSize(bodySize), faviconInset(normalized[index - 1]));
+          }
           if (token.tokens) walk(token.tokens);
           break;
         case "codespan":

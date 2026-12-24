@@ -21,9 +21,9 @@ const LINK_PLACEHOLDER_ICON = {
  * the row header, which itself renders Markdown, so the prose renderer must
  * not import it.
  */
-export const InlineFavicon = memo(function InlineFavicon({ site: host, size, tokens, lookup }: {
+export const InlineFavicon = memo(function InlineFavicon({ site: host, size, tokens, lookup, inset }: {
   /** The link's origin (`favicon-cache.ts`). */
-  site: string; size: number; tokens: ExtendedThemeTokens;
+  site: string; size: number; inset: number; tokens: ExtendedThemeTokens;
   /** Google's service through the daemon, when the user allows it. */
   lookup: FaviconLookup | null;
 }) {
@@ -34,22 +34,22 @@ export const InlineFavicon = memo(function InlineFavicon({ site: host, size, tok
   // site's own waits for its first load.
   const inline = uri !== null && uri.startsWith("data:");
   const loaded = inline || faviconLoaded(host);
-  const frame = { width: size, height: size };
+  const frame = { left: inset, width: size, height: size };
   // The gap to the label is part of the view's own width: Android lays an
   // inline view out by its size alone and drops its margins.
   return (
     <View testID="inline-favicon" accessible={false} pointerEvents="none"
-      style={[{ width: inlineFaviconWidth(size), height: size }, Platform.OS === "web"
+      style={[{ width: inlineFaviconWidth(size, inset), height: size }, Platform.OS === "web"
         ? styles.inlineWeb
         // Android sets an inline view's bottom on the baseline; drop it to
         // the middle of the line as the web rule does.
-        : { transform: [{ translateX: ANDROID_INSET }, { translateY: Math.round(size * 0.2) }] }]}>
+        : { transform: [{ translateY: Math.round(size * 0.2) }] }]}>
       {loaded && uri !== null ? null : (
         <View testID="inline-favicon-placeholder" style={[styles.placeholder, frame]}>
           <Icon icon={LINK_PLACEHOLDER_ICON} size={size} color={tokens.link} />
         </View>
       )}
-      {tokens.isDark && loaded && uri !== null ? <FaviconPlate size={size} /> : null}
+      {tokens.isDark && loaded && uri !== null ? <FaviconPlate size={size} inset={inset} /> : null}
       {uri === null ? null : (
         <Image key={uri} testID="inline-favicon-image" accessible={false} source={{ uri }}
           onError={() => (inline ? dropGoogleFavicon(host, uri) : settleFavicon(host, false))}
@@ -60,16 +60,13 @@ export const InlineFavicon = memo(function InlineFavicon({ site: host, size, tok
   );
 });
 
-/** Between the favicon and the link's label. */
-const INLINE_FAVICON_GAP = 5;
-// Leave room before the Android attachment, including the dark plate's 1px overhang.
-const ANDROID_INSET = 4;
-
-export function inlineFaviconWidth(size: number): number {
-  return size + INLINE_FAVICON_GAP + (Platform.OS === "android" ? ANDROID_INSET : 0);
+// Reserve the gap inside the attachment. Moving the whole attachment also
+// moves its trailing space past the bounds Android reserved for it.
+export function inlineFaviconWidth(size: number, inset: number): number {
+  return inset + size + (Platform.OS === "android" ? 3 : 5);
 }
 
 const styles = StyleSheet.create({
   inlineWeb: { verticalAlign: "middle", position: "relative", top: -1 } as object,
-  placeholder: { position: "absolute", left: 0, top: 0, alignItems: "center", justifyContent: "center" },
+  placeholder: { position: "absolute", top: 0, alignItems: "center", justifyContent: "center" },
 });
