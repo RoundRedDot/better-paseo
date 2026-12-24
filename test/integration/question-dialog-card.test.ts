@@ -139,4 +139,42 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the question dialog's task 
     await page.waitForFunction(() => document.querySelector("[data-testid=board-tip]")?.textContent?.startsWith("Model:"), null, { timeout: 5_000 });
     expect(errors.filter((line) => !/favicon|Failed to load resource/.test(line))).toEqual([]);
   }, 600_000);
+
+  it("keeps the pending count on one line inside a narrow card with a long command", async () => {
+    const setup = await connect(a.host, "better-paseo-permission-card");
+    let id: string;
+    try {
+      id = (await setup.api.agents.create({ config: { provider: `${PROVIDER}/lanes` }, cwd: path.join(a.home, "work"), title: "Inspect workspace", prompt: "batch" })).id;
+    } finally {
+      await setup.close();
+    }
+    const { page, serverId, errors } = await connectPage(browser, web.url, a.host);
+    await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
+    const card = page.getByTestId(`task-card-${id}`);
+    const block = card.getByTestId("task-card-permission");
+    await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+    await allowPlugin(page, 10_000);
+    for (const [language, width] of [["en", 1400], ["zh-CN", 1400], ["zh-CN", 390]] as const) {
+      await page.setViewportSize({ width, height: 940 });
+      if (language === "zh-CN") {
+        await page.evaluate(() => {
+          const key = "@paseo:app-settings";
+          localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? "{}"), language: "zh-CN" }));
+        });
+        await page.reload();
+      }
+      const count = block.getByText(language === "en" ? "3 more" : "还有 3 条", { exact: true });
+      await count.waitFor({ timeout: 30_000 });
+      if (OUT) await card.screenshot({ path: `${OUT}/${language}-${width}.png` });
+      const sizes = await count.evaluate((node) => {
+        const label = node.getBoundingClientRect();
+        const row = node.parentElement!.getBoundingClientRect();
+        return { overflow: label.right - row.right, height: label.height, line: parseFloat(getComputedStyle(node).lineHeight) };
+      });
+      expect.soft(sizes.overflow).toBeLessThanOrEqual(0.5);
+      expect.soft(sizes.height).toBeCloseTo(sizes.line, 0);
+    }
+    expect(errors.filter((line) => !/favicon|Failed to load resource/.test(line))).toEqual([]);
+    await page.context().close();
+  }, 180_000);
 });

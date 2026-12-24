@@ -753,6 +753,10 @@ describe("TaskCardView on web", () => {
     expect(controls.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button").map((node) => node.props.accessibilityLabel)).toEqual(["停止", "打开"]);
     const divider = request.find((node) => typeof node.type === "string" && node.props.testID === "task-card-question-divider");
     expect(texts(divider)).toEqual(["待授权", "·", "4m"]);
+    // A long path otherwise forces the summary's automatic minimum to fill the row.
+    const summary = request.find((node) => typeof node.type === "string" && node.props.numberOfLines === 2);
+    expect(Object.assign({}, ...[summary.props.style].flat(Infinity))).toMatchObject({ minWidth: 0 });
+    expect(texts(request)).toContain("还有 1 条");
     const answers = request.find((node) => typeof node.type === "string" && node.props.testID === "task-card-answer-actions");
     expect(answers.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button").map((node) => node.props.accessibilityLabel)).toEqual(["允许", "拒绝"]);
     await act(async () => hovers.get(`task-card-${card.id}`)!.enter());

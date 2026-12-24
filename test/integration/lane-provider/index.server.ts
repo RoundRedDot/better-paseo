@@ -4,6 +4,7 @@
  * list of steps the turn takes, in order:
  *
  * - `hold:<ms>`  stay running this long
+ * - `batch`      queue four tool permissions with long commands
  * - `ask`        request a tool permission and wait for the answer
  * - `note:<text>`  write an assistant message before a question
  * - `question`   ask a question with options and wait for the answer
@@ -101,6 +102,13 @@ async function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>,
     else if (step.startsWith("note:")) emit({ type: "timeline.item", sessionId, item: {
       type: "assistant_message", id: `${turnId}-note`, text: step.slice(5),
     } });
+    else if (step === "batch") {
+      const command = "cd /home/alice/workspace/acme-project/.worktrees/feature-branch/packages/client/components/permissions";
+      for (let i = 0; i < 4; i++) {
+        emit({ type: "session.permission", sessionId, request: { id: `${turnId}-batch-${i}`, name: "Bash", kind: "tool", title: "Allow tool: bash", input: { command } } });
+      }
+      await sleep(24 * 60 * 60 * 1000, abort.signal);
+    }
     else if (step === "ask" || step === "question") {
       const id = `${turnId}-${step}`;
       const answered = new Promise<ProviderPermissionResponse>((resolve) => session.answers.set(id, resolve));
