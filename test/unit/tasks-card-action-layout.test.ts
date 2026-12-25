@@ -9,6 +9,7 @@ vi.mock("../../client/state/home-directory", () => ({ useHomeDirectory: () => un
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
+import { StyleSheet } from "react-native";
 
 vi.hoisted(() => {
   (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
@@ -412,6 +413,27 @@ function unevenLines(frames: Map<ReactTestInstance, Frame>, bar: ReactTestInstan
     return problems;
   });
 }
+
+describe("phone card action outlines", () => {
+  it.each(["ios", "android", "web"])("keeps ordinary and split outlines aligned on %s", async (os) => {
+    globalThis.__rnMockOS = os;
+    for (const split of [false, true]) {
+      const card = { ...sample("sample-done"), children: split ? sample("sample-running").children : [] };
+      const view = phoneCard(card, "zh", { onArchive() {}, onOpen() {}, onUnread() {} });
+      await act(async () => {
+        if (renderer) renderer.update(view);
+        else renderer = TestRenderer.create(view);
+      });
+      await settleHostLayout(row, { width: 390, textScale: 1 });
+      for (const id of ["task-card-unread", split ? "task-card-archive-split-outline" : "task-card-archive", "task-card-open-tab"]) {
+        const node = row().find((item) => typeof item.type === "string" && item.props.testID === id);
+        const style = Object.assign({}, ...[node.props.style].flat(Infinity));
+        if (os === "web") expect(style.boxShadow).toContain("inset 0 0 0 0.5px");
+        else expect(style.borderWidth).toBe(StyleSheet.hairlineWidth);
+      }
+    }
+  });
+});
 
 describe("phone archive split under native layout", () => {
   it.each([240, 320, 390].flatMap((width) => [1, 1.4].flatMap((scale) => (["zh", "en"] as const).map((language) => [width, scale, language] as const))))(

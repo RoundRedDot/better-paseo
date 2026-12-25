@@ -2490,7 +2490,7 @@ function ReadControl(props: {
         marginVertical: compact ? 0 : (Math.round(props.line * scale) - height) / 2,
         paddingHorizontal: compact ? 12 : 10,
         borderRadius: compact ? 7 : 6,
-        ...liftedButtonOutline(tokens, hue.border, !props.unread, surfaceLift(hover, pressed && !disabled)),
+        ...liftedButtonOutline(tokens, hue.border, !props.unread, surfaceLift(hover, pressed && !disabled), compact),
         backgroundColor: "transparent",
         flexDirection: "row",
         alignItems: "center",
@@ -2678,7 +2678,7 @@ function StopControl(props: StopControlProps) {
           // A split pill's outline is the overlay below, but the width stays an explicit 0: when Stop
           // turns split (a running task starts subtasks), a removed borderWidth reaches Android as
           // NaN, and this `overflow: hidden` view clips to a NaN padding box, so its icon and label vanish.
-          props.parent ? NO_BORDER : liftedButtonOutline(tokens, tokens.danger, false, stopLift),
+          props.parent ? NO_BORDER : liftedButtonOutline(tokens, tokens.danger, false, stopLift, compact),
           {
             flexGrow: 1, flexShrink: 0, flexBasis: "auto",
             gap: 4,
@@ -2744,7 +2744,7 @@ function StopControl(props: StopControlProps) {
         <View
           pointerEvents="none"
           testID="task-card-stop-outline"
-          style={[StyleSheet.absoluteFill, liftedButtonOutline(tokens, tokens.danger, false, stopLift), { borderRadius: round, opacity: stopping ? 0.6 : 1 }]}
+          style={[StyleSheet.absoluteFill, liftedButtonOutline(tokens, tokens.danger, false, stopLift, compact), { borderRadius: round, opacity: stopping ? 0.6 : 1 }]}
         />
       ) : null}
       {props.parent && props.menuOpen ? Platform.OS === "web" ? (
@@ -2963,7 +2963,7 @@ function ArchiveSplitControl(props: ArchiveSplitControlProps) {
       <View
           pointerEvents="none"
           testID="task-card-archive-split-outline"
-          style={[StyleSheet.absoluteFill, liftedButtonOutline(tokens, hue.border, false, archiveLift), { borderRadius: round, opacity: stopping ? 0.6 : 1 }]}
+          style={[StyleSheet.absoluteFill, liftedButtonOutline(tokens, hue.border, false, archiveLift, compact), { borderRadius: round, opacity: stopping ? 0.6 : 1 }]}
         />
       {props.menuOpen ? Platform.OS === "web" ? (
         <View ref={menuRef} collapsable={false} testID="task-card-archive-split-menu-layer"

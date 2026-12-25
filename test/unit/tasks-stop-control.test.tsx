@@ -91,7 +91,7 @@ describe("split Stop button", () => {
     expect(flat(outline)).toMatchObject({ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, borderRadius: 7 });
     expect(flat(outline)).toMatchObject(os === "web"
       ? { borderWidth: 0, boxShadow: `inset 0 0 0 0.5px ${THEME.colors.statusDanger}` }
-      : { borderWidth: 0.5, borderColor: THEME.colors.statusDanger });
+      : { borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.colors.statusDanger });
     for (const label of ["Stop", "Stop options"]) {
       const style = flat(button(root, label));
       // No adjoining native borders, per-side colours or negative overlap.
@@ -180,7 +180,7 @@ describe("split Stop button", () => {
 
   it("keeps the ordinary Stop button's outline when there are no children", async () => {
     const root = await render({ card: { ...CARD, children: [] } });
-    expect(flat(button(root, "Stop"))).toMatchObject({ borderWidth: 0.5, borderColor: THEME.colors.statusDanger });
+    expect(flat(button(root, "Stop"))).toMatchObject({ borderWidth: StyleSheet.hairlineWidth, borderColor: THEME.colors.statusDanger });
     expect(root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-stop-divider")).toHaveLength(0);
   });
 
@@ -192,7 +192,7 @@ describe("split Stop button", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "android";
     const root = await render({ card: { ...CARD, ...before } });
     const single = flat(button(root, label));
-    expect(single.borderWidth).toBe(0.5);
+    expect(single.borderWidth).toBe(StyleSheet.hairlineWidth);
     await act(async () => renderer!.update(<TaskCardView {...(renderer!.root.findByType(TaskCardView).props as TaskCardViewProps)} card={CARD} />));
     expect(host(root, "task-card-stop-divider")).toBeTruthy();
     const split = flat(button(root, "Stop"));

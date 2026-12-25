@@ -114,7 +114,7 @@ export function CardButton(props: {
         ...(square ? { width: taskControlHeight(COMPACT_CARD_BUTTON_HEIGHT, scale), minWidth: 0, flexGrow: 0, flexShrink: 0 } : null),
         paddingHorizontal: square ? 0 : compact ? 12 : 10,
         borderRadius: compact ? 7 : 6,
-        ...liftedButtonOutline(tokens, border, kind === "plain", surfaceLift(hovered, pressed && !disabled)),
+        ...liftedButtonOutline(tokens, border, kind === "plain", surfaceLift(hovered, pressed && !disabled), compact),
         backgroundColor: "transparent",
         flexDirection: "row",
         alignItems: "center",
@@ -140,7 +140,7 @@ export function CardButton(props: {
         </Text>
       )}
       {Platform.OS === "web" && showExpansion ? (
-        <View ref={panelRef} aria-hidden style={{ position: "absolute", opacity: 0, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingHorizontal: compact ? 12 : 10, borderRadius: compact ? 7 : 6, backgroundColor: tokens.card.background, ...liftedButtonOutline(tokens, border, kind === "plain", surfaceLift(true, false)) }}>
+        <View ref={panelRef} aria-hidden style={{ position: "absolute", opacity: 0, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingHorizontal: compact ? 12 : 10, borderRadius: compact ? 7 : 6, backgroundColor: tokens.card.background, ...liftedButtonOutline(tokens, border, kind === "plain", surfaceLift(true, false), compact) }}>
           <Text numberOfLines={1} style={{ flexShrink: 0, fontSize: F.sm, fontWeight: "500", color }}>{props.label}</Text>
         </View>
       ) : null}

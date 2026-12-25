@@ -1,4 +1,4 @@
-import { Platform, type ViewStyle } from "react-native";
+import { Platform, StyleSheet, type ViewStyle } from "react-native";
 import { getReducedMotion } from "../../ui/use-reduced-motion";
 import { buttonOutline, devicePixel } from "../board/board-style";
 import type { TaskTokens } from "./tokens";
@@ -126,7 +126,9 @@ export function liftOutline(tokens: TaskTokens, border: string, plain: boolean, 
 }
 
 /** `buttonOutline` for a lifted action button (`liftOutline`). */
-export function liftedButtonOutline(tokens: TaskTokens, border: string, plain: boolean, lift: SurfaceLift): ViewStyle {
+export function liftedButtonOutline(tokens: TaskTokens, border: string, plain: boolean, lift: SurfaceLift, compact: boolean): ViewStyle {
   const outline = liftOutline(tokens, border, plain, lift);
-  return buttonOutline(outline.color, {}, outline.shadow);
+  const style = buttonOutline(outline.color, {}, outline.shadow);
+  if (compact && Platform.OS !== "web") style.borderWidth = StyleSheet.hairlineWidth;
+  return style;
 }
