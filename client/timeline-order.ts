@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from "react";
 import type { ToolCallView } from "./tools/classify";
+import { pairCodexQuestions } from "./tools/codex-questions";
 import { groupAdjacentTools, toolGroupKey } from "./tools/group";
 import { hostStacksRows, noteRowGap } from "./host-row-gap";
 
@@ -84,6 +85,7 @@ interface Entry {
    * moves it as the call updates. Every row drawing one host item has the same.
    */
   stamp?: number;
+  questionGroup?: readonly ToolCallView[];
   /** Where the item is drawn, in the window; null when unknown. */
   measure?: () => ViewBox | null;
   tool?: ToolCallView;
@@ -243,6 +245,22 @@ function callProgress(tool: ToolCallView): [number, number] {
   return progress;
 }
 
+function pairedQuestion(list: Entry[]): ToolCallView | undefined {
+  if (!list.every(({ tool }) => tool?.name === "request_user_input_async")) return undefined;
+  const ordered = [...list].sort((a, b) => a.stamp! - b.stamp!);
+  const first = ordered[0]!;
+  const last = ordered[ordered.length - 1]!;
+  if (first.stamp === last.stamp) return undefined;
+  const prompt = first.tool!;
+  const answer = last.tool!;
+  if (!answer.questionData) return undefined;
+  if (!answer.questionData.codexPlainText) return answer;
+  if (!prompt.questionData?.codexPlainText || !prompt.text || !answer.text) return undefined;
+  if (answer.questionData.status === "dismissed") return answer;
+  const questionData = pairCodexQuestions(prompt.text, answer.text);
+  return questionData ? { ...answer, questionData } : undefined;
+}
+
 /**
  * Rows of a call that another row of the same call has moved past.
  *
@@ -257,6 +275,7 @@ function leftBehind(entries: Iterable<Entry>): { superseded: Set<Entry>; repeate
   const byId = new Map<string, Entry[]>();
   for (const entry of entries) {
     entry.copiesBelow = undefined;
+    entry.questionGroup = undefined;
     const id = entry.tool?.callId;
     if (!id) continue;
     const list = byId.get(id);
@@ -269,6 +288,16 @@ function leftBehind(entries: Iterable<Entry>): { superseded: Set<Entry>; repeate
   for (const [id, list] of byId) {
     if (list.length < 2) continue;
     repeated.add(id);
+    const question = pairedQuestion(list);
+    if (question) {
+      // Keep the question in its original slot, even for a longer custom answer.
+      const earliest = Math.min(...list.map((entry) => entry.stamp!));
+      for (const entry of list) {
+        if (entry.stamp !== earliest) superseded.add(entry);
+        else entry.questionGroup = [question];
+      }
+      continue;
+    }
     const progress = list.map((entry) => callProgress(entry.tool!));
     const best = progress.reduce((top, value) => (value[0] - top[0] || value[1] - top[1]) > 0 ? value : top);
     list.forEach((entry, index) => {
@@ -1072,6 +1101,7 @@ export function useTimelineToolGroup(
   const getGroup = useCallback(() => {
     const slot = slotOf();
     if (!slot) return superseded() ? null : single;
+    if (entry.questionGroup) return entry.questionGroup;
     // A singleton already received its current tool through props. Returning
     // the store's previous array adds an echo render when the layout effect
     // publishes that same result. Merged headers still follow their members.

@@ -321,7 +321,7 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
             <SelectionTranslationScope agentId={agentId} kind="tool_output" streaming={false}>
               <ToolCallout
                 timelineCard
-                data={view}
+                data={group.length === 1 ? group[0]! : view}
                 previewKey={`${disclosureKey}:preview`}
                 groupCalls={group.length > 1 ? group : undefined}
                 tokens={tokens}

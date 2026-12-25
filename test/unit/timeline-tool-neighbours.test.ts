@@ -1,6 +1,8 @@
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
-import type { ToolCallView } from "../../client/tools/classify";
+import { readUserQuestions } from "../../client/tools/user-questions";
+import { readCodexAsyncQuestions } from "../../client/tools/codex-questions";
+import { classifyTool, type ToolCallView } from "../../client/tools/classify";
 import { hostStacksRows, noteRowGap, resetHostRowGap } from "../../client/host-row-gap";
 import {
   hasEntryAfter, nextEntryIsRow, registerTimelineEntry, setCallProgressListenerForTests, useHasEntryAfter, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, valueRichness, type ViewBox,
@@ -41,6 +43,8 @@ interface ToolRow {
   box?: ViewBox;
   measure?: () => ViewBox;
   output?: string;
+  question?: string;
+  questionData?: Record<string, unknown>;
 }
 
 async function mountTools(agentId: string, rows: ToolRow[]) {
@@ -51,7 +55,10 @@ async function mountTools(agentId: string, rows: ToolRow[]) {
     const view = React.useMemo(() => ({
       current: measure ? { getBoundingClientRect: measure } : box && { getBoundingClientRect: () => box },
     }), [box, measure]);
-    const tool = React.useMemo<ToolCallView>(() => ({
+    const tool = React.useMemo<ToolCallView>(() => row.question ? classifyTool({
+      name: "request_user_input_async", callId: row.callId, status: "completed",
+      detail: { type: "plain_text", text: row.question }, questionData: row.questionData ?? readCodexAsyncQuestions(row.question),
+    }) : ({
       id: row.callId, callId: row.callId, title: row.callId, tool: row.path ? "read" : "shell",
       filePath: row.path, status: row.settled ? "completed" : "running", output: row.output,
     }), [row]);
@@ -595,4 +602,41 @@ describe("valueRichness monotonicity and graph safety", () => {
     const grown5000 = { status: "running", items: Array.from({ length: 5_000 }, (_, i) => (i === 4_999 ? "much-longer-final-result" : "x")) };
     expect(valueRichness(grown5000)).toBeGreaterThan(valueRichness(base5000));
   });
+});
+
+it("reunites a Codex question with its later answer even when history mounts in reverse", async () => {
+  const ask = { key: "ask", callId: "q", at: 10, question: "Scope?\nBoth, Local, None" };
+  const answer = { key: "answer", callId: "q", at: 20, question: "Scope?\nLocal" };
+  const { snapshots, update, unmount } = await mountTools("question-history", [answer, ask]);
+  try {
+    const visible = () => [...snapshots.values()].flatMap((snapshot) => snapshot.group ?? []);
+    expect(visible()).toHaveLength(1);
+    expect(readUserQuestions(visible()[0]!)?.questions).toMatchObject([{
+      options: [{ label: "Both" }, { label: "Local" }, { label: "None" }], selected: ["Local"], answer: "Local",
+    }]);
+    await act(async () => update([ask, { ...answer, question: "Scope?\nA much longer custom answer" }]));
+    expect(visible()).toHaveLength(1);
+    expect(readUserQuestions(visible()[0]!)?.questions[0]).toMatchObject({
+      answer: "A much longer custom answer", selected: [], options: [{ label: "Both" }, { label: "Local" }, { label: "None" }],
+    });
+  } finally {
+    await act(async () => unmount());
+  }
+});
+
+it("uses structured Codex answers instead of inferring labels from comma-separated text", async () => {
+  const questions = [{ id: "0", question: "Pick?", options: ["Red, Blue", "Green"] }];
+  const { snapshots, unmount } = await mountTools("structured-history", [
+    { key: "ask", callId: "q", at: 10, question: "Pick?\nRed, Blue, Green", questionData: { questions, status: "pending" } },
+    { key: "answer", callId: "q", at: 20, question: "Pick?\nRed, Blue",
+      questionData: { questions, status: "answered", answers: { "0": ["Red, Blue"] } } },
+  ]);
+  try {
+    expect(snapshots.get("answer")?.group).toBeNull();
+    expect(readUserQuestions(snapshots.get("ask")!.group![0]!)?.questions[0]).toMatchObject({
+      options: [{ label: "Red, Blue" }, { label: "Green" }], selected: ["Red, Blue"],
+    });
+  } finally {
+    await act(async () => unmount());
+  }
 });

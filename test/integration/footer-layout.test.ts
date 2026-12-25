@@ -338,6 +338,11 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
     expect(at.host!.top - at.plugin!.bottom).toBeCloseTo(GAP, 0);
     expect(Number(at.correction)).toBe(0);
     await expect.poll(() => page.getByText("Proceed?", { exact: true }).count()).toBe(1);
+    await page.getByText("Proceed?", { exact: true }).click();
+    const options = page.getByTestId("user-question-option");
+    await expect.poll(() => options.allTextContents()).toEqual(["Yes", "No"]);
+    expect(await options.first().getByTestId("question-selected-mark").isVisible()).toBe(true);
+    expect(await options.last().getByTestId("question-selected-mark").count()).toBe(0);
   });
 
   it.skipIf(!atLeast(webHostVersion(), [0, 20, 3]))("measures to another plugin's chat footer before the host controls", async () => {

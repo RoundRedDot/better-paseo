@@ -25,5 +25,30 @@ export function readCodexAsyncQuestions(text: unknown): Record<string, unknown> 
     questions.push({ question, options: dismissed && last ? last.split(", ").map((label) => ({ label })) : [] });
     answers.push(dismissed ? null : last ?? null);
   }
-  return { questions, ...(dismissed ? { status: "dismissed" } : { answers }) };
+  return { codexPlainText: true, questions, ...(dismissed ? { status: "dismissed" } : { answers }) };
+}
+
+/** Legacy Codex emits the option list and the resolution as separate calls. */
+export function pairCodexQuestions(prompt: string, response: string): Record<string, unknown> | undefined {
+  if (DISMISSED.test(prompt) || DISMISSED.test(response)) return undefined;
+  const blocks = prompt.split("\n\n");
+  const replies = response.split("\n\n");
+  if (blocks.length !== replies.length) return undefined;
+  const questions = [];
+  const answers = [];
+  for (const [index, block] of blocks.entries()) {
+    const reply = replies[index]!;
+    const boundary = block.lastIndexOf("\n");
+    const question = boundary < 0 || reply.startsWith(block + "\n") ? block : block.slice(0, boundary);
+    if (!question || !reply.startsWith(question + "\n")) return undefined;
+    const answer = reply.slice(question.length + 1);
+    if (!answer) return undefined;
+    const labels = block.slice(question.length + 1);
+    // A comma in the answer could span several labels. Keep the source
+    // intact rather than claiming the reader selected several choices.
+    const options = !labels ? [] : answer.includes(", ") ? [labels] : labels.split(", ");
+    questions.push({ question, options });
+    answers.push(answer.includes(", ") ? answer : [answer]);
+  }
+  return { questions, answers };
 }

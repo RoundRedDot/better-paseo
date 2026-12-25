@@ -16,6 +16,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
 }));
 
 import { classifyTool } from "../../client/tools/classify";
+import { pairCodexQuestions } from "../../client/tools/codex-questions";
 import { readUserQuestions } from "../../client/tools/user-questions";
 import { ToolCallout, ToolPreviewContent } from "../../client/components/tool-callouts";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
@@ -489,5 +490,23 @@ describe("Claude's AskUserQuestion as Paseo 0.21 records it", () => {
       expect(options.map((node) => node.props.accessibilityState.selected)).toEqual([true]);
       expect(text(view.root)).toContain("等完成后用 2001404 再打一组");
     } finally { act(() => view.unmount()); resetEnhancerPreferences(); }
+  });
+});
+
+describe("legacy Codex question pairs", () => {
+  it("keeps free text separate from choices in a multi-question form", () => {
+    const questionData = pairCodexQuestions("Color?\nRed, Blue\n\nNotes?", "Color?\nBlue\n\nNotes?\nOne, two");
+    const view = classifyTool({ name: "request_user_input_async", status: "completed", questionData });
+    expect(readUserQuestions(view)?.questions).toMatchObject([
+      { options: [{ label: "Red" }, { label: "Blue" }], selected: ["Blue"] },
+      { options: [], answer: "One, two" },
+    ]);
+  });
+
+  it("keeps ambiguous comma-separated text intact and rejects unrelated titles", () => {
+    expect(pairCodexQuestions("Pick?\nA, B, C", "Pick?\nA, B")).toEqual({
+      questions: [{ question: "Pick?", options: ["A, B, C"] }], answers: ["A, B"],
+    });
+    expect(pairCodexQuestions("Pick?\nA, B", "Other?\nA")).toBeUndefined();
   });
 });

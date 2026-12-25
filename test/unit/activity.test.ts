@@ -305,14 +305,14 @@ describe("Codex async questions", () => {
 
   it("reads an answered question back into the question card's shape", () => {
     expect(questionData("Ship the Server first?\nShip the Server, schedule Admin later")).toEqual({
-      questions: [{ question: "Ship the Server first?", options: [] }],
+      codexPlainText: true, questions: [{ question: "Ship the Server first?", options: [] }],
       answers: ["Ship the Server, schedule Admin later"],
     });
   });
 
   it("keeps a dismissed question's options, and each question of a set", () => {
     expect(questionData("Which SHA?\nProvide the Web SHA, Patch the old protocol\n\nAnd the docs?\nYes, No\n\nDismissed")).toEqual({
-      questions: [
+      codexPlainText: true, questions: [
         { question: "Which SHA?", options: [{ label: "Provide the Web SHA" }, { label: "Patch the old protocol" }] },
         { question: "And the docs?", options: [{ label: "Yes" }, { label: "No" }] },
       ],
