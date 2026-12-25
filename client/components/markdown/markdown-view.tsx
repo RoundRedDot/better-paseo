@@ -6,7 +6,8 @@ import { codeSurface } from "../host-font-escape";
 import { surfaceProps } from "../view-props";
 import { perfOn, probeMarkdown } from "../../debug/perf";
 import { createBlockCache, splitBlocks, type BlockCache } from "./blocks";
-import { blockKind, directiveMode, lexBlock, warmLexer, type DirectiveMode } from "./lex";
+import type { Links } from "../../vendor/marked";
+import { blockKind, blockReferences, directiveMode, lexBlock, warmLexer, type DirectiveMode } from "./lex";
 import { repairTail } from "./repair";
 import type { RenderContext } from "./render/context";
 import { useLinkServices } from "../use-link-card";
@@ -93,12 +94,14 @@ interface Split {
   blocks: string[];
   /** The tail as drawn; equals the last block unless the reply streams. */
   tail: string;
+  /** Link definitions anywhere in the message. */
+  links: Links;
 }
 
 function split(text: string, cache: BlockCache, streaming: boolean, directives: DirectiveMode): Split {
   const blocks = splitBlocks(text, cache, directives);
   const last = blocks[blocks.length - 1] ?? "";
-  return { blocks, tail: streaming ? repairTail(last) : last };
+  return { blocks, tail: streaming ? repairTail(last) : last, links: cache.links };
 }
 
 /**
@@ -154,9 +157,9 @@ export function MarkdownView({
   }
   const instance = probeId === undefined ? undefined : instanceRef.current?.instance;
 
-  const { blocks, tail } = useMemo(() => {
+  const { blocks, tail, links: definitions } = useMemo(() => {
     if (!perfOn()) return split(text, cache, streaming, directives);
-    let result: Split = { blocks: [], tail: "" };
+    let result: Split = { blocks: [], tail: "", links: {} };
     probeMarkdown(instance, text, (source) => {
       result = split(source, cache, streaming, directives);
       const last = result.blocks.length - 1;
@@ -216,37 +219,42 @@ export function MarkdownView({
   // must never select the neighbouring paragraphs of a native prose batch.
   const displayBlocks = useMemo(() =>
     blocks.map((block, index) => index === blocks.length - 1 ? tail : block), [blocks, tail]);
+  // `[label]` often has its address at the end of the message, blocks away.
+  const references = useMemo(() =>
+    displayBlocks.map((block) => blockReferences(block, definitions)), [displayBlocks, definitions]);
   const nodes = useMemo(() => {
     const before = drawn.current?.context === context && drawn.current.firstBlock === firstBlock ? drawn.current.blocks : null;
     const last = displayBlocks.length - 1;
     const openingRule = openingRuleMargin !== 0 ? displayBlocks.findIndex((block) => block.trim() !== "") : -1;
     const leadingContent = displayBlocks.findIndex((raw, index) =>
-      lexBlock(raw, streaming && index === last, directives).some((token) =>
+      lexBlock(raw, streaming && index === last, directives, references[index]).some((token) =>
         token.type !== "space" && token.type !== "def" && token.type !== "hr"));
     const actionIndex = replyProseAction ? displayBlocks.findIndex((raw, index) =>
-      lexBlock(raw, streaming && index === last, directives).some(anchorsReplyTranslation)) : -1;
+      lexBlock(raw, streaming && index === last, directives, references[index]).some(anchorsReplyTranslation)) : -1;
     const next = displayBlocks.map((raw, index): DrawnBlock => {
       const open = streaming && index === last;
       const ruleMargin = index === openingRule ? openingRuleMargin : 0;
       const replyAction = index === actionIndex ? replyProseAction : undefined;
       const leading = index === leadingContent;
+      const refs = references[index] ?? "";
       const previous = before?.[index];
-      if (previous && previous.raw === raw && previous.open === open && previous.ruleMargin === ruleMargin && previous.replyAction === replyAction && previous.leading === leading) return previous;
+      if (previous && previous.raw === raw && previous.references === refs && previous.open === open && previous.ruleMargin === ruleMargin && previous.replyAction === replyAction && previous.leading === leading) return previous;
       return {
         raw,
+        references: refs,
         open,
         leading,
         ruleMargin,
         replyAction,
         node: (
-          <MdBlock key={`b${index}`} id={`b${index}`} raw={raw} open={open} first={firstBlock && index === 0}
+          <MdBlock key={`b${index}`} id={`b${index}`} raw={raw} references={refs} open={open} first={firstBlock && index === 0}
             leading={leading} openingRuleMargin={ruleMargin} replyAction={replyAction} context={context} />
         ),
       };
     });
     drawn.current = { context, firstBlock, blocks: next };
     return next.map((block) => block.node);
-  }, [displayBlocks, streaming, context, firstBlock, openingRuleMargin, replyProseAction, directives]);
+  }, [displayBlocks, references, streaming, context, firstBlock, openingRuleMargin, replyProseAction, directives]);
 
   const location = useMemo(() => {
     if (!lineStart) return -1;
@@ -295,6 +303,7 @@ export function MarkdownView({
 
 interface DrawnBlock {
   raw: string;
+  references: string;
   open: boolean;
   leading: boolean;
   ruleMargin: number;
