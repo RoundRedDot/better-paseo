@@ -895,7 +895,7 @@ describe("file links in the timeline", () => {
     });
   };
 
-  it.each(["docs/assets/avatar.png", "macos/Resources/AppIcon.icns", "macos/Resources/Model.usdz"])("opens an inline workspace path beside the chat (%s)", async (relative) => {
+  it.each(["docs/assets/avatar.png", "macos/Resources/AppIcon.icns", "macos/Resources/Model.usdz", "renders/demo.mp4", "renders/demo.webm"])("opens an inline workspace path beside the chat (%s)", async (relative) => {
     const path = "/repo/" + relative;
     renderChat(relative, true, true, "See `" + relative + "`");
     await pressLink(path);
@@ -907,7 +907,7 @@ describe("file links in the timeline", () => {
     expect(readDetails("file-agent").openId).toBeNull();
   });
 
-  it.each(["shot.JPG", "a.jpeg", "art.webp", "demo.gif", "app.jsonc", "main.zig", ".gitignore"])(
+  it.each(["shot.JPG", "a.jpeg", "art.webp", "demo.gif", "clip.mp4", "clip.m4v", "clip.webm", "clip.mov", "clip.ogv", "app.jsonc", "main.zig", ".gitignore"])(
     "opens workspace-only links beside the chat (%s)", async (name) => {
       renderChat("docs/" + name);
       await pressLink("/repo/docs/" + name);
@@ -916,6 +916,61 @@ describe("file links in the timeline", () => {
       );
     },
   );
+
+  it.each(["renders/demo.mp4", "renders/demo.MOV"])("opens workspace video links in the file panel on touch-only devices (%s)", async (relative) => {
+    const path = "/repo/" + relative;
+    renderChat(relative, true, false);
+    await pressLink(path);
+    expect(state.read).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", path, workspaceDirectory: "/repo", skipContentInWorkspace: true });
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      "chat-workspace", { panelId: "paseo/file", params: { path } }, { placement: { type: "beside" } },
+    );
+    expect(reveal).not.toHaveBeenCalled();
+    expect(state.copy).not.toHaveBeenCalled();
+    expect(readDetails("file-agent").openId).toBeNull();
+  });
+
+  it("opens an inline workspace video path in the file panel on touch-only devices", async () => {
+    const relative = "renders/demo.mp4";
+    const path = "/repo/" + relative;
+    renderChat(relative, true, false, "See `" + relative + "`");
+    await pressLink(path);
+    expect(state.read).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", path, workspaceDirectory: "/repo", skipContentInWorkspace: true });
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      "chat-workspace", { panelId: "paseo/file", params: { path } }, { placement: { type: "beside" } },
+    );
+    expect(reveal).not.toHaveBeenCalled();
+    expect(state.copy).not.toHaveBeenCalled();
+  });
+
+  it("opens an outside-workspace video link in the file panel on touch-only devices", async () => {
+    const path = "/tmp/output.mp4";
+    state.read.mockResolvedValueOnce({ path, text: null, bytes: 0, error: "Not a text file type", errorKind: "unsupported", inWorkspace: false });
+    renderChat(path, true, false, `[Clip](${path})`);
+    await pressLink(path);
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      "chat-workspace", { panelId: "paseo/file", params: { path } }, { placement: { type: "beside" } },
+    );
+    expect(state.copy).not.toHaveBeenCalled();
+    expect(reveal).not.toHaveBeenCalled();
+    expect(state.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["link", "~/.gemini/antigravity-cli/brain/session/scratch/videos/run.mp4"],
+    ["inline code", "~/.gemini/antigravity-cli/brain/session/scratch/videos/run.mp4"],
+  ] as const)("opens a home-relative video in the file panel from %s", async (kind, target) => {
+    const path = "/home/alice/.gemini/antigravity-cli/brain/session/scratch/videos/run.mp4";
+    state.read.mockResolvedValueOnce({ path, text: null, bytes: 42, error: "Not a text file type", errorKind: "unsupported", inWorkspace: false });
+    renderChat(target, true, true, kind === "inline code" ? "See `" + target + "`" : "[Video](" + target + ")");
+    await pressLink(target);
+    expect(state.read).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", path, workspaceDirectory: "/repo", skipContentInWorkspace: true });
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      "chat-workspace", { panelId: "paseo/file", params: { path } }, { placement: { type: "beside" } },
+    );
+    expect(reveal).not.toHaveBeenCalled();
+    expect(state.error).not.toHaveBeenCalled();
+  });
 
   it.each(["png", "icns", "usdz"])("keeps the path action outside the workspace (%s)", async (extension) => {
     const path = "/tmp/output." + extension;

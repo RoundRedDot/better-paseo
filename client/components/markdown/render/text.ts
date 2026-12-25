@@ -54,6 +54,7 @@ const FILE_EXTENSIONS: Record<string, true> = {
   sh: true, bash: true, zsh: true, fish: true, ps1: true, sql: true, proto: true, gql: true, graphql: true,
   gradle: true, dockerfile: true, png: true, jpg: true, jpeg: true, gif: true, svg: true, webp: true,
   icns: true, usdz: true, pdf: true, csv: true, tsv: true, wasm: true, patch: true, diff: true,
+  mp4: true, m4v: true, webm: true, mov: true, ogv: true,
 };
 
 // `\w` is ASCII-only even with the `u` flag, so letters and digits of any

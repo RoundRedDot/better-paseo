@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { diagramMarkdown, parseJsonRows, parseTable, previewKind, visibleJsonRows } from "../../client/details/text-formats";
-import { previewsAsText, workspacePanelOnly } from "../../shared/text-file-rpc";
+import { isVideoPath, previewsAsText, workspacePanelOnly } from "../../shared/text-file-rpc";
 
 it("keeps chat reads and workspace-only links independent of panel registration", () => {
   for (const name of [".env.production", ".zshrc", ".mailmap", "Dockerfile.dev", "Jenkinsfile", "Pipfile", ".cursorrules", "NOTICE"]) {
@@ -10,6 +10,12 @@ it("keeps chat reads and workspace-only links independent of panel registration"
   expect(previewsAsText("app.ts")).toBe(true);
   expect(previewsAsText("notes.txt")).toBe(true);
   expect(workspacePanelOnly("app.groovy")).toBe(true);
+  for (const name of ["clip.mp4", "clip.MP4", "clip.m4v", "clip.webm", "clip.mov", "clip.ogv"]) {
+    expect(previewsAsText(name), name).toBe(false);
+    expect(workspacePanelOnly(name), name).toBe(true);
+    expect(isVideoPath(name), name).toBe(true);
+  }
+  for (const name of ["shot.png", "doc.pdf", "clip.mp4/", "clip"]) expect(isVideoPath(name), name).toBe(false);
   expect(previewKind("a.JSON")).toBe("json");
   expect(previewKind("C:\\folder\\a.TSX")).toBe("text");
   for (const name of ["a.jsonc", "a.json5", "a.jsonl", ".env.test", "notes.txt"]) expect(previewKind(name)).toBe("text");
