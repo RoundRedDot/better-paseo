@@ -727,6 +727,37 @@ describe("file links in the timeline", () => {
     act(() => panel.unmount());
   });
 
+  it.each(["android", "ios", "web"])("opens an absolute HTML link with invisible prefixes from the timeline on %s", async (os) => {
+    platform.__rnMockOS = os;
+    state.hover = os === "web";
+    updateEnhancerPreferences({ blockDetails: true });
+    const path = "/tmp/preview/index.html";
+    const text = "[Preview](\u200B\u200C\u2060/tmp/preview/index.html)";
+    state.read.mockResolvedValueOnce({ path, text: "<h1>Report</h1>", bytes: 15, error: null });
+    act(() => {
+      renderer = TestRenderer.create(React.createElement(PathContext.Provider, { value: { roots: [], cwd: "/repo", mode: "relative" } },
+        React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "activity" } },
+          React.createElement(MarkdownView, { text, tokens, variant: "document", onRevealPath: reveal }))));
+    });
+    if (os === "ios") {
+      const native = renderer!.root.findAll((node) => typeof node.props.onLinkPress === "function")[0]!;
+      await act(async () => native.props.onLinkPress({ nativeEvent: { url: "bc-prose://0" } }));
+    } else {
+      const link = renderer!.root.findByProps({ accessibilityRole: "link" });
+      await act(async () => link.props.onPress());
+    }
+    expect(state.read).toHaveBeenCalledWith({ cwd: "/repo", path });
+    expect(state.browser).not.toHaveBeenCalled();
+    expect(state.copy).not.toHaveBeenCalled();
+    const id = "file-agent:file:/tmp/preview/index.html";
+    expect(readDetails("file-agent").openId).toBe(id);
+    const entry = getBlock("file-agent", id)!;
+    let panel!: ReturnType<typeof TestRenderer.create>;
+    act(() => { panel = TestRenderer.create(React.createElement(React.Fragment, null, entry.render())); });
+    expect(panel.root.findByProps({ testID: "file-html-frame" }).props.html).toContain("<h1>Report</h1>");
+    act(() => panel.unmount());
+  });
+
   it.each([true, false])("opens an HTML link inside Paseo via HtmlFrame (hover=%s) and offers Open in browser", async (hover) => {
     state.hover = hover;
     updateEnhancerPreferences({ blockDetails: true, fileOpenApp: "zed" });

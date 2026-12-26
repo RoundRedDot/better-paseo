@@ -45,14 +45,18 @@ describe("localImagePath", () => {
 });
 
 describe("localPath", () => {
-  it.each(["\u200B", "\u200C"])("ignores a zero-width prefix before an absolute Markdown path (case %#)", (prefix) => {
-    const [link] = paragraphTokens(`[Preview](${prefix}/tmp/preview/index.html)`);
-    expect(link?.type).toBe("link");
-    const target = localDestination((link as Tokens.Link).href);
-    expect(resolveLocalLink(target!.path, "/repo")).toBe("/tmp/preview/index.html");
-    expect(localPath(`${prefix}//host/share`)).toBeNull();
-    expect(localPath(`/tmp/a${prefix}b.html`)).toBe(`/tmp/a${prefix}b.html`);
-  });
+  it.each(["\u200B", "\u200C", "\u200D", "\u2060", "\u200E", "\u2066\u200B\uFEFF"])(
+    "ignores leading formatting marks before an absolute Markdown path (case %#)", (prefix) => {
+      const [link] = paragraphTokens(`[Preview](${prefix}/tmp/preview/index.html)`);
+      expect(link?.type).toBe("link");
+      const target = localDestination((link as Tokens.Link).href);
+      expect(resolveLocalLink(target!.path, "/repo")).toBe("/tmp/preview/index.html");
+      expect(localPath(`${prefix}//host/share`)).toBeNull();
+      expect(localPath(`/tmp/a${prefix}b.html`)).toBe(`/tmp/a${prefix}b.html`);
+      expect(localPath(`${prefix}/??/C:/tmp/a.html`)).toBeNull();
+      expect(localPath(`${prefix}docs/a.html`)).toBe(`${prefix}docs/a.html`);
+    },
+  );
 
   it("preserves home-relative destinations and resolves ordinary relative links", () => {
     expect(resolveLocalLink("~/notes/plan.md", "/repo")).toBe("~/notes/plan.md");

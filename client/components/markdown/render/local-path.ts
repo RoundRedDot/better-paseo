@@ -34,7 +34,8 @@ export function fileLocation(target: string): { path: string; lines?: { lineStar
  * decoded.
  */
 export function localPath(href: string): string | null {
-  const trimmed = href.trim().replace(/^[\u200B\u200C]+(?=\/)/, "");
+  // Generated Markdown can prefix the root slash with invisible marks. Preserve marks in filenames.
+  const trimmed = href.trim().replace(/^\p{Default_Ignorable_Code_Point}+(?=\/)/u, "");
   if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("?")) return null;
   if (isNetworkOrDevicePath(trimmed)) return null;
   const file = /^file:\/\/(?:localhost)?(\/.*)$/i.exec(trimmed) ?? /^sandbox:(\/(?!\/).*)$/i.exec(trimmed);
