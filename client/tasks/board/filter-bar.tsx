@@ -373,10 +373,9 @@ function LaneButtons({ board, emptyLanes, theme }: { board: BoardController; emp
   return (
     <>
       <RoundButton
-        icon="Columns2" iconContent={<AutoCollapseMark enabled={enabled} theme={theme} size={actionIconSize(scale)} />}
+        icon="Columns2" iconContent={<AutoCollapseMark enabled={enabled} color={theme.colors.foreground} size={actionIconSize(scale)} />}
         label={label} tip={label} selected={enabled} quietOutline theme={theme}
         size={toolbarButtonSize(scale)} testID="auto-collapse-empty-lanes"
-        style={enabled ? { borderRadius: toolbarButtonSize(scale) / 2, backgroundColor: theme.colors.surface1 } : undefined}
         onPress={() => board.setAutoCollapseEmptyLanes(!enabled)}
       />
       <EmptyLanesButton emptyLanes={emptyLanes} strings={board.strings} theme={theme} />

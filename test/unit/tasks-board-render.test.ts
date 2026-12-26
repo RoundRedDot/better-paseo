@@ -1514,7 +1514,8 @@ describe("Tasks search coverage and centred toolbar", () => {
     expect(menuOption(BOARD_STRINGS.en.archivedLane.row)).toBeDefined();
     if (os === "ios") expect(menuOption(BOARD_STRINGS.en.emptyLanes.collapse)).toBeDefined();
     if (os === "web") expect(hostsById("empty-lanes-toggle")).toHaveLength(1);
-    expect(hostsById("auto-collapse-empty-lanes")).toHaveLength(1);
+    expect(hostsById("auto-collapse-empty-lanes")).toHaveLength(os === "web" ? 1 : 0);
+    if (os === "ios") expect(menuOption(BOARD_STRINGS.en.emptyLanes.auto)).toBeDefined();
     if (os === "web") expect(menuOption(BOARD_STRINGS.en.sidebar.show)).toBeDefined();
     expect(hostsById("toolbar-filters")).toHaveLength(1);
     act(() => hostsById("toolbar-filters")[0]!.props.onPress());
@@ -2104,11 +2105,20 @@ describe("Tasks board, desktop", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     act(() => { renderer = TestRenderer.create(screen(false, { agent: "codex" })); });
     layOut(1600);
-    const toggle = () => hostsById("auto-collapse-empty-lanes")[0]!;
-    expect(toggle().props.accessibilityState.selected).toBe(false);
+    const toggle = () => {
+      if (os === "web") return hostsById("auto-collapse-empty-lanes")[0]!;
+      return hostsById("tablet-view-menu")[0]!.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === BOARD_STRINGS.en.emptyLanes.auto);
+    };
+    const state = os === "web" ? "selected" : "checked";
     act(() => hostsById("lane-header-running")[0]!.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Collapse lane")[0]!.props.onPress());
+    if (os === "ios") act(() => hostsById("tablet-view")[0]!.props.onPress());
+    expect(toggle().props.accessibilityState[state]).toBe(false);
     await act(async () => { toggle().props.onPress(); });
-    expect(toggle().props.accessibilityState.selected).toBe(true);
+    expect(toggle().props.accessibilityState[state]).toBe(true);
+    const mark = hostsById("auto-collapse-mark")[0]!;
+    const { colors } = theme as { colors: Record<string, string> };
+    expect(StyleSheet.flatten((mark.children[0] as ReactTestInstance).props.style).borderColor).toBe(os === "web" ? colors.foreground : colors.foregroundMuted);
+    if (os === "ios") act(() => hostsById("tablet-toolbar-backdrop")[0]!.props.onPress());
     expect(hostsById("lane-header-done")).toHaveLength(0);
     expect(rememberedCollapsed("host-1")).toEqual(["running"]);
     act(() => pressable("Expand lane: Done").props.onPress());
@@ -2116,6 +2126,7 @@ describe("Tasks board, desktop", () => {
     expect(hostsById("lane-header-done")).toHaveLength(1);
     act(() => { vi.advanceTimersByTime(1); });
     expect(hostsById("lane-header-done")).toHaveLength(0);
+    if (os === "ios") act(() => hostsById("tablet-view")[0]!.props.onPress());
     await act(async () => { toggle().props.onPress(); });
     expect(hostsById("lane-header-done")).toHaveLength(1);
     expect(rememberedCollapsed("host-1")).toEqual(["running"]);
@@ -7006,18 +7017,18 @@ describe("Tasks board, tablet filters", () => {
     expect(StyleSheet.flatten(bar.props.style)).toMatchObject({ height: Math.round(40 * Math.max(1, base / 14)), flexDirection: "row", flexShrink: 0 });
     expect(StyleSheet.flatten(hostsById("tablet-toolbar-end")[0]!.props.style).gap).toBe(0);
     const frames = measureHostTree(bar, { width });
-    const actions = ["auto-collapse-empty-lanes", "subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"].map((id) => frames.get(hostsById(id)[0]!)!);
+    const actions = ["subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"].map((id) => frames.get(hostsById(id)[0]!)!);
     for (let index = 1; index < actions.length; index++) {
       expect(actions[index]!.left - (actions[index - 1]!.left + actions[index - 1]!.width)).toBeCloseTo(0, 4);
     }
-    expect(Math.abs(width - (actions[4]!.left + actions[4]!.width) - 6)).toBeLessThan(0.5);
+    expect(Math.abs(width - (actions[3]!.left + actions[3]!.width) - 6)).toBeLessThan(0.5);
     const buttons = bar.findAll((n) => (n.type as unknown) === "Pressable" && n.props.testID !== "search-full-conversation-toggle");
     for (const button of buttons) {
       const style = StyleSheet.flatten(button.props.style);
       expect(style.height).toBe(Math.round(32 * Math.max(1, base / 14)));
       expect(style.width).toBe(Math.round(32 * Math.max(1, base / 14)));
       expect(style.borderRadius).toBe(style.height / 2);
-      const mark = button.props.testID === "sidebar-switch" ? "panel-mark" : button.props.testID === "auto-collapse-empty-lanes" ? "auto-collapse-mark" : null;
+      const mark = button.props.testID === "sidebar-switch" ? "panel-mark" : null;
       const icon = button.find((node) => mark ? typeof node.type === "string" && node.props.testID === mark : (node.type as unknown) === "Icon");
       expect(StyleSheet.flatten(hostParentOf(icon)!.props.style)).toMatchObject({ width: 18, height: 18 });
     }
@@ -7045,7 +7056,7 @@ describe("Tasks board, tablet filters", () => {
     layOut(width);
     const end = () => hostsById("tablet-toolbar-end")[0]!;
     const order = () => end().findAll((node) => (node.type as unknown) === "Pressable").map((node) => node.props.testID);
-    const expected = ["auto-collapse-empty-lanes", "subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"];
+    const expected = ["subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"];
     expect(order()).toEqual(expected);
     // View owns layout and the board's visibility switches; empty groups stay with the filters.
     act(() => hostsById("tablet-view")[0]!.props.onPress());
@@ -7123,7 +7134,7 @@ describe("Tasks board, tablet filters", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     await act(async () => { renderer = TestRenderer.create(screen(false)); });
     layOut(1200);
-    expect(hostsById("tablet-toolbar-end")[0]!.findAll((n) => (n.type as unknown) === "Pressable").map((n) => n.props.testID)).toEqual(["auto-collapse-empty-lanes", "subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"]);
+    expect(hostsById("tablet-toolbar-end")[0]!.findAll((n) => (n.type as unknown) === "Pressable").map((n) => n.props.testID)).toEqual(["subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"]);
     expect(hostsById("subtasks-toggle")[0]!.props.accessibilityState.selected).toBe(true);
     expect(StyleSheet.flatten(hostsById("subtasks-toggle")[0]!.props.style).backgroundColor).toBe("transparent");
     expect(hostsById("subtasks-toggle")[0]!.find((n) => (n.type as unknown) === "Icon").props.color).toBe("#1b1b1f");
@@ -7169,7 +7180,7 @@ describe("Tasks board, tablet filters", () => {
       expect(hostsById("tablet-filter-popover")).toHaveLength(1);
       act(() => hostsById("tablet-view")[0]!.props.onPress());
       const rows = () => hostsById("tablet-view-menu")[0]!.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem"));
-      expect(rows().slice(-3).map(textOf)).toEqual(["Show subtasks", "Collapse empty lanes", "Show the archived lane"]);
+      expect(rows().slice(-4).map(textOf)).toEqual(["Show subtasks", "Auto-collapse empty lanes", "Collapse empty lanes", "Show the archived lane"]);
       expect(rows().map(textOf)).not.toContain("Show all");
       expect(menuOption("Show subtasks").props.accessibilityState.checked).toBe(true);
       await act(async () => menuOption("Show subtasks").props.onPress());
@@ -7507,7 +7518,7 @@ describe("Tasks board, tablet filters", () => {
     });
     layOut(width);
     const end = hostsById("tablet-toolbar-end")[0]!.findAll((node) => (node.type as unknown) === "Pressable").map((node) => node.props.testID);
-    expect(end).toEqual(["auto-collapse-empty-lanes", "subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"]);
+    expect(end).toEqual(["subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"]);
     expect(hostsById("toolbar-archived")).toHaveLength(0);
     act(() => hostsById("tablet-view")[0]!.props.onPress());
     const item = () => hostsById("tablet-view-menu")[0]!.find((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem") && textOf(node).startsWith("Show the archived lane"));

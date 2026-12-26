@@ -12,7 +12,7 @@ import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { HAIRLINE, MOTION } from "./board-style";
 import { laneWidthMenuSections, sortMenuSections } from "./board-menus";
 import { CascadeMenu, type MenuSection } from "../../ui/menu/cascade-menu";
-import { menuChrome, menuWidth } from "../../ui/menu/menu-model";
+import { MENU, menuChrome, menuWidth } from "../../ui/menu/menu-model";
 import { activeFilterCount, resolveBoardParams } from "./params";
 import type { BoardController } from "./use-board";
 import { FullConversationSwitch, SearchCancelToggle, SearchInput, SearchStatusMark, useSearchStatusText } from "./search-loading";
@@ -69,7 +69,7 @@ export function TabletToolbar(props: {
   const [filterLayout, setFilterLayout] = useState<LayoutRectangle | null>(null);
   const actionWidth = actionLayout?.width ?? 0;
   // Keep the subtask shortcut visible alongside filters and view on narrow boards.
-  const minimumActionsWidth = 5 * target;
+  const minimumActionsWidth = 4 * target;
   // The count gives its slot to search. Reserve room for editing and its inline controls.
   const minimumSearchWidth = taskControlHeight(searching ? 320 : 200, scale);
   const searchInToolbar = inlineSearch || (searchOpen && props.width >= minimumActionsWidth + minimumSearchWidth + 2 * LANES.edge + 18);
@@ -78,8 +78,6 @@ export function TabletToolbar(props: {
   // Narrow split views cannot fit a centered count between two equally wide slots.
   const centered = props.width >= 2 * minimumActionsWidth + taskControlHeight(120, scale);
   const separateFilters = compact || actionWidth === 0 || actionWidth >= 2 * target;
-  // Reserve space for the query edit affordance alongside the count on narrow split views.
-  const autoInMenu = searching && !fieldVisible && props.width < 320 * Math.max(1, scale);
   const menuAnchor = toolbarWidth !== null && actionLayout && viewLayout ? {
     right: toolbarWidth - actionLayout.x - viewLayout.x - viewLayout.width,
     top: actionLayout.y + viewLayout.y + target + 6,
@@ -105,7 +103,7 @@ export function TabletToolbar(props: {
     ] },
     { key: "visibility", items: [
       { key: "subtasks", label: strings.showSubtasks, icon: resolved.filters.hideSubtasks ? "List" : "Network", checked: !resolved.filters.hideSubtasks, keepOpen: true, onSelect: () => board.setParams((p) => ({ ...p, hideSubtasks: !(p.hideSubtasks ?? board.defaults.hideSubtasks) })) },
-      ...(autoInMenu ? [{ key: "auto-collapse", label: strings.emptyLanes.auto, checked: board.autoCollapseEmptyLanes, keepOpen: true, onSelect: () => board.setAutoCollapseEmptyLanes(!board.autoCollapseEmptyLanes) }] : []),
+      { key: "auto-collapse", label: strings.emptyLanes.auto, leading: <AutoCollapseMark enabled={board.autoCollapseEmptyLanes} color={theme.colors.foregroundMuted} size={MENU.icon} />, checked: board.autoCollapseEmptyLanes, keepOpen: true, onSelect: () => board.setAutoCollapseEmptyLanes(!board.autoCollapseEmptyLanes) },
       { key: "empty-lanes", label: props.emptyLanes.collapsed ? strings.emptyLanes.expand : strings.emptyLanes.collapse, icon: props.emptyLanes.collapsed ? "UnfoldHorizontal" : "FoldHorizontal", checked: props.emptyLanes.collapsed, disabled: props.emptyLanes.disabled, keepOpen: true, onSelect: props.emptyLanes.onToggle },
       { key: "archived", label: strings.archivedLane.row, icon: "Archive", checked: board.showArchived, keepOpen: true, onSelect: () => board.setShowArchived(!board.showArchived) },
     ] },
@@ -176,7 +174,6 @@ export function TabletToolbar(props: {
           </View>
         </View> : null}
         <View testID="tablet-toolbar-end" pointerEvents="box-none" onLayout={(event) => setActionLayout(event.nativeEvent.layout)} style={{ flex: searching || searchInToolbar || !centered ? 0 : 1, flexBasis: searching || searchInToolbar || !centered ? "auto" : 0, minWidth: compact && centered ? minimumActionsWidth : 0, marginLeft: 6, marginRight: -6, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: TASK_TOOLBAR_METRICS.touch.gap }}>
-        {autoInMenu ? null : <ToolbarButton icon={<AutoCollapseMark enabled={board.autoCollapseEmptyLanes} theme={theme} size={TASK_TOOLBAR_METRICS.touch.icon} />} label={strings.emptyLanes.auto} selected={board.autoCollapseEmptyLanes} theme={theme} testID="auto-collapse-empty-lanes" onPress={() => { closeEmptySearch(); board.setAutoCollapseEmptyLanes(!board.autoCollapseEmptyLanes); }} />}
         <ToolbarButton icon={resolved.filters.hideSubtasks ? "List" : "Network"} label={strings.showSubtasks} selected={!resolved.filters.hideSubtasks} toggle badge={board.hiddenSubtasks} badgeTestID="subtasks-toggle-count" theme={theme} testID="subtasks-toggle" onPress={() => { closeEmptySearch(); board.setParams((p) => ({ ...p, hideSubtasks: !resolved.filters.hideSubtasks })); }} />
         {separateFilters ? <View testID="tablet-filter-anchor" onLayout={(event) => setFilterLayout(event.nativeEvent.layout)}><ToolbarButton icon="Filter" label={strings.filters} badge={count} expanded={Boolean(props.filters)} theme={theme} testID="toolbar-filters" onPress={() => { close(); if (!props.filters) props.onFilters(); }} /></View> : null}
         <View testID="tablet-view-container" pointerEvents="box-none" onLayout={(event) => setViewLayout(event.nativeEvent.layout)} style={{ zIndex: 20 }}>

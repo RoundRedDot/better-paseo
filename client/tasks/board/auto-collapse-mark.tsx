@@ -1,11 +1,9 @@
 import React from "react";
 import { View } from "react-native";
-import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text } from "../typography";
 
-export function AutoCollapseMark({ enabled, theme, size }: { enabled: boolean; theme: PluginTheme; size: number }) {
+export function AutoCollapseMark({ enabled, color, size }: { enabled: boolean; color: string; size: number }) {
   const unit = size / 16;
-  const color = enabled ? theme.colors.accent : theme.colors.foreground;
   const lane = { height: 13 * unit, width: 6 * unit, borderWidth: 1.3 * unit, borderRadius: 1.8 * unit, borderColor: color };
   return (
     <View testID="auto-collapse-mark" pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
