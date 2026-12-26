@@ -34,7 +34,7 @@ export function fileLocation(target: string): { path: string; lines?: { lineStar
  * decoded.
  */
 export function localPath(href: string): string | null {
-  const trimmed = href.trim();
+  const trimmed = href.trim().replace(/^\u200B+(?=\/)/, "");
   if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("?")) return null;
   if (isNetworkOrDevicePath(trimmed)) return null;
   const file = /^file:\/\/(?:localhost)?(\/.*)$/i.exec(trimmed) ?? /^sandbox:(\/(?!\/).*)$/i.exec(trimmed);

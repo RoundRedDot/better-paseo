@@ -45,6 +45,15 @@ describe("localImagePath", () => {
 });
 
 describe("localPath", () => {
+  it("ignores leading zero-width spaces before an absolute Markdown path", () => {
+    const [link] = paragraphTokens("[Preview](\u200B/tmp/preview/index.html)");
+    expect(link?.type).toBe("link");
+    const target = localDestination((link as Tokens.Link).href);
+    expect(resolveLocalLink(target!.path, "/repo")).toBe("/tmp/preview/index.html");
+    expect(localPath("\u200B//host/share")).toBeNull();
+    expect(localPath("/tmp/a\u200Bb.html")).toBe("/tmp/a\u200Bb.html");
+  });
+
   it("preserves home-relative destinations and resolves ordinary relative links", () => {
     expect(resolveLocalLink("~/notes/plan.md", "/repo")).toBe("~/notes/plan.md");
     expect(resolveLocalLink("docs/plan.md", "/repo")).toBe("/repo/docs/plan.md");
