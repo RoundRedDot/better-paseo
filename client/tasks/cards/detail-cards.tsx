@@ -2533,7 +2533,7 @@ export function DetailActionBar(props: {
   const chatLabel = props.language === "zh" ? "查看完整对话" : "View full conversation";
   const chat = props.chat?.host ? (
     <BarButton tokens={tokens} sidebar={props.sidebar} smallTablet={props.smallTablet}
-      icon="MessageSquare" label={chatLabel} tip={chatLabel} keepLabel grow={!props.controlsOnly}
+      look="neutral" icon="MessageSquare" label={chatLabel} tip={chatLabel} keepLabel grow={!props.controlsOnly}
       onPress={() => props.chat?.setPreview(true)} testID="detail-chat-open" />
   ) : null;
   // With preview, measure all three actions in the row so Close folds before the chat label.

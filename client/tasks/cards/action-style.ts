@@ -42,7 +42,7 @@ export function keepsAnswerLabel(button: PermissionButton, buttons: readonly Per
   return buttons.filter((other) => other.kind === "respond" && !other.answers && other.action.behavior === button.action.behavior).length > 1;
 }
 
-export type CardButtonLook = "primary" | "plain" | "danger" | "answer" | "archive" | "read" | "unread";
+export type CardButtonLook = "primary" | "plain" | "neutral" | "danger" | "answer" | "archive" | "read" | "unread";
 
 /**
  * Every Tasks action button's colours, on the card, in the details sidebar
@@ -58,6 +58,8 @@ export type CardButtonLook = "primary" | "plain" | "danger" | "answer" | "archiv
 export function buttonHue(tokens: TaskTokens, look: CardButtonLook): { color: string; border: string; hover: string } {
   const card = tokens.card;
   switch (look) {
+    case "neutral":
+      return { color: tokens.foreground, border: tokens.borderStrong, hover: card.controlHover };
     case "primary":
       return { color: card.primaryText, border: card.primaryBorder, hover: card.primaryHover };
     case "danger":
