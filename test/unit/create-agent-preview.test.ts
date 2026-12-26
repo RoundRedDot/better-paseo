@@ -754,6 +754,30 @@ describe("whole detail translations", () => {
     expect(renderer!.root.findByType(MarkdownView).props.text).toBe(statusBody);
   });
 
+  it.each([
+    ["android", "message", "user_message"],
+    ["ios", "finished", "assistant_message"],
+    ["web", "message", "user_message"],
+  ] as const)("translates raw agent text independently on %s (%s)", async (os, status, sourceKind) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    configured();
+    await act(async () => { renderer = TestRenderer.create(draw(statusView(status))); });
+    await press("Show raw text");
+    expect(host.rpc).not.toHaveBeenCalled();
+    await act(async () => translateButton().props.onPress({ stopPropagation() {} }));
+    expect(host.rpc).toHaveBeenCalledWith(expect.objectContaining({ action: "start", text: statusBody, sourceKind }));
+    expect(renderer!.root.findByType(PreviewLines).props.text).toBe("译文\n\n完整内容");
+    await press("Copy result");
+    expect(clipboard.copyText).toHaveBeenLastCalledWith(statusBody);
+    await press("Render Markdown");
+    expect(renderer!.root.findByType(MarkdownView).props.text).toBe(statusBody);
+    await press("Show raw text");
+    expect(renderer!.root.findByType(PreviewLines).props.text).toBe("译文\n\n完整内容");
+    await act(async () => translateButton().props.onPress({ stopPropagation() {} }));
+    expect(renderer!.root.findByType(PreviewLines).props.text).toBe(statusBody);
+    expect(host.rpc).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["web", "ios", "android"])("translates agent messages in previews and preserves raw and copy sources on %s", async (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     configured();

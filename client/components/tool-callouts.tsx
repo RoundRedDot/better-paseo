@@ -701,9 +701,11 @@ function useToolTranslations(data: ToolCallView, agentId: string | undefined, in
 
 function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager, translationAgentId, ...rest }: PreviewContentProps) {
   const fields = useToolTranslations(data, translationAgentId);
-  const translations = translationOffered(useTranslationSettingsState()) ? fields : {};
+  // Agent notifications show the same prose in both views, with independent translation toggles.
+  const rawFields = useToolTranslations(data, data.agentStatus ? translationAgentId : undefined);
   const { tokens, imageFile } = rest;
   const [raw, setRaw] = useState(false);
+  const translations = translationOffered(useTranslationSettingsState()) ? (raw ? rawFields : fields) : {};
   const createAgent = data.tool === "paseo" && data.paseo?.tool === "create_agent" && Boolean(data.paseo.createAgent);
   const agentTool = createAgent || Boolean(data.paseo?.sendAgentPrompt || data.paseo?.agentOperation || data.paseo?.catalog);
   const subAgent = data.tool === "sub_agent" && Boolean(data.subAgent);
@@ -716,7 +718,7 @@ function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager,
   }
   const bodyData = translatedTool(data, values);
   // While a translation runs the text it will replace steps back until the first chunk arrives.
-  const group = raw ? undefined : translationGroupState(translations);
+  const group = translationGroupState(translations);
   const translating = Boolean(group && inlineTranslationPending(group)) && Object.keys(values).length === 0;
   const questions = useMemo(() => readUserQuestions(data), [data]);
   if (questions) {
@@ -746,16 +748,16 @@ function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager,
   }
   const content = (
     <>
-      <ToolPreviewActions call={data} resolvePath={resolvePath} tokens={tokens} translations={raw ? {} : translations} streaming={streaming} fitControls={agentTool || subAgent || Boolean(data.agentStatus)}
+      <ToolPreviewActions call={data} resolvePath={resolvePath} tokens={tokens} translations={translations} streaming={streaming} fitControls={agentTool || subAgent || Boolean(data.agentStatus)}
         pager={pager}
         toggle={markdown ? <ToolbarFoldButton icon={raw ? "FileText" : "Code"}
           label={raw ? "Render Markdown" : "Show raw text"} onPress={() => setRaw((value) => !value)} tokens={tokens} /> : null}
         meta={drawsImage ? <ImageMeta file={imageFile ?? null} tokens={tokens} /> : undefined} />
       <HoverPreviewBody key={markdown && !raw ? "markdown" : "raw"} streaming={streaming}>
-        {!raw && Object.entries(translations).map(([id, state]) => state ? <InlineTranslationNoticeWithTokens key={id} state={state} tokens={tokens} /> : null)}
+        {Object.entries(translations).map(([id, state]) => state ? <InlineTranslationNoticeWithTokens key={id} state={state} tokens={tokens} /> : null)}
         <View testID="tool-preview-content" style={[styles.contentColumn, translating && TRANSLATING]}>
         {data.filePath ? <ToolPreviewPath path={resolvePath(data.filePath)} tokens={tokens} /> : null}
-        {data.agentStatus ? <AgentStatusView data={(raw ? data : bodyData).agentStatus!} tokens={tokens} raw={raw} compact={rest.compact} translationAgentId={translationAgentId} /> :
+        {data.agentStatus ? <AgentStatusView data={bodyData.agentStatus!} tokens={tokens} raw={raw} compact={rest.compact} translationAgentId={translationAgentId} /> :
           subAgent ? <SubAgentView data={raw ? data : bodyData} tokens={tokens} raw={raw} compact={rest.compact} /> :
           agentTool ? <PaseoToolCallout data={(raw ? data : bodyData).paseo!} tokens={tokens} raw={raw} compact={rest.compact} error={data.error} translationAgentId={translationAgentId} /> :
           markdown && !raw ? <MarkdownView text={data.code!} tokens={tokens} variant="document"
