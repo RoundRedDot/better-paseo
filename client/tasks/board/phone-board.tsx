@@ -786,6 +786,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
         <TaskDetailCards
           key={searchMessageKey(card)}
           chat={chat}
+          onClose={props.onCloseSheet}
           // Translation runs through this plugin's server (free service or the configured endpoint)
           // and does not read the card's daemon, so another host's card translates too.
           translationAgentId={card.subagent ? card.parent?.id ?? card.id : card.id}

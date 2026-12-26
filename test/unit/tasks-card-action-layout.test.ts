@@ -193,7 +193,7 @@ it.each(["zh", "en"] as const)("keeps the conversation label left of its icon at
   await act(async () => {
     renderer = TestRenderer.create(React.createElement(DetailChat, {
       theme: THEME, tokens: taskTokens(THEME), card: sample("sample-running"), hostId: "host-1",
-      phone: true, zh: language === "zh", onBack() {}, onOpen() {},
+      phone: true, zh: language === "zh", onBack() {}, onOpen() {}, onClose() {},
     }));
   });
   const host = (id: string) => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === id);
@@ -208,7 +208,10 @@ it.each(["zh", "en"] as const)("keeps the conversation label left of its icon at
       const text = frames.get(label!)!;
       const glyph = frames.get(icon!)!;
       expect(text.left + text.width).toBeLessThan(glyph.left);
-      expect(glyph.left + glyph.width).toBeLessThanOrEqual(width);
+      const close = frames.get(host("detail-chat-close"))!;
+      expect(glyph.left + glyph.width).toBeLessThanOrEqual(close.left);
+      expect(close.left + close.width).toBeCloseTo(width);
+      expect(close.width).toBe(44);
       expect(frames.get(button)!.height).toBeGreaterThanOrEqual(44);
       expect(frames.get(hostChildren(header)[1]!)!.width).toBeGreaterThan(0);
     }

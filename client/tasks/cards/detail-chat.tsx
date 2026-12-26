@@ -5,6 +5,7 @@ import { Modal, Platform, Pressable, StyleSheet, View, type ViewProps } from "re
 import * as ui from "@getpaseo/plugin/client/ui";
 import { NoComposerContext } from "../../ui/chat-composer";
 import { useHover } from "../../ui/use-hover";
+import { HoverControl } from "../hover-control";
 import { hoverFill } from "../hover-fill";
 import { SafeInset } from "../../ui/safe-inset";
 import { androidContentBottomPad } from "../../details/shell/safe-area";
@@ -63,6 +64,7 @@ export function DetailChat(props: {
   phone: boolean;
   zh: boolean;
   onBack(): void;
+  onClose?(): void;
   onOpen?(id: string, via?: TaskHost): void;
 }) {
   const pageRef = useRef<View>(null);
@@ -87,6 +89,13 @@ export function DetailChat(props: {
         {openInTab && (
           <ChatLink external label={zh ? openInTab.label : "Open"} tip={openInTab.label}
             testID="detail-chat-open-tab" tokens={tokens} onPress={open} />
+        )}
+        {props.onClose && (
+          <HoverControl testID="detail-chat-close" accessibilityRole="button" accessibilityLabel={zh ? "关闭" : "Close"}
+            base={tokens.card.background} foreground={tokens.foreground} onPress={props.onClose}
+            style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 22 }}>
+            <ui.Icon name="X" size={18} color={tokens.foreground} />
+          </HoverControl>
         )}
       </View>
       <NoComposerContext.Provider value={false}>

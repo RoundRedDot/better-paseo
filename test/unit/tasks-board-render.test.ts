@@ -2746,6 +2746,36 @@ describe("Tasks board, desktop", () => {
     }
   });
 
+  it.each(["ios", "android"].flatMap((os) => [390, 600].map((width) => ({ os, width }))))("closes the entire $os sheet from either header at $width", async ({ os, width }) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const phone = width === 390;
+    const timings = holdTimings();
+    try {
+      await act(async () => { renderer = TestRenderer.create(screen(phone)); });
+      layOut(width);
+      for (const preview of [true, false]) {
+        const card = cards().find((node) => node.props.card.id === "sample-running")!;
+        await act(async () => card.props.onSelect(card.props.card));
+        if (!phone) {
+          mountFrames();
+          timings.finish(timings.slide().at(-1)!);
+        }
+        expect(hostsById("detail-chat")).toHaveLength(0);
+        if (preview) await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
+        const close = hostsById(preview ? "detail-chat-close" : "detail-close")[0]!;
+        expect(close.props.accessibilityLabel).toBe("Close");
+        await act(async () => close.props.onPress());
+        if (!phone) timings.finish(timings.slide().at(-1)!);
+        expect(hostsById("detail-chat")).toHaveLength(0);
+        expect(hostsById("detail-status-row")).toHaveLength(0);
+        expect(hostsById("board-sheet")).toHaveLength(0);
+        expect(openAgent).not.toHaveBeenCalled();
+      }
+    } finally {
+      timings.restore();
+    }
+  });
+
   it.each(["web", "ios", "android"])("previews the selected conversation only on demand on %s", async (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     const phone = os !== "web";
@@ -3580,11 +3610,11 @@ describe("Tasks board, desktop", () => {
     expect(hostsById("detail-tab-short-scroll")[0]).toBe(scroll);
     expect(hostsById("detail-location")).toHaveLength(1);
     expect(hostsById("detail-action-bar")).toHaveLength(1);
-    expect(hostsById("detail-close")).toHaveLength(0);
+    expect(hostsById("detail-close")).toHaveLength(1);
     expect(hostsById("detail-bar-close")).toHaveLength(1);
     const controls = hostsById("detail-header-controls")[0]!;
     const buttons = controls.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button");
-    expect(buttons.map((node) => node.props.testID)).toEqual(["detail-menu", "detail-sheet-toggle"]);
+    expect(buttons.map((node) => node.props.testID)).toEqual(["detail-menu", "detail-sheet-toggle", "detail-close"]);
     const bar = hostsById("detail-action-bar")[0]!;
     const actions = bar.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button");
     expect(actions.at(-1)!.props.testID).toBe("detail-bar-close");

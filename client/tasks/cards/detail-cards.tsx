@@ -515,6 +515,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
     ) : null;
     const chat = props.chat?.preview && chatHost ? (
       <DetailChat theme={props.theme} card={card} hostId={chatHost} tokens={tokens} zh={props.language === "zh"} phone={!!props.compact}
+        onClose={props.compact ? props.onClose : tabletSheet ? props.onSheetClose : undefined}
         onBack={() => props.chat?.setPreview(false)} onOpen={props.onOpen} />
     ) : null;
     const sidebarChat = !props.compact && chat;
@@ -837,7 +838,8 @@ function DetailStatusRow(props: Inner & { fixed?: boolean }) {
   const controls = touch ? TASK_TOOLBAR_METRICS.touch : TASK_TOOLBAR_METRICS.desktop;
   const menuRef = useRef<View>(null);
   const cardText = cardStrings(props.language);
-  // The corner control (close, or the sheet's size switch) sits on the card
+  const close = !touch && props.onSheetClose ? undefined : props.onSheetClose ?? props.onClose;
+  // The corner control sits on the card
   // corner's diagonal: its centre as far from the card's right edge as from
   // its top. The row's padding put it 6 points further in than down on touch
   // (28 against 22) and 4 on the desktop; the menu beside it moves with it.
@@ -855,7 +857,7 @@ function DetailStatusRow(props: Inner & { fixed?: boolean }) {
       <View testID="detail-header-controls" style={{ flexDirection: "row", alignItems: "center", gap: TASK_TOOLBAR_METRICS.touch.gap, marginRight: toCorner }}>
         {props.onMenu ? <View ref={menuRef} collapsable={false}><RoundIcon icon="MoreVertical" label={props.language === "zh" ? "卡片菜单" : "Card menu"} size={taskControlHeight(controls.button, scale)} iconSize={touch ? controls.icon : taskControlHeight(controls.icon, scale)} tokens={tokens} testID="detail-menu" onPress={() => menuRef.current?.measureInWindow((x, y, width, height) => props.onMenu?.({ x: x + width, y: y + height }))} /></View> : null}
         {props.sheetToggle ? <RoundIcon icon={props.sheetToggle.full ? "Minimize2" : "Maximize2"} label={props.sheetToggle.label} size={taskControlHeight(controls.button, scale)} iconSize={touch ? controls.icon : taskControlHeight(controls.icon, scale)} tokens={tokens} testID="detail-sheet-toggle" onPress={props.sheetToggle.onPress} /> : null}
-        {props.onClose && !props.onSheetClose ? <RoundIcon icon="X" label={props.strings.close} size={taskControlHeight(controls.button, scale)} iconSize={touch ? controls.icon : taskControlHeight(controls.icon, scale)} tokens={tokens} onPress={props.onClose} testID="detail-close" /> : null}
+        {close ? <RoundIcon icon="X" label={props.strings.close} size={taskControlHeight(controls.button, scale)} iconSize={touch ? controls.icon : taskControlHeight(controls.icon, scale)} tokens={tokens} onPress={close} testID="detail-close" /> : null}
       </View>
     </View>
   );
