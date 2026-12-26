@@ -513,8 +513,9 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
         </Text>
       </HoverControl>
     ) : null;
+    const interactive = !props.compact && !props.touch;
     const chat = props.chat?.preview && chatHost ? (
-      <DetailChat theme={props.theme} card={card} hostId={chatHost} tokens={tokens} zh={props.language === "zh"} phone={!!props.compact}
+      <DetailChat interactive={interactive} theme={props.theme} card={card} hostId={chatHost} tokens={tokens} zh={props.language === "zh"} phone={!!props.compact}
         onBack={() => props.chat?.setPreview(false)} onOpen={props.onOpen} />
     ) : null;
     const sidebarChat = !props.compact && chat;
@@ -648,7 +649,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
         )}
         </SummaryBody>
         {sidebarChat}
-        {props.actions !== false && (!questionInHeader || sidebarChat) ? (
+        {props.actions !== false && !(sidebarChat && interactive) && (!questionInHeader || sidebarChat) ? (
           <SheetFoot card={tabletSheet ? undefined : { background: tokens.card.background, border: tokens.card.border, radius: DETAIL_CARD.radius }}>
             <View testID="detail-action-bar-frame" style={{ paddingBottom: tabletSheet && Platform.OS === "android" ? 6 : 10 }}>
               <EdgeActionBar

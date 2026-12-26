@@ -75,7 +75,7 @@ export async function connectPage(browser: Browser, webUrl: string, daemonHost: 
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 300)));
   await page.goto(`${webUrl}/`);
   const [hostName, port] = daemonHost.split(":") as [string, string];
-  const direct = page.getByText(/Direct connection/).first();
+  const direct = page.getByText(/Direct connection/).filter({ visible: true }).first();
   await direct.waitFor({ timeout: 180_000 });
   await direct.click();
   await page.locator("input").nth(0).fill(hostName);

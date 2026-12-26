@@ -912,7 +912,13 @@ card putting Properties first:
 
 Select a file link in the details sidebar to open a bottom drawer. Drag to resize it or close
 it to return to the card. Remote files load from the task’s host.
-The details have no message box, so their menus offer no Quote or Add to chat.
+The summary and file preview menus omit Quote and Add to chat.
+
+On desktop and web, open the full conversation from **Messages** in the sidebar to reply with
+Paseo’s composer. Opening the conversation can mark the task as read. **Open conversation** in
+the header takes you to the agent tab. Hosts supporting the shortcut also show it in the top right
+of the composer. Escape can interrupt a running agent, so use **← Messages** to return to the
+summary. Phones and tablets keep the read-only preview.
 
 ### By screen size
 

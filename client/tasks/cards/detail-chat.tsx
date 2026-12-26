@@ -3,6 +3,7 @@ import { surfaceProps } from "../../components/view-props";
 import React, { type ComponentType, useCallback, useContext, useRef, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, View, type ViewProps } from "react-native";
 import * as ui from "@getpaseo/plugin/client/ui";
+import { NoComposerContext } from "../../ui/chat-composer";
 import { useHover } from "../../ui/use-hover";
 import { hoverFill } from "../hover-fill";
 import { SafeInset } from "../../ui/safe-inset";
@@ -31,7 +32,7 @@ interface ChatFacts {
 type Chat = ComponentType<{
   hostId: string;
   agentId: string;
-  composer: false;
+  composer: false | { controls: "all"; openInTab?: { label: string; onPress(): void } };
   testID: string;
   renderPreviewHeader(facts: ChatFacts): React.ReactNode;
 }>;
@@ -107,6 +108,7 @@ export function DetailChat(props: {
   hostId: string;
   tokens: TaskTokens;
   phone: boolean;
+  interactive: boolean;
   zh: boolean;
   onBack(): void;
   onOpen?(id: string, via?: TaskHost): void;
@@ -118,6 +120,12 @@ export function DetailChat(props: {
     <PreviewFacts facts={facts} provider={card.provider} hostId={hostId} tokens={tokens} />
   ), [card.provider, hostId, tokens]);
   if (!AgentChat) return null;
+  const open = () => {
+    onBack();
+    openOnHost(card.id, card, props.onOpen);
+  };
+  const openInTab = props.onOpen ? { label: zh ? "打开对话" : "Open conversation", onPress: open } : undefined;
+  const backKeys = props.interactive ? "Backspace" : "Backspace / Esc";
   const tabLabel = zh ? "打开标签页" : "Open in tab";
   const hint = zh ? "对话预览 · 不自动标为已读" : "Preview · Keeps unread status";
   const rootProps = phone ? pluginRoot : surfaceProps(pluginRoot, sidebarPreview);
@@ -128,33 +136,40 @@ export function DetailChat(props: {
   const content = (
     <View {...rootProps} ref={pageRef} testID="detail-chat-page" style={{ flex: 1, minHeight: 0, backgroundColor: phone ? tokens.card.background : undefined }}>
       <View style={{ flexDirection: "row", alignItems: "center", zIndex: 1, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
-        <ChatLink label={zh ? "← 消息" : "← Messages"} tip={zh ? "返回消息 (Backspace / Esc)" : "Back to messages (Backspace / Esc)"}
+        <ChatLink label={zh ? "← 消息" : "← Messages"} tip={`${zh ? "返回消息" : "Back to messages"} (${backKeys})`}
           testID="detail-chat-back" tokens={tokens} onPress={onBack} />
         <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: tokens.foreground, fontSize: F.base, fontWeight: "600" }}>{card.title}</Text>
-        <Pressable testID="detail-chat-info" accessibilityRole="button" accessibilityLabel={hint}
-          {...tipProps(showInfo ? undefined : hint)}
-          onPress={() => setShowInfo((shown) => !shown)}
-          onFocus={(event) => {
-            if (Platform.OS === "web" && (event.currentTarget as unknown as Element).matches(":focus-visible")) setShowInfo(true);
-          }}
-          onBlur={() => setShowInfo(false)}
-          style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
-          <ui.Icon name="Info" size={16} color={showInfo ? tokens.foreground : tokens.foregroundMuted} />
-        </Pressable>
-        {showInfo ? <View pointerEvents="none" testID="detail-chat-tip" style={{ position: "absolute", top: "100%", marginTop: 4,
-          right: 6, maxWidth: "96%", paddingHorizontal: 8, paddingVertical: 4, ...tipChrome(props.theme) }}>
-          <Text style={{ color: tokens.foreground, fontSize: F.sm, lineHeight: HOST_LINE.sm }}>{hint}</Text>
-        </View> : null}
+        {props.interactive ? openInTab && (
+          <Pressable testID="detail-chat-open-tab" accessibilityRole="button" accessibilityLabel={openInTab.label}
+            {...tipProps(openInTab.label)} onPress={open} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+            <ui.Icon name="ExternalLink" size={16} color={tokens.foregroundMuted} />
+          </Pressable>
+        ) : <>
+          <Pressable testID="detail-chat-info" accessibilityRole="button" accessibilityLabel={hint}
+            {...tipProps(showInfo ? undefined : hint)}
+            onPress={() => setShowInfo((shown) => !shown)}
+            onFocus={(event) => {
+              if (Platform.OS === "web" && (event.currentTarget as unknown as Element).matches(":focus-visible")) setShowInfo(true);
+            }}
+            onBlur={() => setShowInfo(false)}
+            style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+            <ui.Icon name="Info" size={16} color={showInfo ? tokens.foreground : tokens.foregroundMuted} />
+          </Pressable>
+          {showInfo ? <View pointerEvents="none" testID="detail-chat-tip" style={{ position: "absolute", top: "100%", marginTop: 4,
+            right: 6, maxWidth: "96%", paddingHorizontal: 8, paddingVertical: 4, ...tipChrome(props.theme) }}>
+            <Text style={{ color: tokens.foreground, fontSize: F.sm, lineHeight: HOST_LINE.sm }}>{hint}</Text>
+          </View> : null}
+        </>}
       </View>
       <View style={{ flex: 1, minHeight: 0 }} onTouchStart={showInfo ? () => setShowInfo(false) : undefined}>
-        <AgentChat hostId={hostId} agentId={card.id} composer={false} testID="detail-chat" renderPreviewHeader={renderPreviewHeader} />
+        <NoComposerContext.Provider value={!props.interactive}>
+          <AgentChat hostId={hostId} agentId={card.id} testID="detail-chat"
+            composer={props.interactive ? { controls: "all", openInTab } : false} renderPreviewHeader={renderPreviewHeader} />
+        </NoComposerContext.Provider>
       </View>
       {phone && props.onOpen ? (
         <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
-          <ChatLink label={`${tabLabel} ↗`} tip={tabLabel} testID="detail-chat-tab" tokens={tokens} onPress={() => {
-            onBack();
-            openOnHost(card.id, card, props.onOpen);
-          }} />
+          <ChatLink label={`${tabLabel} ↗`} tip={tabLabel} testID="detail-chat-tab" tokens={tokens} onPress={open} />
         </View>
       ) : null}
       {/* The compact modal lives outside the board’s tip layer. */}

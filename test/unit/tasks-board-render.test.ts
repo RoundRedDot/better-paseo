@@ -56,7 +56,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
       Icon: (props: Props) => React.createElement("Icon", { name: props.name, icon: props.icon, size: props.size, color: props.color }),
       FlatList,
       AgentChat: (props: Props) => React.createElement("AgentChat", props,
-        (props.renderPreviewHeader as (facts: unknown) => React.ReactNode)({
+        props.composer === false && (props.renderPreviewHeader as (facts: unknown) => React.ReactNode)({
           model: "GPT-6.3-Astra", thinking: "High", mode: "Full access", context: { usedTokens: 162000, maxTokens: 258000 },
         })),
       Modal,
@@ -2649,7 +2649,6 @@ describe("Tasks board, desktop", () => {
     await select("sample-running");
     const messages = hostsById("detail-tab-messages")[0]!;
     expect(hostsById("detail-chat")).toHaveLength(0);
-    const originalBar = hostsById("detail-action-bar")[0];
     const open = hostsById("detail-chat-open")[0]!;
     expect(open.props.dataSet?.bctip).toBe(phone ? undefined : "View full conversation");
     const button = StyleSheet.flatten(open.props.style);
@@ -2665,20 +2664,20 @@ describe("Tasks board, desktop", () => {
       expect(fill()).toBe("transparent");
     }
     await act(async () => open.props.onPress());
-    expect(hostsById("detail-chat")[0]!.props).toMatchObject({ hostId: "host-1", agentId: "sample-running", composer: false });
+    expect(hostsById("detail-chat")[0]!.props).toMatchObject({ hostId: "host-1", agentId: "sample-running", composer: phone ? false : { controls: "all" } });
     expect(hostsById("detail-chat-page")[0]!.props.dataSet?.bcdetailchat).toBe(phone ? undefined : "");
     expect(StyleSheet.flatten(hostsById("detail-chat-page")[0]!.props.style).backgroundColor).toBe(phone ? taskTokens(theme).card.background : undefined);
     if (!phone) {
       expect(hostsById("detail-chat-tab")).toHaveLength(0);
-      expect(hostsById("detail-action-bar")[0]).toBe(originalBar);
-      expect(hostsById("detail-bar-stop")).toHaveLength(1);
-      expect(hostsById("detail-bar-open")).toHaveLength(1);
+      expect(hostsById("detail-action-bar")).toHaveLength(0);
+      expect(hostsById("detail-chat-info")).toHaveLength(0);
+      expect(hostsById("detail-chat-facts")).toHaveLength(0);
       expect(StyleSheet.flatten(hostsById("detail-cards")[0]!.props.style).display).not.toBe("none");
     }
     for (const id of phone ? ["detail-chat-back", "detail-chat-tab"] : ["detail-chat-back"]) {
       const link = hostsById(id)[0]!;
       expect(link.props.style.minHeight).toBe(44);
-      expect(link.props.dataSet?.bctip).toBe(phone ? undefined : id === "detail-chat-back" ? "Back to messages (Backspace / Esc)" : "Open in tab");
+      expect(link.props.dataSet?.bctip).toBe(phone ? undefined : "Back to messages (Backspace)");
       const fill = () => hostsById(`${id}-fill`)[0]!.props.style.backgroundColor;
       expect(fill()).toBe("transparent");
       act(() => link.props.onHoverIn());
@@ -2687,34 +2686,35 @@ describe("Tasks board, desktop", () => {
       act(() => link.props.onHoverOut());
       expect(fill()).toBe("transparent");
     }
-    const info = hostsById("detail-chat-info")[0]!;
-    const hint = "Preview · Keeps unread status";
-    expect(textOf(hostsById("detail-chat-page")[0]!)).not.toContain(hint);
-    expect(info.props.accessibilityLabel).toBe(hint);
-    if (!phone) expect(info.props.dataSet.bctip).toBe(hint);
-    await act(async () => info.props.onPress());
-    expect(textOf(hostsById("detail-chat-tip")[0]!)).toBe(hint);
-    await act(async () => info.props.onPress());
-    expect(hostsById("detail-chat-tip")).toHaveLength(0);
-    const facts = hostsById("detail-chat-facts")[0]!;
-    expect(facts.findByType(BrandMark).props).toMatchObject({ provider: "codex", hostId: "host-1" });
-    expect(facts.findAll((node) => String(node.type) === "Icon").map((node) => node.props.name)).toEqual(["Brain", "ShieldOff"]);
-    expect(textOf(facts)).toBe("GPT-6.3-Astra·HighFull access162k / 258k tokens (63%)");
-    const groups = hostChildren(facts);
-    for (const width of [540, 390, 320]) {
-      const layout = measureHostTree(facts, { width });
-      const frames = groups.map((group) => layout.get(group)!);
-      expect(frames.every((frame) => frame.left + frame.width <= width)).toBe(true);
-      expect(frames[2]!.top > frames[0]!.top).toBe(width < 540);
+    if (phone) {
+      const info = hostsById("detail-chat-info")[0]!;
+      const hint = "Preview · Keeps unread status";
+      expect(textOf(hostsById("detail-chat-page")[0]!)).not.toContain(hint);
+      expect(info.props.accessibilityLabel).toBe(hint);
+      await act(async () => info.props.onPress());
+      expect(textOf(hostsById("detail-chat-tip")[0]!)).toBe(hint);
+      await act(async () => info.props.onPress());
+      expect(hostsById("detail-chat-tip")).toHaveLength(0);
+      const facts = hostsById("detail-chat-facts")[0]!;
+      expect(facts.findByType(BrandMark).props).toMatchObject({ provider: "codex", hostId: "host-1" });
+      expect(facts.findAll((node) => String(node.type) === "Icon").map((node) => node.props.name)).toEqual(["Brain", "ShieldOff"]);
+      expect(textOf(facts)).toBe("GPT-6.3-Astra·HighFull access162k / 258k tokens (63%)");
+      const groups = hostChildren(facts);
+      for (const width of [540, 390, 320]) {
+        const layout = measureHostTree(facts, { width });
+        const frames = groups.map((group) => layout.get(group)!);
+        expect(frames.every((frame) => frame.left + frame.width <= width)).toBe(true);
+        expect(frames[2]!.top > frames[0]!.top).toBe(width < 540);
+      }
+      const renderHeader = hostsById("detail-chat")[0]!.props.renderPreviewHeader;
+      let plain!: TestRenderer.ReactTestRenderer;
+      await act(async () => {
+        plain = TestRenderer.create(renderHeader({ model: "Model only", thinking: null, mode: null, context: null }));
+      });
+      expect(textOf(plain.root)).toBe("Model only");
+      expect(plain.root.findAll((node) => node.props.name === "Brain" || node.props.testID === "context-ring")).toHaveLength(0);
+      await act(async () => plain.unmount());
     }
-    const renderHeader = hostsById("detail-chat")[0]!.props.renderPreviewHeader;
-    let plain!: TestRenderer.ReactTestRenderer;
-    await act(async () => {
-      plain = TestRenderer.create(renderHeader({ model: "Model only", thinking: null, mode: null, context: null }));
-    });
-    expect(textOf(plain.root)).toBe("Model only");
-    expect(plain.root.findAll((node) => node.props.name === "Brain" || node.props.testID === "context-ring")).toHaveLength(0);
-    await act(async () => plain.unmount());
     expect(openAgent).not.toHaveBeenCalled();
     await act(async () => {
       if (phone) hostsById("detail-chat-modal")[0]!.props.onRequestClose();
@@ -2726,6 +2726,22 @@ describe("Tasks board, desktop", () => {
     await select(cards().find((node) => node.props.card.id !== "sample-running")!.props.card.id);
     expect(hostsById("detail-chat")).toHaveLength(0);
     expect(hostsById("detail-tab-messages")[0]!.props.accessibilityState.selected).toBe(true);
+  });
+
+  it.each(["header", "composer"])("opens the selected agent from the desktop %s", async (source) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    await act(async () => { renderer = TestRenderer.create(screen(false)); });
+    layOut(1440);
+    const row = cards().find((node) => node.props.card.id === "sample-running")!;
+    await act(async () => row.props.onSelect(row.props.card));
+    await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
+    const header = hostsById("detail-chat-open-tab")[0]!.props;
+    const action = hostsById("detail-chat")[0]!.props.composer.openInTab;
+    expect(header.dataSet.bctip).toBe("Open conversation");
+    expect(action.label).toBe(header.accessibilityLabel);
+    await act(async () => (source === "header" ? header : action).onPress());
+    expect(openAgent).toHaveBeenCalledWith({ agentId: "sample-running" });
+    expect(hostsById("detail-chat")).toHaveLength(0);
   });
 
   it.each(["Backspace", "Escape"])("returns only from the conversation to the same Messages tab with %s", async (key) => {
