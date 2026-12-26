@@ -580,6 +580,11 @@ only their whole names, so `github` and `timeline` stay out.
 
 - Markdown is drawn by the plugin with headings, lists, task lists, quotes, highlighted code blocks
   and local images. Three styles: **Document**, **Compact** and **Terminal**.
+- Inline code that is wholly one colour (`#e91e63`, `#f80`, `#22c55e80`, `rgb(124, 58, 237)`,
+  `rgba(0, 0, 0, 0.5)`, `rgb(20 184 166 / 70%)`) gets a swatch of that colour before the code;
+  translucent colours sit on a checkerboard. On web and desktop, hovering it shows the colour in
+  both HEX and RGB; on iOS and Android a long press copies the other spelling. Invalid values,
+  code that only contains a colour, and `#123` in prose stay as they are.
 - Unlabelled, Markdown and plain-text code fences can open a maximized preview window. Switch
   between rendered Markdown and raw text, copy the source, and use **Wrap lines** in raw-text mode.
   The window stays separate from the compact reply.

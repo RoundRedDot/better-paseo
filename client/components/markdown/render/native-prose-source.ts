@@ -8,6 +8,7 @@ import { parseWebLink } from "../../../tools/web-link";
 import { publicHost } from "../../../../shared/public-host";
 import { hasMentionInline, mentionLabel, type MentionToken } from "../mention";
 import { normalizeInlineRuns } from "./normalize-inline";
+import { hasColorInline } from "../color";
 
 export type ProseLink = { kind: "path" | "file" | "url"; target: string; copyLabel?: string; anchor?: string };
 export const PROSE_CODE_PATH_PREFIX = "bc-prose://path/";
@@ -139,13 +140,13 @@ export function nativeProseSource(tokens: readonly Token[], favicon?: FaviconPol
   return { markdown: writer.inline(tokens), links: writer.links, hosts: writer.hosts };
 }
 
-/** Local images and styled mentions retain their own renderers off iOS native prose. */
+/** Local images, styled mentions and colour swatches retain their own renderers off iOS native prose. */
 export function hasCodexInline(tokens: readonly Token[]): boolean {
   return tokens.some((token) => token.type === "codex" || ("tokens" in token && token.tokens && hasCodexInline(token.tokens)));
 }
 
 export function nativeParagraphs(tokens: readonly Token[]): boolean {
-  return !hasCodexInline(tokens) && !hasMentionInline(tokens) && tokens.some((token) => token.type === "paragraph" || token.type === "text") && tokens.every((token) =>
+  return !hasCodexInline(tokens) && !hasMentionInline(tokens) && !hasColorInline(tokens) && tokens.some((token) => token.type === "paragraph" || token.type === "text") && tokens.every((token) =>
     token.type === "space" || ((token.type === "paragraph" || token.type === "text") &&
       !token.tokens?.some((run) => run.type === "image" && localImagePath(run.href) !== null)));
 }
