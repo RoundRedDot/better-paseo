@@ -23,6 +23,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   const react = await import("react");
   const rn = await import("./helpers/rn-mock");
   return {
+    AgentChat: () => null,
     Icon: (props: Record<string, unknown>) => react.createElement("Icon", props),
     Modal: Object.assign(
       (props: Record<string, unknown> & { children?: React.ReactNode }) => props.open ? react.createElement("Modal", props, props.children) : null,
@@ -56,6 +57,7 @@ import { TasksTypographyScale } from "../../client/tasks/typography";
 import { cardStrings } from "../../client/tasks/cards/strings";
 import { estimateTextWidth, hostChildren, measureHostTree, settleHostLayout, wrapLines, type Frame } from "./helpers/yoga-host-layout";
 import { resetActionWidths } from "../../client/tasks/cards/action-row";
+import { DetailChat } from "../../client/tasks/cards/detail-chat";
 import { DetailActionBar, TaskDetailCards } from "../../client/tasks/cards/detail-cards";
 import { SidebarOverview } from "../../client/tasks/board/sidebar-overview";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
@@ -186,6 +188,32 @@ function sample(id: string): TaskCard {
 }
 
 type Language = "zh" | "en";
+
+it.each(["zh", "en"] as const)("keeps the conversation label left of its icon at narrow widths (%s)", async (language) => {
+  await act(async () => {
+    renderer = TestRenderer.create(React.createElement(DetailChat, {
+      theme: THEME, tokens: taskTokens(THEME), card: sample("sample-running"), hostId: "host-1",
+      phone: true, zh: language === "zh", onBack() {}, onOpen() {},
+    }));
+  });
+  const host = (id: string) => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === id);
+  const header = hostChildren(host("detail-chat-page"))[0]!;
+  const button = host("detail-chat-open-tab");
+  const [label, icon] = hostChildren(host("detail-chat-open-tab-fill"));
+  expect(label!.children).toEqual([language === "zh" ? "打开对话" : "Open"]);
+  expect(icon!.props.name).toBe("ExternalLink");
+  for (const width of [320, 390, 600]) {
+    for (const textScale of [1, 1.6]) {
+      const frames = measureHostTree(header, { width, textScale });
+      const text = frames.get(label!)!;
+      const glyph = frames.get(icon!)!;
+      expect(text.left + text.width).toBeLessThan(glyph.left);
+      expect(glyph.left + glyph.width).toBeLessThanOrEqual(width);
+      expect(frames.get(button)!.height).toBeGreaterThanOrEqual(44);
+      expect(frames.get(hostChildren(header)[1]!)!.width).toBeGreaterThan(0);
+    }
+  }
+});
 
 function phoneCard(card: TaskCard, language: Language, overrides: Partial<TaskCardViewProps> = {}): React.ReactElement {
   const props: TaskCardViewProps = {

@@ -33,20 +33,22 @@ export function chatTarget(card: TaskCard, boardHost?: string) {
 interface LinkProps {
   label: string;
   tip: string;
+  external?: boolean;
   testID: string;
   tokens: TaskTokens;
   onPress(): void;
 }
 
-function ChatLink({ label, tip, testID, tokens, onPress }: LinkProps) {
+function ChatLink({ label, tip, external, testID, tokens, onPress }: LinkProps) {
   const { hovered, hoverProps } = useHover();
   return (
-    <Pressable accessibilityRole="button" testID={testID} onPress={onPress} {...tipProps(tip)} {...hoverProps}
+    <Pressable accessibilityRole="button" accessibilityLabel={external ? tip : label} testID={testID} onPress={onPress} {...tipProps(tip)} {...hoverProps}
       style={{ minHeight: 44, paddingHorizontal: 4, justifyContent: "center", alignItems: "center" }}>
       {({ pressed }) => (
-        <View pointerEvents="none" testID={`${testID}-fill`} style={{ minHeight: 32, paddingHorizontal: 8, justifyContent: "center", borderRadius: 6,
+        <View pointerEvents="none" testID={`${testID}-fill`} style={{ minHeight: 32, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", gap: 4, justifyContent: "center", borderRadius: 6,
           backgroundColor: hoverFill(tokens.card.background, tokens.foreground, hovered, pressed, "transparent") }}>
-          <Text style={{ color: tokens.accentText, fontSize: F.base, fontWeight: "500" }}>{label}</Text>
+          <Text numberOfLines={1} style={{ color: tokens.accentText, fontSize: F.base, fontWeight: "500" }}>{label}</Text>
+          {external && <ui.Icon name="ExternalLink" size={16} color={tokens.accentText} />}
         </View>
       )}
     </Pressable>
@@ -83,10 +85,8 @@ export function DetailChat(props: {
           testID="detail-chat-back" tokens={tokens} onPress={onBack} />
         <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: tokens.foreground, fontSize: F.base, fontWeight: "600" }}>{card.title}</Text>
         {openInTab && (
-          <Pressable testID="detail-chat-open-tab" accessibilityRole="button" accessibilityLabel={openInTab.label}
-            {...tipProps(openInTab.label)} onPress={open} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
-            <ui.Icon name="ExternalLink" size={16} color={tokens.foregroundMuted} />
-          </Pressable>
+          <ChatLink external label={zh ? openInTab.label : "Open"} tip={openInTab.label}
+            testID="detail-chat-open-tab" tokens={tokens} onPress={open} />
         )}
       </View>
       <NoComposerContext.Provider value={false}>
