@@ -45,13 +45,13 @@ describe("localImagePath", () => {
 });
 
 describe("localPath", () => {
-  it("ignores leading zero-width spaces before an absolute Markdown path", () => {
-    const [link] = paragraphTokens("[Preview](\u200B/tmp/preview/index.html)");
+  it.each(["\u200B", "\u200C"])("ignores a zero-width prefix before an absolute Markdown path (case %#)", (prefix) => {
+    const [link] = paragraphTokens(`[Preview](${prefix}/tmp/preview/index.html)`);
     expect(link?.type).toBe("link");
     const target = localDestination((link as Tokens.Link).href);
     expect(resolveLocalLink(target!.path, "/repo")).toBe("/tmp/preview/index.html");
-    expect(localPath("\u200B//host/share")).toBeNull();
-    expect(localPath("/tmp/a\u200Bb.html")).toBe("/tmp/a\u200Bb.html");
+    expect(localPath(`${prefix}//host/share`)).toBeNull();
+    expect(localPath(`/tmp/a${prefix}b.html`)).toBe(`/tmp/a${prefix}b.html`);
   });
 
   it("preserves home-relative destinations and resolves ordinary relative links", () => {
