@@ -273,14 +273,15 @@ export function DesktopBoard(props: {
   if (inSheet) {
     lastSheetFit.current = touch && boardHeight <= SHEET.shortArea && selection.id !== null ? SHEET.shortDetailFit : SHEET.half;
   }
-  const sheetFit = lastSheetFit.current;
+  const halfHeight = sheetHeight(sheetArea, "half", lastSheetFit.current);
+  const fullHeight = sheetHeight(sheetArea + boardTop, "full");
   const tabletFloating = touch && floating && !inSheet;
   useEffect(() => {
     if (!tabletFloating) setFloatingDragWidth(null);
   }, [tabletFloating]);
   // The lanes make room once the sheet has slid in and keep it until it has slid out: their render waits for the sheet to stand still.
   const [sheetShown, setSheetShown] = useState(false);
-  const sheetRoom = mode === "sheet" && sheetShown ? sheetHeight(sheetArea, detent, sheetFit) + sheetBottom : 0;
+  const sheetRoom = mode === "sheet" && sheetShown ? Math.min(boardHeight, (detent === "full" ? fullHeight : halfHeight) + sheetBottom) : 0;
   // The lanes read it from here: a new room once the sheet is in, out or at another height drew every lane again (50-95 ms on an Android foldable).
   const [laneRoom] = useState(createLaneRoom);
   useLayoutEffect(() => laneRoom.set(sheetRoom), [laneRoom, sheetRoom]);
@@ -965,17 +966,16 @@ export function DesktopBoard(props: {
       {mode === "sheet" ? (
         <BoardSheet
           ref={sheetRef}
-          area={sheetArea}
+          fullHeight={fullHeight}
           bottomInset={sheetBottom}
-          fit={sheetFit}
+          halfHeight={halfHeight}
           open={inSheet}
           detent={detent}
           onDetent={setDetent}
           onShown={setSheetShown}
           onClose={closeSheet}
           theme={theme}
-          labels={{ grow: strings.sidebar.sheetGrow, shrink: strings.sidebar.sheetShrink }}
-          clipTop={boardTop}
+          labels={{ grow: strings.sidebar.sheetGrow, shrink: strings.sidebar.sheetShrink, close: strings.sidebar.close }}
         >
           {sidebar}
         </BoardSheet>

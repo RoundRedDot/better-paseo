@@ -3671,8 +3671,7 @@ describe("Tasks board, desktop", () => {
     const card = cards().find((node) => node.props.card.id === "sample-running")!;
     act(() => card.props.onSelect(card.props.card));
     expect(hostsById("board-sheet")).toHaveLength(1);
-    // Laid out at full height, the sheet's own box spans nearly the whole board: only what it draws takes a touch, so the lanes above it still scroll.
-    expect(hostsById("board-sheet-outside")).toHaveLength(0);
+    expect(hostsById("board-sheet-outside")).toHaveLength(1);
     expect(hostsById("board-sheet")[0]!.props.pointerEvents).toBe("box-none");
     expect(hostsById("board-sheet-body")[0]!.props.pointerEvents ?? "auto").toBe("auto");
     expect(hostsById("sidebar-floating")).toHaveLength(0);
@@ -3939,7 +3938,7 @@ describe("Tasks board, desktop", () => {
       const height = () => style("board-sheet-body").height - (timings.sheetValue() as unknown as { __value: number }).__value;
       expect(hostsById("board-sheet-clip")[0]!.props.nativeID).toBe("tasks-board-sheet-clip");
       expect(style("board-sheet-clip")).toMatchObject({ left: 8, right: 8, bottom: inset - clearance + 4 });
-      expect(hostsById("board-sheet-scrim")[0]?.props.pointerEvents).toBe("none");
+      expect(hostsById("board-sheet-outside")[0]!.props.disabled).toBe(false);
       expect(style("board-sheet-scrim")).toMatchObject({ top: 0, bottom: 0, left: 0, right: 0 });
       expect(style("board-sheet-scrim").zIndex).toBeLessThan(style("board-sheet-shadow").zIndex);
       expect(hostsById("sidebar-stats-close")).toHaveLength(1);
@@ -3967,6 +3966,38 @@ describe("Tasks board, desktop", () => {
     }
   });
 
+  it.each(["ios", "android", "web"] as const)("on %s covers the toolbar only at full height and dismisses either height from the scrim", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const timings = holdTimings();
+    try {
+      act(() => { renderer = TestRenderer.create(screen(false)); });
+      layOut(600, 760);
+      const layout = (y: number) => act(() => hostsById("tasks-board-area")[0]!.props.onLayout({ nativeEvent: { layout: { x: 0, y, width: 600, height: 760 } } }));
+      layout(40);
+      const height = () => StyleSheet.flatten(hostsById("board-sheet-body")[0]!.props.style).height - (timings.sheetValue() as unknown as { __value: number }).__value;
+      for (const expand of [false, true]) {
+        toggleSidebarControl();
+        mountFrames();
+        timings.finish(timings.slide().at(-1)!);
+        const inset = os === "web" ? 0 : StyleSheet.flatten(hostsById("board-sheet-clip")[0]!.props.style).bottom;
+        expect(height()).toBe(Math.round((760 - inset) * 0.58));
+        if (expand) {
+          act(() => hostsById("board-sheet-handle")[0]!.props.onPress());
+          mountFrames();
+          timings.finish(timings.sheet().at(-1)!);
+          expect(height()).toBe(800 - inset - 8);
+          layout(64);
+          expect(height()).toBe(824 - inset - 8);
+        }
+        act(() => hostsById("board-sheet-outside")[0]!.props.onPress());
+        timings.finish(timings.slide().at(-1)!);
+        expect(hostsById("board-sheet")).toHaveLength(0);
+      }
+    } finally {
+      timings.restore();
+    }
+  });
+
   it.each(["ios", "android", "web"] as const)("on %s closes the overview sheet from its top-right button and keeps the scrim across the board", (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     const timings = holdTimings();
@@ -3979,7 +4010,7 @@ describe("Tasks board, desktop", () => {
       timings.finish(timings.slide().at(-1)!);
       expect(hostsById("board-sheet-scrim")).toHaveLength(1);
       expect(StyleSheet.flatten(hostsById("board-sheet-scrim")[0]!.props.style)).toMatchObject({ top: 0, bottom: 0, left: 0, right: 0 });
-      if (os !== "web") expect(StyleSheet.flatten(hostsById("board-sheet-clip")[0]!.props.style).top).toBe(40);
+      if (os !== "web") expect(StyleSheet.flatten(hostsById("board-sheet-clip")[0]!.props.style).top).toBe(0);
       const close = hostsById("sidebar-stats-close")[0]!;
       act(() => close.props.onPress());
       timings.finish(timings.slide().at(-1)!);
