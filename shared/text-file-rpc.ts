@@ -41,7 +41,7 @@ export function previewsAsText(path: string): boolean {
   return extension === null ? TEXT_NAMES.has(nameOf(path).toLowerCase()) : TEXT_EXTENSIONS.has(extension);
 }
 
-// Hand these to Paseo's image or source panel by path only. They never
+// Hand these to Paseo's image, video or source panel by path only. They never
 // authorize a text read, including when a symlink leads out of the workspace.
 const WORKSPACE_TEXT_EXTENSIONS = [
   "groovy", "cxx", "hh", "hxx", "csx", "fs", "fsx",
@@ -50,8 +50,10 @@ const WORKSPACE_TEXT_EXTENSIONS = [
   "xcconfig", "pbxproj", "xcstrings", "strings", "entitlements", "mk",
   "tf", "hcl", "nix", "lock", "jsonc", "geojson", "tex", "srt", "vtt",
 ];
+const VIDEO_EXTENSIONS = new Set(["mp4", "m4v", "webm", "mov", "ogv"]);
 const WORKSPACE_PANEL_EXTENSIONS = new Set([
   ...WORKSPACE_TEXT_EXTENSIONS, "png", "jpg", "jpeg", "gif", "webp", "icns", "usdz",
+  ...VIDEO_EXTENSIONS,
 ]);
 const WORKSPACE_PANEL_NAMES = new Set([
   ".gitignore", ".gitattributes", ".gitmodules", ".dockerignore", ".editorconfig", ".prettierignore",
@@ -62,6 +64,12 @@ export function workspacePanelOnly(path: string): boolean {
   if (isNetworkOrDevicePath(path)) return false;
   const extension = extensionOf(path);
   return extension === null ? WORKSPACE_PANEL_NAMES.has(nameOf(path).toLowerCase()) : WORKSPACE_PANEL_EXTENSIONS.has(extension);
+}
+
+export function isVideoPath(path: string): boolean {
+  if (!path || isNetworkOrDevicePath(path) || /[\\/]$/.test(path)) return false;
+  const extension = extensionOf(path);
+  return extension !== null && VIDEO_EXTENSIONS.has(extension);
 }
 
 export function isMarkdownPath(path: string): boolean {
