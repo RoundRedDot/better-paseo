@@ -35,15 +35,16 @@ interface LinkProps {
   label: string;
   tip: string;
   external?: boolean;
+  shortcut?: string;
   testID: string;
   tokens: TaskTokens;
   onPress(): void;
 }
 
-function ChatLink({ label, tip, external, testID, tokens, onPress }: LinkProps) {
+function ChatLink({ label, tip, external, shortcut, testID, tokens, onPress }: LinkProps) {
   const { hovered, hoverProps } = useHover();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={external ? tip : label} testID={testID} onPress={onPress} {...tipProps(tip)} {...hoverProps}
+    <Pressable accessibilityRole="button" accessibilityLabel={external ? tip : label} testID={testID} onPress={onPress} {...tipProps(shortcut ? `${tip} (${shortcut})` : tip)} {...hoverProps}
       style={{ minHeight: 44, paddingHorizontal: 4, justifyContent: "center", alignItems: "center" }}>
       {({ pressed }) => (
         <View pointerEvents="none" testID={`${testID}-fill`} style={{ minHeight: 32, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", gap: 4, justifyContent: "center", borderRadius: 6,
@@ -87,7 +88,7 @@ export function DetailChat(props: {
           testID="detail-chat-back" tokens={tokens} onPress={onBack} />
         <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: tokens.foreground, fontSize: F.base, fontWeight: "600" }}>{card.title}</Text>
         {openInTab && (
-          <ChatLink external label={zh ? openInTab.label : "Open"} tip={openInTab.label}
+          <ChatLink external label={zh ? openInTab.label : "Open"} tip={openInTab.label} shortcut={!phone && Platform.OS === "web" ? "O" : undefined}
             testID="detail-chat-open-tab" tokens={tokens} onPress={open} />
         )}
         {props.onClose && (

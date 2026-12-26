@@ -2848,13 +2848,49 @@ describe("Tasks board, desktop", () => {
     await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
     const header = hostsById("detail-chat-open-tab")[0]!.props;
     const action = hostsById("detail-chat")[0]!.props.composer.openInTab;
-    if (os === "web") expect(header.dataSet.bctip).toBe("Open conversation");
+    if (os === "web") expect(header.dataSet.bctip).toBe("Open conversation (O)");
     if (width !== 390) expect(hostsById("detail-action-bar")).toHaveLength(0);
     expect(hostsById("detail-chat")[0]!.props.composer.controls).toBe("all");
     expect(action.label).toBe(header.accessibilityLabel);
     await act(async () => (source === "header" ? header : action).onPress());
     expect(openAgent).toHaveBeenCalledWith({ agentId: "sample-running" });
     expect(hostsById("detail-chat")).toHaveLength(0);
+  });
+
+  it("gives O to the open sidebar conversation only outside text entry", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const browser = renderFocusBoard();
+    try {
+      const card = cards().find((node) => node.props.card.id === "sample-running")!;
+      await act(async () => card.props.onSelect(card.props.card));
+      await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
+      const click = vi.fn(hostsById("detail-chat-open-tab")[0]!.props.onPress);
+      Object.assign(browser.root, { querySelector: (selector: string) =>
+        selector === '[data-testid="detail-chat-open-tab"]' ? { click } : null });
+      for (const field of [{ tagName: "INPUT" }, { tagName: "TEXTAREA" }, { isContentEditable: true }]) {
+        browser.doc.activeElement = { ...field, inBoard: true };
+        expect(browser.key("o").preventDefault).not.toHaveBeenCalled();
+      }
+      browser.doc.activeElement = browser.root;
+      for (const flags of [{ shiftKey: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { repeat: true }, { isComposing: true }]) {
+        browser.key("o", false, flags);
+      }
+      expect(click).not.toHaveBeenCalled();
+      expect(browser.key("o").preventDefault).toHaveBeenCalledOnce();
+      expect(click).toHaveBeenCalledOnce();
+      expect(openAgent).toHaveBeenCalledExactlyOnceWith({ agentId: "sample-running" });
+      expect(hostsById("detail-chat")).toHaveLength(0);
+      browser.key("]");
+      const lookup = vi.fn(() => null);
+      Object.assign(browser.doc, { getElementById: lookup });
+      browser.key("o");
+      expect(lookup).toHaveBeenCalledWith("task-card-sample-running");
+      expect(click).toHaveBeenCalledOnce();
+    } finally {
+      act(() => renderer?.unmount());
+      renderer = undefined;
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each(["Backspace", "Escape"])("returns only from the conversation to the same Messages tab with %s", async (key) => {

@@ -599,6 +599,15 @@ export function DesktopBoard(props: {
       const menuKey = (event.key === "." && !event.shiftKey) || (event.key === "F10" && event.shiftKey) || event.key === "ContextMenu";
       const shortcut = !event.shiftKey && CARD_MENU_KEYS.has(event.key.toLowerCase()) ? event.key.toLowerCase() : undefined;
       if (!event.isComposing && !now.menu && (menuKey || shortcut)) {
+        if (shortcut === "o" && now.open) {
+          const open = root?.querySelector<HTMLElement>('[data-testid="detail-chat-open-tab"]');
+          if (open) {
+            if (event.repeat || chatPanelOpen() || root?.querySelector('[data-testid="sidebar-file-panel"]')) return;
+            event.preventDefault();
+            open.click();
+            return;
+          }
+        }
         const card = keyFocus ? now.board.lanes[keyFocus.lane].cards[keyFocus.index] : now.selection.id ? selectedCard(now.board, now.selection) ?? null : null;
         if (!card) return;
         const exactDomId = `task-card-${searchMessageKey(card)}`;
