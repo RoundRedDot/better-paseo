@@ -2,7 +2,7 @@ import React from "react";
 import type { Token } from "../vendor/marked";
 import type { DirectiveMode } from "./markdown/lex";
 import type { ExtendedThemeTokens } from "./theme-tokens";
-import { insertIntoComposer, type SelectionMenuTarget } from "./selection-actions";
+import { hasSelectionComposer, insertIntoComposer, type SelectionMenuTarget } from "./selection-actions";
 import { blockSelectionText } from "./markdown/render/block-selection";
 import { lexBlock } from "./markdown/lex";
 import { tokensSpanClosedBracketMath } from "./markdown/math";
@@ -134,7 +134,7 @@ export function ReplyBlockMenu(props: {
   const { language } = useEnhancerPreferences();
   const theme = props.tokens.hostTheme;
   const sections = replyBlockMenu({
-    canQuote: !props.element?.closest?.("[data-bcnocomposer]"),
+    canQuote: hasSelectionComposer(props.element),
     language, selection: props.selection, plainText: props.plainText, markdown: props.markdown, directives: props.directives, quoteImages: props.quoteImages, translation: props.translation,
     iconColor: theme.colors.foregroundMuted,
     actions: {

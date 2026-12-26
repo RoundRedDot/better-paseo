@@ -632,17 +632,24 @@ describe("timeline translation", () => {
   it.each([
     { label: "plain paragraph", text: "Reply body" },
     { label: "task sidebar paragraph", text: "Reply body", sidebar: true },
+    { label: "sidebar detail chat paragraph", text: "Reply body", sidebar: true, detailChat: true },
     { label: "one opening rule", text: "---\n\nReply body" },
     { label: "two opening rules", text: "---\n\n***\n\nReply body" },
     { label: "continued block", text: "---\n\nReply body", blockIndex: 1 },
-  ])("shows the available right-click actions and centers the highlight on a $label", async ({ text, blockIndex, sidebar }) => {
+  ])("shows the available right-click actions and centers the highlight on a $label", async ({ text, blockIndex, sidebar, detailChat }) => {
     const listeners = new Map<string, (event: MouseEvent) => void>();
+    const composerBoundary = {};
+    const sidebarBoundary = { contains: (node: unknown) => node === composerBoundary };
     await act(async () => {
       renderer = TestRenderer.create(
         React.createElement(LiveAssistantRenderer, assistantProps({ text, phase: "complete", blockIndex }) as never),
         {
           createNodeMock: (node) => (node.props as { testID?: string }).testID ? {} : {
-            closest: (selector: string) => sidebar && selector === "[data-bcnocomposer]" ? {} : null,
+            closest: (selector: string) => {
+              if (sidebar && selector === "[data-bcnocomposer]") return sidebarBoundary;
+              if (detailChat && selector === "[data-bccomposer]") return composerBoundary;
+              return null;
+            },
             addEventListener: (name: string, listener: (event: MouseEvent) => void) => listeners.set(name, listener),
             removeEventListener: (name: string) => listeners.delete(name),
           },
@@ -660,7 +667,7 @@ describe("timeline translation", () => {
       vi.unstubAllGlobals();
     }
     const menu = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-block-menu");
-    expect(collectTexts(menu)).toEqual(sidebar ? ["Copy", "C", "Translate", "T"] : ["Copy", "C", "Quote", "Q", "Translate", "T"]);
+    expect(collectTexts(menu)).toEqual(sidebar && !detailChat ? ["Copy", "C", "Translate", "T"] : ["Copy", "C", "Quote", "Q", "Translate", "T"]);
     const highlight = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-block-menu-highlight");
     const frames = measureHostTree(renderer!.root, { width: 640 });
     const after = frames.get(paragraph)!;

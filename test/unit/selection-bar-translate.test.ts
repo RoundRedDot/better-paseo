@@ -525,6 +525,35 @@ describe("selection bar Translate", () => {
     expect(host().all((node) => node.className === "row-separator" && !node.hidden)).toHaveLength(2);
   });
 
+  it("restores Add to chat and selection-menu quote inside a sidebar detail chat", () => {
+    const scope = { agentId: "agent-1", kind: "assistant_message" as const, streaming: false };
+    const sidebar = new ElementMock();
+    sidebar.dataset.bcnocomposer = "";
+    body.appendChild(sidebar);
+    const detailChat = new ElementMock();
+    detailChat.dataset.bccomposer = "";
+    sidebar.appendChild(detailChat);
+    const chatNode = surface(scope);
+    chatNode.parentElement!.remove();
+    detailChat.appendChild(chatNode.parentElement!);
+
+    select("sidebar chat reply", chatNode);
+    expect(button("Add to chat")!.hidden).toBe(false);
+    expect(host().all((node) => node.className === "row-separator" && !node.hidden)).toHaveLength(2);
+    expect(selectionMenuTarget({ x: 130, y: 205 })?.quote).toBeTypeOf("function");
+
+    const nestedNoComposer = new ElementMock();
+    nestedNoComposer.dataset.bcnocomposer = "";
+    detailChat.appendChild(nestedNoComposer);
+    const blockedNode = surface(scope);
+    blockedNode.parentElement!.remove();
+    nestedNoComposer.appendChild(blockedNode.parentElement!);
+
+    select("blocked inside detail chat", blockedNode);
+    expect(button("Add to chat")!.hidden).toBe(true);
+    expect(selectionMenuTarget({ x: 130, y: 205 })?.quote).toBeNull();
+  });
+
   it("shows the toolbar when a whole paragraph ends at the next element boundary", () => {
     const node = surface({ agentId: "session-1", kind: "assistant_message", streaming: false });
     selected = { text: "Fix version update checks.\n", node, focus: new ElementMock(), rangeText: "Fix version update checks." };

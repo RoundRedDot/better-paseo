@@ -656,4 +656,82 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await page.close();
     }
   });
+
+  it("supports quoting from right-click and text-selection menus in the sidebar conversation", async () => {
+    const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1600, height: 900 });
+    const client = await connect(daemon.host);
+    try {
+      await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
+      await allowPlugin(page, 60_000);
+      await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+      await allowPlugin(page, 10_000);
+      await page.getByTestId(`task-card-${id}`).click({ timeout: 20_000 });
+      await page.getByTestId("detail-chat-open").click({ timeout: 10_000 });
+      const chat = page.getByTestId("detail-chat");
+      const reply = chat.getByText(/Export ready/).nth(1);
+      await reply.waitFor({ timeout: 15_000 });
+      const composer = chat.locator("[data-composer-input]");
+      await composer.waitFor({ timeout: 10_000 });
+
+      // 1. Block right-click menu offers Quote and inserts into the sidebar composer.
+      await reply.click({ button: "right" });
+      const menu = page.getByTestId("reply-block-menu");
+      await menu.waitFor({ timeout: 5000 });
+      await menu.getByText("Quote", { exact: true }).click();
+      await expect.poll(() => composer.inputValue()).toContain("Export ready");
+      await composer.fill("");
+
+      // 2. Drag-selecting text shows the floating selection bar with Add to chat,
+      //    which inserts into the sidebar composer.
+      const selectWord = () => reply.evaluate((node) => {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        const textNode = walker.nextNode();
+        if (!textNode || !textNode.textContent) return null;
+        const start = textNode.textContent.indexOf("Export");
+        if (start < 0) return null;
+        const range = document.createRange();
+        range.setStart(textNode, start);
+        range.setEnd(textNode, start + "Export".length);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        document.dispatchEvent(new Event("selectionchange"));
+        const rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      });
+      const selectionPoint = await selectWord();
+      expect(selectionPoint).not.toBeNull();
+      const bar = page.locator("[data-bcselectionbar]");
+      await bar.waitFor({ state: "attached", timeout: 5000 });
+      await expect.poll(() => bar.evaluate((host) => {
+        const buttons = Array.from(host.shadowRoot?.querySelectorAll("button") ?? []);
+        const add = buttons.find((item) => item.dataset.label === "Add to chat");
+        return add ? !add.hidden : false;
+      })).toBe(true);
+      await bar.evaluate((host) => {
+        const buttons = Array.from(host.shadowRoot?.querySelectorAll("button") ?? []);
+        const add = buttons.find((item) => item.dataset.label === "Add to chat");
+        add?.click();
+      });
+      await expect.poll(() => composer.inputValue()).toContain("Export");
+      await composer.fill("");
+
+      // 3. Right-clicking the selection offers Quote selected and inserts into the sidebar composer.
+      await page.mouse.move(0, 0);
+      const point2 = await selectWord();
+      expect(point2).not.toBeNull();
+      const box = (await reply.boundingBox())!;
+      await reply.click({
+        button: "right",
+        position: { x: Math.max(2, point2!.x - box.x), y: Math.max(2, point2!.y - box.y) },
+      });
+      await menu.getByText("Quote selected", { exact: true }).waitFor({ timeout: 5000 });
+      await menu.getByText("Quote selected", { exact: true }).click();
+      await expect.poll(() => composer.inputValue()).toContain("Export");
+      expect(errors).toEqual([]);
+    } finally {
+      await client.close();
+      await page.close();
+    }
+  }, 120_000);
 });

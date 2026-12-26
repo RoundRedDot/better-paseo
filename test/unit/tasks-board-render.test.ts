@@ -2798,6 +2798,7 @@ describe("Tasks board, desktop", () => {
     await act(async () => open.props.onPress());
     expect(hostsById("detail-chat")[0]!.props).toMatchObject({ hostId: "host-1", agentId: "sample-running", composer: { controls: "all" } });
     expect(hostsById("detail-chat-page")[0]!.props.dataSet?.bcdetailchat).toBe(phone ? undefined : "");
+    expect(hostsById("detail-chat-page")[0]!.props.dataSet?.bccomposer).toBe("");
     expect(StyleSheet.flatten(hostsById("detail-chat-page")[0]!.props.style).backgroundColor).toBe(phone ? taskTokens(theme).card.background : undefined);
     expect(hostsById("detail-chat-tab")).toHaveLength(0);
     expect(hostsById("detail-chat-open-tab")[0]!.props.accessibilityLabel).toBe("Open conversation");

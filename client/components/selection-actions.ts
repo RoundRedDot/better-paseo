@@ -83,6 +83,23 @@ export const selectionCodeText = { dataSet: { bccode: true, pmono: "" } } as unk
 
 export const selectionWithoutComposer = { dataSet: { bcnocomposer: "" } } as unknown as ViewProps;
 
+/**
+ * Re-enables composer actions inside a `selectionWithoutComposer` region when
+ * an embedded conversation brings its own composer (such as `DetailChat`).
+ */
+export const selectionWithComposer = { dataSet: { bccomposer: "" } } as unknown as ViewProps;
+
+/**
+ * Whether selections and block menus inside `element` have a composer to quote
+ * into. The nearest `data-bcnocomposer` or `data-bccomposer` ancestor wins.
+ */
+export function hasSelectionComposer(element: Element | null): boolean {
+  const blocked = element?.closest?.("[data-bcnocomposer]") ?? null;
+  if (!blocked) return true;
+  const allowed = element?.closest?.("[data-bccomposer]") ?? null;
+  return Boolean(allowed && blocked !== allowed && blocked.contains?.(allowed));
+}
+
 const SURFACE_SELECTOR = "[data-bcselection]";
 const BLOCK_SELECTOR = "[data-bcblock]";
 /** The bar's host, for layers that must treat a press on it as their own. */
@@ -264,7 +281,7 @@ function readSelection(): Snapshot | null {
   const element = elementOf(crossScope ? range.startContainer : anchor && focus ? range.commonAncestorContainer : anchor ? selection.anchorNode : selection.focusNode);
   const codeElement = crossScope ? elementOf(range.commonAncestorContainer) : element;
   const isCode = Boolean(codeElement?.closest(CODE_SELECTOR));
-  const canAddToChat = !surface.closest("[data-bcnocomposer]");
+  const canAddToChat = hasSelectionComposer(surface);
   const endSurface = elementOf(range.endContainer)?.closest(SURFACE_SELECTOR) ?? surface;
   return { text, isCode, canAddToChat, rects, element, surface, endSurface, scope: crossScope ?? scopeOf(surface), blocks };
 }

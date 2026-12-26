@@ -1,4 +1,5 @@
 import { pluginRoot } from "../../components/focus-ring";
+import { selectionWithComposer } from "../../components/selection-actions";
 import { surfaceProps } from "../../components/view-props";
 import React, { type ComponentType, useContext, useRef } from "react";
 import { Modal, Platform, Pressable, StyleSheet, View, type ViewProps } from "react-native";
@@ -76,7 +77,9 @@ export function DetailChat(props: {
     openOnHost(card.id, card, props.onOpen);
   };
   const openInTab = props.onOpen ? { label: zh ? "打开对话" : "Open conversation", onPress: open } : undefined;
-  const rootProps = phone ? pluginRoot : surfaceProps(pluginRoot, sidebarPreview);
+  const rootProps = phone
+    ? surfaceProps(pluginRoot, selectionWithComposer)
+    : surfaceProps(pluginRoot, sidebarPreview, selectionWithComposer);
   const bleed = useContext(SidebarFileBleedContext);
   // The board's own panel sits underneath this preview inside a modal, a board
   // sheet or a floating sidebar: its links open a drawer of their own on top.
