@@ -52,7 +52,7 @@ function reduce(state: State, action: Action): State {
     }
   }
   for (const id of state.empty) {
-    if (current.includes(id) && !next.includes(id)) until[id] = action.now + 10_000;
+    if (current.includes(id) && !next.includes(id)) until[id] = action.now + 5_000;
   }
   return { ...state, manual, until };
 }
@@ -66,15 +66,23 @@ export function useLaneCollapse(board: BoardController) {
   const observation: Observation = {};
   for (const id of enabled ? laneOrder : []) {
     const lane = lanes[id];
+    // An arrival proves occupancy even while other lists are still loading.
+    if (lane.cards.length) {
+      observation[id] = "occupied";
+      continue;
+    }
     const loading = !ready || lane.initialLoading || lane.loading || (isHistoryLane(id) && tasks.historyError);
-    const searching = !lane.cards.length && (pending || board.searchHistoryLoading);
-    observation[id] = loading || searching ? "loading" : lane.cards.length ? "occupied" : "empty";
+    const searching = pending || board.searchHistoryLoading;
+    observation[id] = loading || searching ? "loading" : "empty";
   }
   const [state, dispatch] = useReducer(reduce, hostId, (host): State => ({
     manual: rememberedCollapsed(host), empty: [], until: {}, observation: {},
   }));
   if (LANE_ORDER.some((id) => observation[id] !== state.observation[id])) dispatch({ type: "observe", observation });
-  useLayoutEffect(() => rememberCollapsed(hostId, state.manual), [hostId, state.manual]);
+  useLayoutEffect(() => {
+    // A remount loses the empty-to-occupied transition. Only carry manual folds outside auto-folded lanes.
+    rememberCollapsed(hostId, state.manual.filter((id) => !state.empty.includes(id)));
+  }, [hostId, state.manual, state.empty]);
   const deadline = Math.min(...state.empty.map((id) => state.observation[id] === "empty" ? state.until[id] ?? Infinity : Infinity));
   useEffect(() => {
     if (!Number.isFinite(deadline)) return;

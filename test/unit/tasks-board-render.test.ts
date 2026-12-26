@@ -2122,7 +2122,7 @@ describe("Tasks board, desktop", () => {
     expect(hostsById("lane-header-done")).toHaveLength(0);
     expect(rememberedCollapsed("host-1")).toEqual(["running"]);
     act(() => pressable("Expand lane: Done").props.onPress());
-    act(() => { vi.advanceTimersByTime(9999); });
+    act(() => { vi.advanceTimersByTime(4999); });
     expect(hostsById("lane-header-done")).toHaveLength(1);
     act(() => { vi.advanceTimersByTime(1); });
     expect(hostsById("lane-header-done")).toHaveLength(0);
@@ -2146,13 +2146,40 @@ describe("Tasks board, desktop", () => {
     filter("codex");
     expand();
     filter("");
-    act(() => { vi.advanceTimersByTime(10000); });
+    act(() => { vi.advanceTimersByTime(5000); });
     expect(hostsById("lane-header-done")).toHaveLength(1);
     filter("codex");
     expand();
     await toggle();
-    act(() => { vi.advanceTimersByTime(10000); });
+    act(() => { vi.advanceTimersByTime(5000); });
     expect(hostsById("lane-header-done")).toHaveLength(1);
+  });
+
+  it.each(["error", "settled", "remount"])("reopens an empty input lane on approval during %s", async (scenario) => {
+    const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;
+    const { lanes, error, settled } = handle;
+    try {
+      if (scenario === "remount") rememberCollapsed("host-1", ["needs_input", "running"]);
+      handle.lanes = { ...lanes, needs_input: { ...lanes.needs_input, cards: [] } };
+      act(() => { renderer = TestRenderer.create(screen(false)); });
+      layOut(1600);
+      await act(async () => { hostsById("auto-collapse-empty-lanes")[0]!.props.onPress(); });
+      expect(hostsById("lane-header-needs_input")).toHaveLength(0);
+      if (scenario === "error") handle.error = "test refresh failure";
+      if (scenario === "settled") handle.settled = false;
+      handle.lanes = lanes;
+      if (scenario === "remount") {
+        act(() => renderer!.unmount());
+        act(() => { renderer = TestRenderer.create(screen(false)); });
+        layOut(1600);
+        expect(hostsById("lane-header-running")).toHaveLength(0);
+      } else {
+        act(() => renderer!.update(screen(false)));
+      }
+      expect(hostsById("lane-header-needs_input")).toHaveLength(1);
+    } finally {
+      Object.assign(handle, { lanes, error, settled });
+    }
   });
 
   it("waits for settled counts, keeps independent deadlines and reopens on a live arrival", async () => {
@@ -2170,14 +2197,14 @@ describe("Tasks board, desktop", () => {
       expect(hostsById("lane-header-done")).toHaveLength(1);
       draw(false, []);
       act(() => pressable("Expand lane: Done").props.onPress());
-      act(() => { vi.advanceTimersByTime(4000); });
+      act(() => { vi.advanceTimersByTime(2000); });
       act(() => pressable("Expand lane: " + BOARD_STRINGS.en.lanes.review).props.onPress());
-      act(() => { vi.advanceTimersByTime(6000); });
+      act(() => { vi.advanceTimersByTime(3000); });
       expect(hostsById("lane-header-done")).toHaveLength(0);
       expect(hostsById("lane-header-review")).toHaveLength(1);
       draw(false, original.done.cards.slice(0, 1));
       expect(hostsById("lane-header-done")).toHaveLength(1);
-      act(() => { vi.advanceTimersByTime(4000); });
+      act(() => { vi.advanceTimersByTime(2000); });
       expect(hostsById("lane-header-review")).toHaveLength(0);
     } finally {
       handle.lanes = original;
