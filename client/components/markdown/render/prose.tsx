@@ -1,5 +1,5 @@
-import React, { useContext, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type ElementType } from "react";
-import { Platform, processColor, StyleSheet, View, type TextProps, type TextStyle } from "react-native";
+import React, { useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ElementType } from "react";
+import { PixelRatio, Platform, processColor, StyleSheet, View, type TextProps, type TextStyle } from "react-native";
 import * as pluginUi from "@getpaseo/plugin/client/ui";
 import type { Token, Tokens } from "../../../vendor/marked";
 import { createErrorBoundary } from "../../../ui/error-boundary";
@@ -166,10 +166,29 @@ function renderFallbackProse({ context, tokens, text, prefix, bold, style, block
     : body}</ProseText>;
 }
 
+// Fabric positions inline views from a separate text layout. A one-pixel
+// difference in wrap width can put the favicon several glyphs past its slot.
+// Measure the parent so the previous text width never pins a resized pane.
+function AndroidLinkProse({ prose, selected }: { prose: Props; selected: boolean }) {
+  const [width, setWidth] = useState<number>();
+  const { flex, minWidth } = StyleSheet.flatten(prose.style) ?? {};
+  return (
+    <View style={{ flex, minWidth }} onLayout={({ nativeEvent }) => {
+      const scale = PixelRatio.get();
+      setWidth(Math.round(nativeEvent.layout.width * scale) / scale);
+    }}>
+      {renderFallbackProse({ ...prose, style: [prose.style, { flex: 0, width }] }, selected)}
+    </View>
+  );
+}
+
 /** A paragraph, heading or list body; code fences and tables keep their existing renderers. */
 export function MarkdownProse(props: Props) {
   const { context, tokens, numberOfLines } = props;
   const selection = useContext(BlockSelectionContext);
+  if (Platform.OS === "android" && webLinkSites(tokens).length > 0) {
+    return <AndroidLinkProse prose={props} selected={Boolean(selection?.selected)} />;
+  }
   // EnrichedMarkdown ignores numberOfLines; keep line-clamped prose on ProseText.
   if (Platform.OS !== "ios" || context.plainProse || numberOfLines !== undefined || (tokens && (hasCodexInline(tokens) || hasMentionInline(tokens)))) {
     return renderFallbackProse(props, Boolean(selection?.selected));

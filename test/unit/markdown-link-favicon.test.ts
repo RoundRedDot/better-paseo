@@ -302,6 +302,28 @@ describe("favicon cache", () => {
     });
   }
 
+  it("keeps Android link attachments on the measured pixel grid when the pane resizes", async () => {
+    os.__rnMockOS = "android";
+    const renderer = await render("当前版本 `v1.2.3`，未改动生产环境。 [发版工单 ACME-123](https://linear.app/acme)");
+    const frame = renderer.root.find(node => String(node.type) === "View" && !!node.props.onLayout);
+    for (const width of [396.66666, 301.32, 396.66666]) {
+      await act(async () => frame.props.onLayout({ nativeEvent: { layout: { width } } }));
+      const paragraph = frame.findAll(node => String(node.type) === "Text")[0]!;
+      expect(flat(paragraph.props.style).width).toBe(Math.round(width * 3) / 3);
+      expect(favicons(links(renderer)[0]!)).toHaveLength(1);
+    }
+    await act(async () => renderer.unmount());
+  });
+
+  it.each([["android", "普通正文"], ["android", "[本地](http://localhost:3000)"], ["web", "[文档](https://example.org)"]])(
+    "skips attachment measurement on %s for %s", async (platform, source) => {
+      os.__rnMockOS = platform;
+      const renderer = await render(source);
+      expect(renderer.root.findAll(node => String(node.type) === "View" && !!node.props.onLayout)).toHaveLength(0);
+      await act(async () => renderer.unmount());
+    },
+  );
+
   it("balances Android favicons after a space and directly after prose without moving on load", async () => {
     os.__rnMockOS = "android";
     const source = "参考 [文档](https://a.example.org)和[价格](https://b.example.org)";
