@@ -326,6 +326,9 @@ describe("Tasks half of the settings page", () => {
     const content = host.children as Node[];
     const switchSection = content[0]!;
     expect(textOf(switchSection)).toContain("Show the archived lane");
+    expect(byLabel(r, "Auto-collapse empty lanes").props["aria-checked"]).toBe(false);
+    await act(async () => byLabel(r, "Auto-collapse empty lanes").props.onPress());
+    expect(deviceTasksStore().snapshot().values?.autoCollapseEmptyLanes).toBe(true);
     expect(textOf(content[1]!)).toContain("Sidebar style");
     expect(content[2]!.findAll((node) => typeof node.type === "string" && node.props.testID === "tasks-preview-card")).toHaveLength(1);
     expect(byLabel(r, "Show the archived lane").props["aria-checked"]).toBe(false);
@@ -617,7 +620,8 @@ describe("Tasks half of the settings page", () => {
   it("shows local changes from another surface and ignores later host layout values", async () => {
     const api = makeSettings();
     const r = panel();
-    await act(async () => deviceTasksStore().update({ showArchived: true, hideSubtasks: true, showEmptyGroups: false, laneWidth: "wide" }));
+    await act(async () => deviceTasksStore().update({ showArchived: true, autoCollapseEmptyLanes: true, hideSubtasks: true, showEmptyGroups: false, laneWidth: "wide" }));
+    expect(byLabel(r, "Auto-collapse empty lanes").props["aria-checked"]).toBe(true);
     expect(byLabel(r, "Show the archived lane").props["aria-checked"]).toBe(true);
     expect(bySwitch(r, "Show subtasks").props["aria-checked"]).toBe(false);
     expect(byLabel(r, "Show all").props["aria-checked"]).toBe(false);
@@ -756,7 +760,7 @@ describe("Tasks half of the settings page", () => {
     await act(async () => button(r, "Confirm · Restore the Tasks defaults").props.onPress());
     expect(api.reset).not.toHaveBeenCalled();
     expect(lastSaved(api)).toEqual({ ...STOCK_SETTINGS, board: { ...STOCK_SETTINGS.board, showArchived: false }, enabled: true });
-    expect(deviceTasksStore().snapshot().values).toMatchObject({ showArchived: true, hideSubtasks: false, laneWidth: "default", showEmptyGroups: true });
+    expect(deviceTasksStore().snapshot().values).toMatchObject({ showArchived: true, autoCollapseEmptyLanes: false, hideSubtasks: false, laneWidth: "default", showEmptyGroups: true });
   });
 
   it("the armed reset can be cancelled", async () => {

@@ -1512,7 +1512,9 @@ describe("Tasks search coverage and centred toolbar", () => {
     const open = hostsById(os === "web" ? "desktop-toolbar-more" : "tablet-view")[0]!;
     act(() => open.props.onPress());
     expect(menuOption(BOARD_STRINGS.en.archivedLane.row)).toBeDefined();
-    expect(menuOption(BOARD_STRINGS.en.emptyLanes.collapse)).toBeDefined();
+    if (os === "ios") expect(menuOption(BOARD_STRINGS.en.emptyLanes.collapse)).toBeDefined();
+    if (os === "web") expect(hostsById("empty-lanes-toggle")).toHaveLength(1);
+    expect(hostsById("auto-collapse-empty-lanes")).toHaveLength(1);
     if (os === "web") expect(menuOption(BOARD_STRINGS.en.sidebar.show)).toBeDefined();
     expect(hostsById("toolbar-filters")).toHaveLength(1);
     act(() => hostsById("toolbar-filters")[0]!.props.onPress());
@@ -2096,6 +2098,79 @@ describe("Tasks board, desktop", () => {
     act(() => button().props.onPress());
     expect(rememberedCollapsed("host-1")).toEqual(["running"]);
     expect(hostsById("lane-archived")).toHaveLength(0);
+  });
+
+  it.each(["web", "ios"])("auto-collapses empty lanes on %s without remembering automatic folds", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    act(() => { renderer = TestRenderer.create(screen(false, { agent: "codex" })); });
+    layOut(1600);
+    const toggle = () => hostsById("auto-collapse-empty-lanes")[0]!;
+    expect(toggle().props.accessibilityState.selected).toBe(false);
+    act(() => hostsById("lane-header-running")[0]!.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Collapse lane")[0]!.props.onPress());
+    await act(async () => { toggle().props.onPress(); });
+    expect(toggle().props.accessibilityState.selected).toBe(true);
+    expect(hostsById("lane-header-done")).toHaveLength(0);
+    expect(rememberedCollapsed("host-1")).toEqual(["running"]);
+    act(() => pressable("Expand lane: Done").props.onPress());
+    act(() => { vi.advanceTimersByTime(9999); });
+    expect(hostsById("lane-header-done")).toHaveLength(1);
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(hostsById("lane-header-done")).toHaveLength(0);
+    await act(async () => { toggle().props.onPress(); });
+    expect(hostsById("lane-header-done")).toHaveLength(1);
+    expect(rememberedCollapsed("host-1")).toEqual(["running"]);
+  });
+
+  it("reopens on the first match and cancels a temporary expansion on arrivals or disable", async () => {
+    act(() => { renderer = TestRenderer.create(screen(false)); });
+    layOut(1600);
+    const filter = (provider: string) => act(() => renderer!.root.findByType(DesktopToolbar).props.board.setParams((params: object) => ({ ...params, providers: provider ? [provider] : [] })));
+    const toggle = () => act(async () => { hostsById("auto-collapse-empty-lanes")[0]!.props.onPress(); });
+    const expand = () => act(() => hostsById("empty-lanes-toggle")[0]!.props.onPress());
+    await toggle();
+    filter("codex");
+    expect(hostsById("lane-header-done")).toHaveLength(0);
+    filter("");
+    expect(hostsById("lane-header-done")).toHaveLength(1);
+    filter("codex");
+    expand();
+    filter("");
+    act(() => { vi.advanceTimersByTime(10000); });
+    expect(hostsById("lane-header-done")).toHaveLength(1);
+    filter("codex");
+    expand();
+    await toggle();
+    act(() => { vi.advanceTimersByTime(10000); });
+    expect(hostsById("lane-header-done")).toHaveLength(1);
+  });
+
+  it("waits for settled counts, keeps independent deadlines and reopens on a live arrival", async () => {
+    const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;
+    const original = handle.lanes;
+    const draw = (loading: boolean, cards: TaskCard[]) => {
+      handle.lanes = { ...original, done: { ...original.done, cards, loading }, review: { ...original.review, cards: [] } };
+      act(() => renderer!.update(screen(false)));
+    };
+    try {
+      act(() => { renderer = TestRenderer.create(screen(false)); });
+      layOut(1600);
+      await act(async () => { hostsById("auto-collapse-empty-lanes")[0]!.props.onPress(); });
+      draw(true, []);
+      expect(hostsById("lane-header-done")).toHaveLength(1);
+      draw(false, []);
+      act(() => pressable("Expand lane: Done").props.onPress());
+      act(() => { vi.advanceTimersByTime(4000); });
+      act(() => pressable("Expand lane: " + BOARD_STRINGS.en.lanes.review).props.onPress());
+      act(() => { vi.advanceTimersByTime(6000); });
+      expect(hostsById("lane-header-done")).toHaveLength(0);
+      expect(hostsById("lane-header-review")).toHaveLength(1);
+      draw(false, original.done.cards.slice(0, 1));
+      expect(hostsById("lane-header-done")).toHaveLength(1);
+      act(() => { vi.advanceTimersByTime(4000); });
+      expect(hostsById("lane-header-review")).toHaveLength(0);
+    } finally {
+      handle.lanes = original;
+    }
   });
 
   it("disables the empty-lane switch when every displayed lane has cards", () => {
@@ -5741,7 +5816,7 @@ describe("Tasks board, lane widths", () => {
     const lay = (node: ReactTestInstance, width: number) => act(() => node.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height: 28 } } }));
     expect(inline()).toHaveLength(0);
     expect(hostsById("lane-width-label")).toHaveLength(0);
-    expect(end().findAll((node) => typeof node.type === "string" && hostParentOf(node) === end()).indexOf(laneControl())).toBe(4);
+    expect(end().findAll((node) => typeof node.type === "string" && hostParentOf(node) === end()).indexOf(laneControl())).toBe(5);
     lay(controls(), 500);
     lay(group(), 1000);
     lay(end(), 650);
@@ -5765,7 +5840,7 @@ describe("Tasks board, lane widths", () => {
     expect(laneChildren.indexOf(label())).toBeLessThan(laneChildren.indexOf(inline()[0]!));
     const endGroups = () => end().findAll((node) => typeof node.type === "string" && hostParentOf(node) === end());
     expect(endGroups().filter((node) => node.props.testID).map((node) => node.props.testID)).toEqual([
-      "empty-lanes-toggle", "subtasks-toggle", "archived-lane-toggle", "board-switches-divider",
+      "auto-collapse-empty-lanes", "empty-lanes-toggle", "subtasks-toggle", "archived-lane-toggle", "board-switches-divider",
       "lane-width-control", "lane-width-divider", "done-window", "done-window-divider",
     ]);
     for (const id of ["board-switches-divider", "lane-width-divider", "done-window-divider"]) {
@@ -5776,7 +5851,7 @@ describe("Tasks board, lane widths", () => {
     expect(choices().map((node) => node.props.accessibilityLabel)).toEqual([strings.laneWidth.names.narrow, strings.laneWidth.names.default, strings.laneWidth.names.wide]);
     expect(choices().map((node) => node.findByType(LaneWidthMark).props.laneWidth)).toEqual(["narrow", "default", "wide"]);
     expect(choices().map((node) => node.props.accessibilityState.selected)).toEqual([false, true, false]);
-    expect(end().findAll((node) => typeof node.type === "string" && hostParentOf(node) === end()).indexOf(laneControl())).toBe(4);
+    expect(end().findAll((node) => typeof node.type === "string" && hostParentOf(node) === end()).indexOf(laneControl())).toBe(5);
     expect(StyleSheet.flatten(inline()[0]!.props.style).height).toBe(Math.round(28 * Math.max(1, base / 14)));
     await act(async () => choices()[2]!.props.onPress());
     expect(deviceTasksStore().snapshot().values?.laneWidth).toBe("wide");
@@ -6931,18 +7006,19 @@ describe("Tasks board, tablet filters", () => {
     expect(StyleSheet.flatten(bar.props.style)).toMatchObject({ height: Math.round(40 * Math.max(1, base / 14)), flexDirection: "row", flexShrink: 0 });
     expect(StyleSheet.flatten(hostsById("tablet-toolbar-end")[0]!.props.style).gap).toBe(0);
     const frames = measureHostTree(bar, { width });
-    const actions = ["subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"].map((id) => frames.get(hostsById(id)[0]!)!);
+    const actions = ["auto-collapse-empty-lanes", "subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"].map((id) => frames.get(hostsById(id)[0]!)!);
     for (let index = 1; index < actions.length; index++) {
       expect(actions[index]!.left - (actions[index - 1]!.left + actions[index - 1]!.width)).toBeCloseTo(0, 4);
     }
-    expect(Math.abs(width - (actions[3]!.left + actions[3]!.width) - 6)).toBeLessThan(0.5);
+    expect(Math.abs(width - (actions[4]!.left + actions[4]!.width) - 6)).toBeLessThan(0.5);
     const buttons = bar.findAll((n) => (n.type as unknown) === "Pressable" && n.props.testID !== "search-full-conversation-toggle");
     for (const button of buttons) {
       const style = StyleSheet.flatten(button.props.style);
       expect(style.height).toBe(Math.round(32 * Math.max(1, base / 14)));
       expect(style.width).toBe(Math.round(32 * Math.max(1, base / 14)));
       expect(style.borderRadius).toBe(style.height / 2);
-      const icon = button.find((node) => button.props.testID === "sidebar-switch" ? typeof node.type === "string" && node.props.testID === "panel-mark" : (node.type as unknown) === "Icon");
+      const mark = button.props.testID === "sidebar-switch" ? "panel-mark" : button.props.testID === "auto-collapse-empty-lanes" ? "auto-collapse-mark" : null;
+      const icon = button.find((node) => mark ? typeof node.type === "string" && node.props.testID === mark : (node.type as unknown) === "Icon");
       expect(StyleSheet.flatten(hostParentOf(icon)!.props.style)).toMatchObject({ width: 18, height: 18 });
     }
     const filters = hostsById("toolbar-filters")[0]!;
@@ -6969,7 +7045,7 @@ describe("Tasks board, tablet filters", () => {
     layOut(width);
     const end = () => hostsById("tablet-toolbar-end")[0]!;
     const order = () => end().findAll((node) => (node.type as unknown) === "Pressable").map((node) => node.props.testID);
-    const expected = ["subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"];
+    const expected = ["auto-collapse-empty-lanes", "subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"];
     expect(order()).toEqual(expected);
     // View owns layout and the board's visibility switches; empty groups stay with the filters.
     act(() => hostsById("tablet-view")[0]!.props.onPress());
@@ -7047,7 +7123,7 @@ describe("Tasks board, tablet filters", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     await act(async () => { renderer = TestRenderer.create(screen(false)); });
     layOut(1200);
-    expect(hostsById("tablet-toolbar-end")[0]!.findAll((n) => (n.type as unknown) === "Pressable").map((n) => n.props.testID)).toEqual(["subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"]);
+    expect(hostsById("tablet-toolbar-end")[0]!.findAll((n) => (n.type as unknown) === "Pressable").map((n) => n.props.testID)).toEqual(["auto-collapse-empty-lanes", "subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"]);
     expect(hostsById("subtasks-toggle")[0]!.props.accessibilityState.selected).toBe(true);
     expect(StyleSheet.flatten(hostsById("subtasks-toggle")[0]!.props.style).backgroundColor).toBe("transparent");
     expect(hostsById("subtasks-toggle")[0]!.find((n) => (n.type as unknown) === "Icon").props.color).toBe("#1b1b1f");
@@ -7395,7 +7471,7 @@ describe("Tasks board, tablet filters", () => {
     const archived = () => renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "toolbar-archived");
     // The folded web header keeps the filter bar's order: empty lanes, then the archived lane, then the filters.
     const header = renderer!.root.findByType(DesktopToolbar).findAll((node) => (node.type as unknown) === "Pressable" && node.props.testID !== "sidebar-switch");
-    expect(header.map((node) => node.props.testID)).toEqual(["desktop-search-toggle", "empty-lanes-toggle", "toolbar-archived", "toolbar-filters", "desktop-toolbar-more"]);
+    expect(header.map((node) => node.props.testID)).toEqual(["desktop-search-toggle", "auto-collapse-empty-lanes", "empty-lanes-toggle", "toolbar-archived", "toolbar-filters", "desktop-toolbar-more"]);
     expect(textOf(archived())).toBe("");
     expect(archived().find((node) => (node.type as unknown) === "Icon").props.name).toBe("Archive");
     expect(hostsById("archived-lane-toggle")).toHaveLength(0);
@@ -7431,7 +7507,7 @@ describe("Tasks board, tablet filters", () => {
     });
     layOut(width);
     const end = hostsById("tablet-toolbar-end")[0]!.findAll((node) => (node.type as unknown) === "Pressable").map((node) => node.props.testID);
-    expect(end).toEqual(["subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"]);
+    expect(end).toEqual(["auto-collapse-empty-lanes", "subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"]);
     expect(hostsById("toolbar-archived")).toHaveLength(0);
     act(() => hostsById("tablet-view")[0]!.props.onPress());
     const item = () => hostsById("tablet-view-menu")[0]!.find((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem") && textOf(node).startsWith("Show the archived lane"));

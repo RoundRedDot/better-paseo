@@ -64,6 +64,8 @@ export interface BoardController {
   laneWidth: LaneWidth;
   /** Saves the lane width on this device only; its settings page follows it. */
   setLaneWidth(width: LaneWidth): void;
+  autoCollapseEmptyLanes: boolean;
+  setAutoCollapseEmptyLanes(on: boolean): void;
   /** The archived lane is shown: this device's preference. */
   showArchived: boolean;
   /** Saves the archived-lane preference on this device only. */
@@ -705,6 +707,9 @@ export function useBoard(
     ];
   }, [hostFilterShown, configuredHosts, hostId, props.host.label, rawParams.hosts, hostBadges, allHosts.offBoard]);
   const hostsControl = useMemo(() => ({ options: hostOptions, merged: allHosts.merged }), [hostOptions, allHosts.merged]);
+  const setAutoCollapseEmptyLanes = useCallback((on: boolean) => {
+    void updateDevice({ autoCollapseEmptyLanes: on }).catch(() => latest.current.toast.error(latest.current.strings.emptyLanes.saveFailed));
+  }, [updateDevice]);
   const setShowEmptyGroups = useCallback((on: boolean) => {
     void updateDevice({ showEmptyGroups: on }).catch(() => latest.current.toast.error(latest.current.strings.emptyGroups.saveFailed));
   }, [updateDevice]);
@@ -1008,6 +1013,8 @@ export function useBoard(
     setShowArchived,
     showEmptyGroups,
     setShowEmptyGroups,
+    autoCollapseEmptyLanes: settings.board.autoCollapseEmptyLanes,
+    setAutoCollapseEmptyLanes,
     params,
     scope,
     setParams,

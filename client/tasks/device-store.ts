@@ -1,7 +1,7 @@
 import { LANE_WIDTHS, SIDEBAR_COUNTS, type SidebarCount, type TasksSettings } from "../../shared/tasks-settings";
 import { DEFAULT_OPEN_TASKS_SHORTCUT, validTasksShortcut } from "./shortcut-model";
 
-export const DEVICE_BOARD_FIELDS = ["hideSubtasks", "showArchived", "showEmptyGroups", "laneWidth"] as const;
+export const DEVICE_BOARD_FIELDS = ["hideSubtasks", "showArchived", "showEmptyGroups", "autoCollapseEmptyLanes", "laneWidth"] as const;
 export const CARD_TITLE_LINE_COUNTS = ["1", "2", "3", "4", "all"] as const;
 const DEVICE_PREFERENCE_FIELDS = [...DEVICE_BOARD_FIELDS, "titleLines", "openShortcut", "sidebarCount", "sidebarOverview"] as const;
 export type CardTitleLineCount = (typeof CARD_TITLE_LINE_COUNTS)[number];
@@ -27,6 +27,7 @@ export function deviceBoardPreferences(board: TasksSettings["board"], sidebarCou
   return {
     hideSubtasks: board.hideSubtasks,
     showArchived: board.showArchived,
+    autoCollapseEmptyLanes: board.autoCollapseEmptyLanes,
     showEmptyGroups: board.showEmptyGroups,
     laneWidth: board.laneWidth,
     titleLines: DEFAULT_CARD_TITLE_LINES,
@@ -41,6 +42,7 @@ function decode(raw: string): DeviceBoardPreferences {
     !value ||
     typeof value.hideSubtasks !== "boolean" ||
     typeof value.showArchived !== "boolean" ||
+    (value.autoCollapseEmptyLanes !== undefined && typeof value.autoCollapseEmptyLanes !== "boolean") ||
     typeof value.showEmptyGroups !== "boolean" ||
     !LANE_WIDTHS.includes(value.laneWidth!) ||
     (value.titleLines !== undefined && !CARD_TITLE_LINE_COUNTS.includes(value.titleLines)) ||
@@ -53,6 +55,7 @@ function decode(raw: string): DeviceBoardPreferences {
   return {
     hideSubtasks: value.hideSubtasks,
     showArchived: value.showArchived,
+    autoCollapseEmptyLanes: value.autoCollapseEmptyLanes ?? false,
     showEmptyGroups: value.showEmptyGroups,
     laneWidth: value.laneWidth!,
     titleLines: value.titleLines ?? DEFAULT_CARD_TITLE_LINES,
@@ -66,7 +69,7 @@ function decode(raw: string): DeviceBoardPreferences {
 export function sharedTasksSettings(next: TasksSettings, saved: TasksSettings): TasksSettings {
   return {
     ...next,
-    board: { ...next.board, hideSubtasks: saved.board.hideSubtasks, showArchived: saved.board.showArchived, showEmptyGroups: saved.board.showEmptyGroups, laneWidth: saved.board.laneWidth },
+    board: { ...next.board, hideSubtasks: saved.board.hideSubtasks, showArchived: saved.board.showArchived, autoCollapseEmptyLanes: saved.board.autoCollapseEmptyLanes, showEmptyGroups: saved.board.showEmptyGroups, laneWidth: saved.board.laneWidth },
     sidebar: saved.sidebar,
   };
 }

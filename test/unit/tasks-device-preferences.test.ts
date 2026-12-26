@@ -53,8 +53,8 @@ describe("device Tasks preferences", () => {
     second.load(defaults);
     const listener = vi.fn();
     const unsubscribe = first.subscribe(listener);
-    await first.update({ showArchived: false, showEmptyGroups: false, hideSubtasks: true, laneWidth: "narrow" });
-    expect(first.snapshot().values).toEqual({ ...defaults, showArchived: false, showEmptyGroups: false, hideSubtasks: true, laneWidth: "narrow", titleLines: "2" });
+    await first.update({ showArchived: false, showEmptyGroups: false, autoCollapseEmptyLanes: true, hideSubtasks: true, laneWidth: "narrow" });
+    expect(first.snapshot().values).toEqual({ ...defaults, showArchived: false, showEmptyGroups: false, autoCollapseEmptyLanes: true, hideSubtasks: true, laneWidth: "narrow", titleLines: "2" });
     expect(second.snapshot().values).toEqual(defaults);
     expect(listener).toHaveBeenCalledTimes(1);
     unsubscribe();
@@ -64,7 +64,7 @@ describe("device Tasks preferences", () => {
   });
 
   it("strips every device edit from a save of unrelated shared settings", () => {
-    const next = { ...DEFAULT_TASKS_SETTINGS, board: { ...DEFAULT_TASKS_SETTINGS.board, hideSubtasks: true, showArchived: false, showEmptyGroups: false, laneWidth: "wide" as const, doneWindow: "7d" as const } };
+    const next = { ...DEFAULT_TASKS_SETTINGS, board: { ...DEFAULT_TASKS_SETTINGS.board, hideSubtasks: true, showArchived: false, showEmptyGroups: false, autoCollapseEmptyLanes: true, laneWidth: "wide" as const, doneWindow: "7d" as const } };
     expect(sharedTasksSettings(next, DEFAULT_TASKS_SETTINGS)).toEqual({ ...DEFAULT_TASKS_SETTINGS, board: { ...DEFAULT_TASKS_SETTINGS.board, doneWindow: "7d" } });
   });
 

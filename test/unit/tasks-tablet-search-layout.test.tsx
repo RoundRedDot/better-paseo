@@ -71,7 +71,7 @@ it.each((["ios", "android"] as const).flatMap((os) => [408, 574, 802, 1024].flat
     const check = () => {
       const frames = layout();
       const bar = frames.get(hosts("tablet-toolbar")[0]!)!;
-      for (const id of ["tablet-toolbar-total", "subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"]) for (const host of hosts(id)) inside(frames.get(host)!, bar);
+      for (const id of ["tablet-toolbar-total", "auto-collapse-empty-lanes", "subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"]) for (const host of hosts(id)) inside(frames.get(host)!, bar);
       const field = hosts("tablet-toolbar-search")[0];
       const chip = hosts("search-query-chip")[0];
       expect(Boolean(field)).not.toBe(Boolean(chip));
@@ -150,7 +150,7 @@ it("removes inline loading controls when loading completes without adding a stat
 function checkControls(width: number) {
   const frames = measureHostTree(hosts("fixture")[0]!, { width });
   const root = frames.get(hosts("fixture")[0]!)!;
-  const controls = ["search-query-edit", "search-coverage-loaded", "search-cancel-toggle", "tablet-toolbar-total", "tablet-search-toggle", "tablet-search-clear", "tablet-search-close", "subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch", "search-full-conversation-toggle"].flatMap(hosts);
+  const controls = ["search-query-edit", "search-coverage-loaded", "search-cancel-toggle", "tablet-toolbar-total", "tablet-search-toggle", "tablet-search-clear", "tablet-search-close", "auto-collapse-empty-lanes", "subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch", "search-full-conversation-toggle"].flatMap(hosts);
   for (const chip of hosts("search-query-chip")) controls.push(chip.find((node) => typeof node.type === "string" && node.props.accessibilityRole === "button" && node.props.testID !== "search-query-edit"));
   for (const failure of hosts("search-history-failure")) controls.push(failure.find((node) => typeof node.type === "string" && node.props.accessibilityRole === "button"));
   for (const control of controls) inside(frames.get(control)!, root);

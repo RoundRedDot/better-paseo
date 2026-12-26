@@ -19,6 +19,7 @@ import { CascadeMenu, MenuBoundsContext } from "../../ui/menu/cascade-menu";
 import { MENU_EDGE, menuWidth, type MenuItem, type MenuSection } from "../../ui/menu/menu-model";
 import { LABEL_GAP, nextBarLayout, type BarBoxes, type BarLayout, type Box } from "./label-fit";
 import type { BoardController } from "./use-board";
+import { AutoCollapseMark } from "./auto-collapse-mark";
 import { LaneWidthMark } from "./lane-width-mark";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { useSwitchSpace } from "../../ui/use-switch-space";
@@ -167,11 +168,10 @@ function DesktopToolbarView(props: {
   const openSettings = tasksSettingsOpener();
   const updateAvailable = useUpdateIndicator(board.hostId, board.visible);
   const updateLabel = SETTINGS_STRINGS[useTasksLanguage()].versionBadge;
-  const actionCount = (props.filters ? 4 : 1) + Number(!!props.sidebar);
-  const compactActions = actionWidth > 0 && actionWidth < actionCount * roundButtonSize(scale) + (1 + Number(!!props.sidebar) + Number(!!props.filters)) * (toolbarButtonSize(scale) - roundButtonSize(scale)) + (actionCount - 1) * TOOLBAR_GAP;
+  const actionCount = (props.filters ? 5 : 1) + Number(!!props.sidebar);
+  const compactActions = actionWidth > 0 && actionWidth < actionCount * roundButtonSize(scale) + (1 + Number(!!props.sidebar) + 2 * Number(!!props.filters)) * (toolbarButtonSize(scale) - roundButtonSize(scale)) + (actionCount - 1) * TOOLBAR_GAP;
   const moreItems: MenuSection["items"] = [
     ...(compactActions && props.filters ? [
-      { key: "empty", label: props.emptyLanes.collapsed ? strings.emptyLanes.expand : strings.emptyLanes.collapse, disabled: props.emptyLanes.disabled, onSelect: props.emptyLanes.onToggle },
       { key: "archived", label: strings.archivedLane.row, shortcut: "⇧A", checked: board.showArchived, onSelect: () => board.setShowArchived(!board.showArchived) },
     ] : []),
     { key: "empty-groups", label: board.showEmptyGroups ? strings.emptyGroups.hide : strings.emptyGroups.show, icon: board.showEmptyGroups ? "EyeOff" : "Eye", shortcut: "G", onSelect: () => board.setShowEmptyGroups(!board.showEmptyGroups) },
@@ -271,7 +271,8 @@ function DesktopToolbarView(props: {
       <View testID="desktop-toolbar-total" pointerEvents="none" style={{ flexShrink: 0, alignItems: "center" }}>
         <RollingTotal board={board} style={{ fontSize: F.base, fontWeight: "600", color: colors.foreground, fontVariant: ["tabular-nums"] }} />
       </View>
-      <View testID="desktop-toolbar-end" onLayout={(event) => setActionWidth(event.nativeEvent.layout.width)} style={{ flex: 1, flexBasis: 0, minWidth: 0, flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: TOOLBAR_GAP }}>
+      <View testID="desktop-toolbar-end" onLayout={(event) => setActionWidth(event.nativeEvent.layout.width)} style={{ flex: 1, flexBasis: 0, minWidth: 0, flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: compactActions && props.filters ? 0 : TOOLBAR_GAP }}>
+      {props.filters && compactActions ? <LaneButtons board={board} emptyLanes={props.emptyLanes} theme={theme} /> : null}
       {compactActions ? (
         <>
           {props.filters ? <RoundButton icon="Filter" label={strings.filters} theme={theme} badge={props.filters.count} onPress={props.filters.onPress} size={roundButtonSize(scale)} iconSize={roundIconSize(scale)} testID="toolbar-filters" /> : null}
@@ -295,7 +296,7 @@ function DesktopToolbarView(props: {
       ) : null}
       {props.filters ? (
         <>
-          <EmptyLanesButton emptyLanes={props.emptyLanes} strings={strings} theme={theme} />
+          <LaneButtons board={board} emptyLanes={props.emptyLanes} theme={theme} />
           <RoundButton
             icon="Archive"
             label={strings.archivedLane.row}
@@ -363,6 +364,24 @@ function ToolbarSearchReveal(props: { visible: boolean; width?: number; children
   >
     <View style={{ width: props.width ?? "100%", flexDirection: "row", alignItems: "center" }}>{props.children}</View>
   </Animated.View>;
+}
+
+function LaneButtons({ board, emptyLanes, theme }: { board: BoardController; emptyLanes: EmptyLanes; theme: PluginTheme }) {
+  const scale = useTasksFontScale();
+  const enabled = board.autoCollapseEmptyLanes;
+  const label = board.strings.emptyLanes.auto;
+  return (
+    <>
+      <RoundButton
+        icon="Columns2" iconContent={<AutoCollapseMark enabled={enabled} theme={theme} size={actionIconSize(scale)} />}
+        label={label} tip={label} selected={enabled} quietOutline theme={theme}
+        size={toolbarButtonSize(scale)} testID="auto-collapse-empty-lanes"
+        style={enabled ? { borderRadius: toolbarButtonSize(scale) / 2, backgroundColor: theme.colors.surface1 } : undefined}
+        onPress={() => board.setAutoCollapseEmptyLanes(!enabled)}
+      />
+      <EmptyLanesButton emptyLanes={emptyLanes} strings={board.strings} theme={theme} />
+    </>
+  );
 }
 
 /** Folds the empty lanes to slim strips, or opens them again. */
@@ -719,7 +738,7 @@ function DesktopFilterBarView(props: {
       <View testID="filter-bar-end" pointerEvents="box-none" onLayout={fit.box("end")} style={{ flexShrink: tablet ? 0 : 1, maxWidth: "100%", marginLeft: "auto", height: toolbarButtonSize(scale), flexDirection: "row", alignItems: "center", gap: TOOLBAR_GAP, zIndex: menu === "sort" || menu === "laneWidth" ? 2 : 1 }}>
         {tablet ? null : (
           <>
-            {props.emptyLanes ? <EmptyLanesButton emptyLanes={props.emptyLanes} strings={strings} theme={theme} /> : null}
+            {props.emptyLanes ? <LaneButtons board={board} emptyLanes={props.emptyLanes} theme={theme} /> : null}
             {subtasksSwitch}
             {archivedSwitch}
             {compact ? null : <Divider theme={theme} testID="board-switches-divider" />}

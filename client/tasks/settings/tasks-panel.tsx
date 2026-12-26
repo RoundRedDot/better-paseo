@@ -319,6 +319,19 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
             look={look}
             first
           />
+          <SettingRow
+            title={strings.autoCollapseEmptyLanes}
+            description={strings.autoCollapseHint}
+            control={
+              <Toggle
+                value={settings.values.board.autoCollapseEmptyLanes}
+                onChange={(next) => void commit({ ...settings.values, board: { ...settings.values.board, autoCollapseEmptyLanes: next } })}
+                label={strings.autoCollapseEmptyLanes}
+                look={look}
+              />
+            }
+            look={look}
+          />
         </Group>
       ) : null}
       <FormNotes form={form} strings={strings} look={look} />
