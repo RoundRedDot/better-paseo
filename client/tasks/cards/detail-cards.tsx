@@ -513,16 +513,11 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
         </Text>
       </HoverControl>
     ) : null;
-    const interactive = !props.compact && !props.touch;
     const chat = props.chat?.preview && chatHost ? (
-      <DetailChat interactive={interactive} theme={props.theme} card={card} hostId={chatHost} tokens={tokens} zh={props.language === "zh"} phone={!!props.compact}
+      <DetailChat theme={props.theme} card={card} hostId={chatHost} tokens={tokens} zh={props.language === "zh"} phone={!!props.compact}
         onBack={() => props.chat?.setPreview(false)} onOpen={props.onOpen} />
     ) : null;
     const sidebarChat = !props.compact && chat;
-    const openFromPreview: TaskDetailCardsProps["onOpen"] = props.onOpen && ((...args) => {
-      props.chat?.setPreview(false);
-      props.onOpen?.(...args);
-    });
     const messages: DetailSection[] = order.filter((section) => section === "prompt" || section === "human" || section === "message");
     // Info mounts on its first visit, then stays. Mounted with the card, the
     // hidden page took about a third of a touch card's render on an Android
@@ -649,7 +644,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
         )}
         </SummaryBody>
         {sidebarChat}
-        {props.actions !== false && !(sidebarChat && interactive) && (!questionInHeader || sidebarChat) ? (
+        {props.actions !== false && !sidebarChat && !questionInHeader ? (
           <SheetFoot card={tabletSheet ? undefined : { background: tokens.card.background, border: tokens.card.border, radius: DETAIL_CARD.radius }}>
             <View testID="detail-action-bar-frame" style={{ paddingBottom: tabletSheet && Platform.OS === "android" ? 6 : 10 }}>
               <EdgeActionBar
@@ -660,10 +655,6 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
                 horizontalInset={tabletSheet ? SHEET_SURFACE_PADDING : m === SHEET_CARD ? undefined : m.padH}
                 smallTablet={tabletSheet && Platform.OS === "android"}
                 onClose={props.onSheetClose}
-                onOpen={sidebarChat ? openFromPreview : props.onOpen}
-                // The embedded conversation already renders its own permission prompts.
-                permissionButtons={sidebarChat ? undefined : props.permissionButtons}
-                contentUnder={sidebarChat ? false : undefined}
               />
             </View>
           </SheetFoot>

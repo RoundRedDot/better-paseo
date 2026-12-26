@@ -914,11 +914,11 @@ Select a file link in the details sidebar to open a bottom drawer. Drag to resiz
 it to return to the card. Remote files load from the task’s host.
 The summary and file preview menus omit Quote and Add to chat.
 
-On desktop and web, open the full conversation from **Messages** in the sidebar to reply with
+On desktop, web, phones and tablets, open the full conversation from **Messages** to reply with
 Paseo’s composer. Opening the conversation can mark the task as read. **Open conversation** in
 the header takes you to the agent tab. Hosts supporting the shortcut also show it in the top right
 of the composer. Escape can interrupt a running agent, so use **← Messages** to return to the
-summary. Phones and tablets keep the read-only preview.
+summary.
 
 ### By screen size
 
