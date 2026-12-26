@@ -660,7 +660,7 @@ describe("a real ExitPlanMode request on the board", () => {
         const controls = hostsById("detail-question-controls")[0]!;
         // Only the tablet sheet adds Close: the sidebar's corner and the phone sheet's header close those.
         expect(controls.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button").map((node) => node.props.testID)).toEqual(
-          surface === "tablet sheet" ? ["detail-bar-open", "detail-bar-close"] : ["detail-bar-open"],
+          surface === "tablet sheet" ? ["detail-chat-open", "detail-bar-open", "detail-bar-close"] : ["detail-chat-open", "detail-bar-open"],
         );
       }
       const implement = mounted.answers.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Implement");
@@ -2791,18 +2791,10 @@ describe("Tasks board, desktop", () => {
     expect(hostsById("detail-chat")).toHaveLength(0);
     const open = hostsById("detail-chat-open")[0]!;
     expect(open.props.dataSet?.bctip).toBe(phone ? undefined : "View full conversation");
-    const button = StyleSheet.flatten(open.props.style);
-    expect(button).toMatchObject({ minHeight: 32, marginTop: 6, marginBottom: 12 });
-    expect(button.minHeight + open.props.hitSlop.top + open.props.hitSlop.bottom).toBe(44);
-    if (!phone) {
-      const tokens = taskTokens(theme);
-      const fill = () => StyleSheet.flatten(open.props.style).backgroundColor;
-      expect(fill()).toBe("transparent");
-      act(() => open.props.onHoverIn());
-      expect(fill()).toBe(hoverFill(tokens.card.background, tokens.foreground, true, false));
-      act(() => open.props.onHoverOut());
-      expect(fill()).toBe("transparent");
-    }
+    expect(open.props.accessibilityLabel).toBe("View full conversation");
+    const outline = StyleSheet.flatten(open.props.style);
+    if (phone) expect(outline.borderColor).toBe(taskTokens(theme).card.buttonBorder);
+    else expect(outline.boxShadow).toContain(taskTokens(theme).card.buttonBorder);
     await act(async () => open.props.onPress());
     expect(hostsById("detail-chat")[0]!.props).toMatchObject({ hostId: "host-1", agentId: "sample-running", composer: { controls: "all" } });
     expect(hostsById("detail-chat-page")[0]!.props.dataSet?.bcdetailchat).toBe(phone ? undefined : "");
@@ -2849,6 +2841,10 @@ describe("Tasks board, desktop", () => {
     layOut(width);
     const row = cards().find((node) => node.props.card.id === "sample-running")!;
     await act(async () => row.props.onSelect(row.props.card));
+    const bar = hostsById("detail-action-bar")[0]!;
+    const ids = bar.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button").map((node) => node.props.testID);
+    expect(hostsById("detail-chat-open")).toHaveLength(1);
+    expect(ids[ids.indexOf("detail-bar-open") - 1]).toBe("detail-chat-open");
     await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
     const header = hostsById("detail-chat-open-tab")[0]!.props;
     const action = hostsById("detail-chat")[0]!.props.composer.openInTab;
@@ -4137,7 +4133,7 @@ describe("Tasks board, desktop", () => {
       expect(hostsById("detail-action-bar")).toHaveLength(0);
       const controls = hostsById("detail-question-controls");
       expect(controls).toHaveLength(1);
-      expect(controls[0]!.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button").map((node) => node.props.testID)).toEqual(["detail-bar-open", "detail-bar-close"]);
+      expect(controls[0]!.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button").map((node) => node.props.testID)).toEqual(os === "web" ? ["detail-bar-open", "detail-bar-close"] : ["detail-chat-open", "detail-bar-open", "detail-bar-close"]);
       const section = hostsById("detail-question-section");
       expect(section).toHaveLength(1);
       expect(StyleSheet.flatten(section[0]!.props.style).borderTopWidth).toBe(0.5);
@@ -9026,7 +9022,7 @@ describe("Tasks board, phone", () => {
     // As a question's: Open above the request's section, Allow and Deny inside it.
     expect(hostsById("detail-action-bar")).toHaveLength(0);
     const controls = hostsById("detail-question-controls")[0]!;
-    expect(controls.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button").map((node) => node.props.testID)).toEqual(["detail-bar-open"]);
+    expect(controls.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button").map((node) => node.props.testID)).toEqual(["detail-chat-open", "detail-bar-open"]);
     const answers = hostsById("detail-permission-actions")[0]!.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button");
     expect(answers.map((node) => node.props.accessibilityLabel)).toEqual(["Allow", "Deny"]);
     expect(openAgent).not.toHaveBeenCalled();

@@ -1575,6 +1575,34 @@ describe("phone card action bar under native (Yoga) layout", () => {
     },
   );
 
+  it.each((["ios", "android", "web"] as const).flatMap((os) => [296, 390, 520].flatMap((width) => [1, 1.35, 1.8].flatMap((scale) => (["zh", "en"] as const).map((language) => [os, width, scale, language] as const)))))(
+    "fits conversation preview beside Open on %s at %ipt, text scale %f, %s",
+    async (os, width, textScale, language) => {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+      const sheet = os !== "web" && width === 520;
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(TasksTypographyScale, { factor: textScale, children: React.createElement(DetailActionBar, {
+          card: sample("sample-running"), theme: THEME as never, language, strings: BOARD_STRINGS[language].sidebar,
+          sidebar: sheet || os === "web", onOpen() {}, onClose: sheet ? () => {} : undefined,
+          chat: { host: "host-1", preview: false, setPreview() {} }, stop: { phase: "idle", onPress() {} },
+        }) }));
+      });
+      const bar = () => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-action-bar");
+      const frames = await settleHostLayout(bar, { width, textScale });
+      const items = hostChildren(bar());
+      const chat = items.find((item) => item.props.testID === "detail-chat-open")!;
+      expect(items[items.indexOf(chat) + 1]!.props.testID).toBe("detail-bar-open");
+      if (width >= 390 && textScale === 1 && language === "zh") expect(labelsOf(chat).map((node) => node.children.join(""))).toContain("查看完整对话");
+      const box = frames.get(bar())!;
+      for (const item of items) {
+        const frame = frames.get(item)!;
+        expect(frame.left).toBeGreaterThanOrEqual(box.left);
+        expect(frame.left + frame.width).toBeLessThanOrEqual(box.left + box.width + 0.5);
+        expect(frame.top).toBeCloseTo(frames.get(chat)!.top, 0);
+      }
+    },
+  );
+
   it.each((["ios", "android"] as const).flatMap((os) => [300, 340, 500].flatMap((width) => [1, 1.35, 1.8].flatMap((scale) => (["zh", "en"] as const).map((language) => [os, width, scale, language] as const)))))(
     "fits a review task's Mark read, Archive, Open and Close in the sheet bar on %s at %ipt, text scale %f, %s",
     async (os, width, textScale, language) => {

@@ -63,7 +63,10 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       const open = page.getByTestId("detail-chat-open");
       await open.waitFor({ timeout: 12_000 });
       expect(await chat.count()).toBe(0);
-      await open.scrollIntoViewIfNeeded();
+      const bar = page.getByTestId("detail-action-bar");
+      expect(await bar.getByTestId("detail-chat-open").count()).toBe(1);
+      const background = () => open.evaluate((node) => getComputedStyle(node).backgroundColor);
+      const rest = await background();
       await capture("summary");
       await open.hover();
       const openTip = page.getByTestId("board-tip").filter({ hasText: "View full conversation" });
@@ -71,8 +74,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await page.mouse.move(0, 0);
       await openTip.waitFor({ state: "hidden", timeout: 3000 });
       if (desktop) {
-        const background = () => open.evaluate((node) => getComputedStyle(node).backgroundColor);
-        const rest = await background();
+        await expect.poll(background).toBe(rest);
         const frame = await open.boundingBox();
         await open.hover();
         await expect.poll(background).not.toBe(rest);
@@ -81,7 +83,6 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await page.mouse.move(0, 0);
         await expect.poll(background).toBe(rest);
       }
-      const bar = page.getByTestId("detail-action-bar");
       const originalBar = desktop ? await bar.boundingBox() : null;
       await open.click();
       await chat.getByText(desktop ? /Export ready/ : /Indexing/).first().waitFor({ timeout: 15_000 });
@@ -205,11 +206,8 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await page.getByTestId(`task-card-${running}`).getByTestId("task-card-title").click();
         await page.getByTestId("detail-title").filter({ hasText: "Build index" }).waitFor();
         const stop = bar.getByTestId("detail-bar-stop");
-        // useActionFit starts at the square icon width until it measures the label.
-        await expect.poll(() => stop.evaluate((node) => {
-          const style = getComputedStyle(node);
-          return parseFloat(style.minWidth) > parseFloat(style.height);
-        })).toBe(true);
+        // Narrow toolbars may show just the Stop icon.
+        await stop.waitFor();
         const stopFrame = await stop.boundingBox();
         expect(stopFrame).not.toBeNull();
         await open.click();
@@ -220,7 +218,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await back.click();
         await expect.poll(() => stop.boundingBox()).toEqual(stopFrame);
         await stop.click();
-        await stop.getByText(/Confirm/i).waitFor({ timeout: 3000 });
+        await expect.poll(() => stop.getAttribute("aria-label")).toMatch(/Confirm/i);
         const pending = await client.api.agents.create({
           config: { provider: "bp-lanes/lanes" }, cwd, title: "Check files", prompt: "hold:300 ask",
         });
@@ -244,38 +242,35 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await page.getByTestId("detail-title").filter({ hasText: "Long history" }).waitFor();
         await page.getByTestId("detail-prompt-more").waitFor({ timeout: 8000 });
         await page.getByTestId("detail-message-more").filter({ hasText: "Show less" }).waitFor({ timeout: 8000 });
-        // Markdown can grow after two identical scroll reads. Measure both edges
-        // in one frame and move the pointer without Playwright scrolling the link.
-        const bottom = () => open.evaluate((node) => {
-          const scroll = node.closest('[data-testid="detail-tab-messages-scroll"]')!;
-          const rect = node.getBoundingClientRect();
-          return {
-            content: scroll.scrollHeight,
-            viewport: scroll.clientHeight,
-            remaining: scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop,
-            // Measure the link margin independently of the one-pixel scroll tolerance.
-            gap: scroll.firstElementChild!.getBoundingClientRect().bottom - rect.bottom,
-            height: rect.height,
-            x: rect.x + rect.width / 2,
-            y: rect.y + rect.height / 2,
-          };
-        });
+        // Markdown can grow after two identical scroll reads.
+        const messages = page.getByTestId("detail-tab-messages-scroll");
+        const bottom = () => messages.evaluate((scroll) => ({
+          content: scroll.scrollHeight,
+          viewport: scroll.clientHeight,
+          remaining: scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop,
+        }));
         let lastHeight = 0;
         const atMessageEnd = async () => {
-          const { content, viewport, remaining, gap } = await bottom();
+          const { content, viewport, remaining } = await bottom();
           const stable = content === lastHeight;
           lastHeight = content;
-          return stable && content > viewport && Math.abs(remaining) <= 1 && Math.abs(gap - 12) < 0.5;
+          return stable && content > viewport && Math.abs(remaining) <= 1;
         };
         await expect.poll(atMessageEnd, { timeout: 8000, message: "Long history opens at the bottom" }).toBe(true);
-        const center = await bottom();
-        await page.mouse.move(center.x, center.y);
+        const button = bar.getByTestId("detail-bar-open");
+        const frame = (await open.boundingBox())!;
+        const adjacent = (await button.boundingBox())!;
+        expect(frame.y).toBe(adjacent.y);
+        expect(frame.height).toBe(adjacent.height);
+        expect(frame.x + frame.width).toBeLessThanOrEqual(adjacent.x);
+        await messages.evaluate((scroll) => { scroll.scrollTop = 0; });
+        await expect.poll(async () => (await bottom()).remaining).toBeGreaterThan(0);
+        expect(await open.boundingBox()).toEqual(frame);
+        await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
         await expect.poll(() => open.evaluate((node) => node.matches(":hover"))).toBe(true);
-        await capture("bottom");
-        const frame = await bottom();
-        expect(frame.height).toBe(32);
-        expect(frame.gap).toBeCloseTo(12, 0);
-        const button = page.getByTestId("detail-bar-open");
+        await capture("pinned");
+        await messages.evaluate((scroll) => { scroll.scrollTop = scroll.scrollHeight; });
+        await expect.poll(atMessageEnd).toBe(true);
         expect(await button.getAttribute("data-bctip")).toBeNull();
         await open.click();
         await chat.getByText(/Entry 79/).first().waitFor({ timeout: 15_000 });
