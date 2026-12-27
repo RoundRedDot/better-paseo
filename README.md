@@ -29,6 +29,30 @@ The timeline film follows one turn on iPhone from its plan to the reply, steps t
 
 > **Requirement:** Requires Paseo `>=0.20.0`. Install via `paseo plugin install roundreddot/better-paseo` (see [Installation Guide](docs/install.md)).
 
+## What’s new in 1.11.0
+
+### Before you update
+
+- Better Paseo 1.11.0 requires Paseo 0.20.0 or later. Update your app and daemon first if either is older. Existing Tasks board preferences are imported on first use.
+
+### Tasks
+
+- Open a full conversation in task details and reply with the Paseo composer on desktop, web, phones and tablets. Opening the conversation may mark the task as read.
+- View full conversation now sits beside Open in the details toolbar. Both buttons have matching borders, and the chat header now labels the Open conversation button.
+- In the desktop and web Tasks sidebar, quote a reply or add selected text to the conversation. Press O to open the conversation in a tab.
+- Auto-collapse empty lanes is off by default and can be enabled per device. Lanes reopen when a task arrives. If you reopen an empty lane manually, it collapses again after 5 seconds unless a task arrives.
+- On phones and tablets that show task details in a bottom sheet, tapping a card opens the sheet at full height over the toolbar. Tap the close button in the header or the shaded area outside the sheet to dismiss it.
+- Removed extra space below the composer in iOS task conversation previews.
+- Narrow cards keep the pending request count visible even when permission requests contain long paths. Card action buttons on phones also have thinner borders.
+
+### Messages and files
+
+- Hover over or tap a Feishu @mention with an avatar to see a contact card and open the chat in Feishu. The task host supplies the avatar and profile.
+- Review the original options alongside submitted answers to Codex async questions.
+- Toggle translation independently in the raw and rendered views of agent status notifications and reply previews.
+- Fixed an issue where invisible characters before an absolute local path prevented Markdown from recognizing it.
+- Improved spacing between inline link icons and text on Android and added an icon for the Alibaba Cloud Help Center.
+
 ## Highlights
 
 - **Made for phones and pads.** A tap on a row opens it in a bottom drawer on a phone, where two
@@ -144,9 +168,8 @@ plugin treats that session as having a pointer as well.
   in the system dialog. A tap chooses a card for the details. Where the details go depends on the
   board's width: a sidebar beside
   the lanes from 1,020pt (a 13-inch iPad in landscape), a floating panel over them from 784pt, and
-  under 760pt (an 11- or 13-inch iPad in portrait with Paseo's sidebar open) a bottom sheet that
-  leaves the lanes live. The sheet
-  opens at half height, pulls to full, and lays the card out in two columns from 640pt. Below 760pt
+  under 760pt (an 11- or 13-inch iPad in portrait with Paseo's sidebar open) a bottom sheet.
+  Tapping a card opens the sheet at full height. It uses two columns from 640pt. Below 760pt
   the board's header keeps search and the archived-lane switch, and folds the empty-groups switch,
   filters, done window, sort, subtasks switch and lane width into a sheet; the lanes keep their
   width and scroll sideways, from their headers and the gaps between cards as well as from the
@@ -878,10 +901,12 @@ until you choose **Manage in Paseo**. Older clients keep the built-in recorder. 
   focused card's tab, / searches, ] toggles the sidebar, Esc backs out one layer at a time. On the
   focused or selected card, the letters its right-click menu shows run that row without opening
   the menu: A archives (or unarchives), U marks read, N marks unread, R renames, T updates the
-  title, S stops, C/I/W/P copy, O opens the parent's tab, B shows the parent's card, F opens the
+  title, S stops, C/I/W/P copy, O opens the parent's tab when the card has focus, B shows the parent's card, F opens the
   filter rows. Shift+S and Shift+A switch subtasks and the archived lane. `.` or Shift+F10 opens
   the card's menu, Space shows or hides its details, E folds or unfolds the empty lanes, G switches
   groups with no tasks and `,` opens the Tasks settings.
+- **Auto-collapse empty lanes** is off by default. Set it in Tasks settings, the desktop toolbar
+  or the tablet view menu. The choice applies only to this device.
 
 ### Card details
 
@@ -914,8 +939,8 @@ Select a file link in the details sidebar to open a bottom drawer. Drag to resiz
 it to return to the card. Remote files load from the task’s host.
 The summary and file preview menus omit Quote and Add to chat.
 
-On desktop, web, phones and tablets, open the full conversation from **Messages** to reply with
-Paseo’s composer. Opening the conversation can mark the task as read. **Open conversation** in
+On desktop, web, phones and tablets, choose **View full conversation** beside **Open** in the task
+details toolbar to reply with Paseo’s composer. Opening the conversation can mark the task as read. **Open conversation** in
 the header takes you to the agent tab. Hosts supporting the shortcut also show it in the top right
 of the composer. Escape can interrupt a running agent, so use **← Messages** to return to the
 summary.
@@ -927,7 +952,7 @@ summary.
 | Phone (Paseo's compact layout) | a sheet over the board that steps to the previous and next card of its lane, with Open or Open to answer and Stop or Archive, or the permission buttons, pinned at thumb height | one lane at a time behind tabs with lane counts; search and the archived-lane switch; the empty-groups switch and filters in a sheet |
 | From 1,020pt | a sidebar beside the lanes; on desktop and web its edge drags its width, live | full filter bar |
 | 784–1,020pt | a floating panel over the lanes, brought in by a card or the sidebar switch and put away by a click on blank lanes or Esc | full filter bar |
-| Under 760pt (a foldable, a portrait tablet with Paseo's sidebar open) | a non-modal bottom sheet: half height, full from its handle, closed by a drag down, a click on blank lanes, the close button or Esc; two columns from 640pt | one row: search and the archived-lane switch, plus a sheet with empty-groups, filters, sort, subtasks, done window and lane width |
+| Under 760pt (a foldable, a portrait tablet with Paseo's sidebar open) | a bottom sheet that opens at full height when you tap a card. Drag down, tap the backdrop or the close button, or press Esc to dismiss it; two columns from 640pt | one row: search and the archived-lane switch, plus a sheet with empty-groups, filters, sort, subtasks, done window and lane width |
 
 Each form holds for 24pt past its edge, so a board resized across a threshold does not flip back
 and forth. On a tablet or desktop board too narrow for its lanes, the lanes keep their width and
