@@ -2806,6 +2806,19 @@ describe("Tasks board, desktop", () => {
     expect(hostsById("detail-chat-page")[0]!.props.dataSet?.bcdetailchat).toBe(phone ? undefined : "");
     expect(hostsById("detail-chat-page")[0]!.props.dataSet?.bccomposer).toBe("");
     expect(StyleSheet.flatten(hostsById("detail-chat-page")[0]!.props.style).backgroundColor).toBe(phone ? taskTokens(theme).card.background : undefined);
+    if (os === "ios") {
+      const modal = hostsById("detail-chat-modal")[0]!;
+      const stage = modal.find((node) => typeof node.type === "string" && node.props.pointerEvents === "none" && Boolean(node.props.onLayout));
+      const probe = stage.findByProps({ testID: "board-inset-probe" });
+      for (const [height, y, bottom] of [[844, 47, 34], [390, 0, 21], [667, 20, 0]] as const) {
+        act(() => {
+          stage.props.onLayout({ nativeEvent: { layout: { height } } });
+          probe.props.onLayout({ nativeEvent: { layout: { y, height: height - y - bottom } } });
+        });
+        const frame = hostsById("detail-chat-frame")[0]!;
+        expect(StyleSheet.flatten(frame.props.style).marginBottom).toBe(-bottom);
+      }
+    }
     expect(hostsById("detail-chat-tab")).toHaveLength(0);
     expect(hostsById("detail-chat-open-tab")[0]!.props.accessibilityLabel).toBe("Open conversation");
     if (!phone) {

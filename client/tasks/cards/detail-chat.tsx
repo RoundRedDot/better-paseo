@@ -9,7 +9,7 @@ import { useHover } from "../../ui/use-hover";
 import { HoverControl } from "../hover-control";
 import { hoverFill } from "../hover-fill";
 import { SafeInset } from "../../ui/safe-inset";
-import { androidContentBottomPad } from "../../details/shell/safe-area";
+import { androidContentBottomPad, useSafeInsets } from "../../details/shell/safe-area";
 import { HOST_FONT as F, TaskText as Text } from "../typography";
 import { openOnHost, type TaskCard, type TaskHost } from "../model";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -126,9 +126,26 @@ export function DetailChat(props: {
   } : {};
   return (
     <Modal {...backKey} visible statusBarTranslucent animationType="slide" onRequestClose={onBack} testID="detail-chat-modal">
-      <SafeInset style={{ flex: 1, backgroundColor: tokens.card.background }}>
-        <View style={{ flex: 1, paddingBottom: androidContentBottomPad(0) }}>{framed}</View>
-      </SafeInset>
+      {Platform.OS === "ios" ? (
+        <IosChatFrame backgroundColor={tokens.card.background}>{framed}</IosChatFrame>
+      ) : (
+        <SafeInset style={{ flex: 1, backgroundColor: tokens.card.background }}>
+          <View style={{ flex: 1, paddingBottom: androidContentBottomPad(0) }}>{framed}</View>
+        </SafeInset>
+      )}
     </Modal>
+  );
+}
+
+function IosChatFrame({ children, backgroundColor }: React.PropsWithChildren<{ backgroundColor: string }>) {
+  const [insets, probe] = useSafeInsets("view");
+  // AgentChat's dock already clears the home indicator. Keep the other three edges safe.
+  return (
+    <View style={{ flex: 1, backgroundColor }}>
+      {probe}
+      <SafeInset style={{ flex: 1 }}>
+        <View testID="detail-chat-frame" style={{ flex: 1, marginBottom: -(insets?.bottom ?? 0) }}>{children}</View>
+      </SafeInset>
+    </View>
   );
 }
