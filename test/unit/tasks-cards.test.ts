@@ -2710,7 +2710,7 @@ describe("TaskCardView actions", () => {
     const tree = await render(cardElement(done, { onOpen: vi.fn(), onArchive }));
     expect(texts(hostByTestId(tree.root, "task-card-control-row"))).toEqual(["归档", "打开"]);
     expect(icons(hostByTestId(tree.root, "task-card-archive"))).toEqual(["Archive"]);
-    // A yellow outline and label with no fill; Open stays a plain outline.
+    // A yellow outline and label with no fill; Open uses the neutral outline.
     const yellow = taskTokens(LIGHT).card;
     expect(flat(hostByTestId(tree.root, "task-card-archive").props.style)).toMatchObject({ backgroundColor: "transparent", borderColor: yellow.archiveBorder });
     expect(hostByTestId(tree.root, "task-card-archive").findAll((node) => (node.type as unknown) === "Text")[0]!.props.style.color).toBe(yellow.archiveText);
@@ -2719,14 +2719,14 @@ describe("TaskCardView actions", () => {
       expect(contrastRatio(card.archiveText, card.background)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(card.archiveText, card.archiveHover)).toBeGreaterThanOrEqual(4.5);
     }
-    expect(flat(hostByTestId(tree.root, "task-card-open-tab").props.style).backgroundColor).toBe("transparent");
+    expect(flat(hostByTestId(tree.root, "task-card-open-tab").props.style)).toMatchObject({ backgroundColor: "transparent", borderColor: taskTokens(LIGHT).borderStrong });
     hostByTestId(tree.root, "task-card-archive").props.onPress();
     expect(onArchive).toHaveBeenCalledWith("sample-done");
 
     await act(async () => tree.update(cardElement(done, { compact: true, onOpen: vi.fn(), onArchive })));
     expect(texts(hostByTestId(tree.root, "task-card-actions"))).toEqual(["归档", "打开"]);
     expect(flat(hostByTestId(tree.root, "task-card-archive").props.style).flexGrow).toBe(0);
-    expect(flat(hostByTestId(tree.root, "task-card-open-tab").props.style).flexGrow).toBe(1);
+    expect(flat(hostByTestId(tree.root, "task-card-open-tab").props.style)).toMatchObject({ flexGrow: 1, borderColor: taskTokens(LIGHT).borderStrong });
 
     // Not for a task still in another lane, nor one already archived.
     await act(async () => tree.update(cardElement(sample("sample-running"), { onArchive })));

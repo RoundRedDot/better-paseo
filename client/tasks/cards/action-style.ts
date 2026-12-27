@@ -49,7 +49,7 @@ export type CardButtonLook = "primary" | "plain" | "neutral" | "danger" | "answe
  * and in the phone sheet's bar: an outline whose border, label and icon carry
  * its hue, with no fill. Desktop hover deepens the shadow. A phone or iPad
  * deepens it while pressed, and grows. `hover` is the wash for an open stop
- * menu and for contrast, not a hover or press fill. Plain grey (Open tab),
+ * menu and for contrast, not a hover or press fill. Neutral grey (Open tab),
  * Allow's accent, Stop and Deny's danger, "Answer"'s needs-input amber,
  * Archive's yellow, Mark read's unread green. Mark unread uses that same
  * success green for its frame and label; its dot is the review lane's.

@@ -1748,6 +1748,7 @@ describe("card action leaf migration", () => {
       }));
       if (!compact) await act(async () => hovers.get("task-card-sample-running")!.enter());
       const open = host(renderer.root, "task-card-open-tab");
+      expect(flat(open).boxShadow).toContain(taskTokens(THEME).borderStrong);
       const stop = renderer.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === "停止");
       expect(flat(open)).toMatchObject(compact
         ? { minHeight: 32, minWidth: 32, borderRadius: 7 }

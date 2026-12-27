@@ -1544,7 +1544,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       {canOpen && ownTab ? (
         <CardButton
           label={strings.openTab}
-          look="plain"
+          look="neutral"
           arrow
           hint={hint("action-open", () => strings.openTab)}
           tokens={tokens}
@@ -1825,7 +1825,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         {openTab && ownTab ? (
           <CardButton
             label={strings.openTab}
-            look="plain"
+            look="neutral"
             arrow
             hint={hint("action-open", () => strings.openTab)}
             tokens={tokens}
