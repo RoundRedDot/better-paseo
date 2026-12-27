@@ -62,6 +62,7 @@ import type { DetailScrollOffsets } from "../cards/detail-cards";
 const nativeDriver = Platform.OS !== "web";
 /** iOS and Android page the lanes natively; web swipes them with pointer events. */
 const isNative = () => Platform.OS === "ios" || Platform.OS === "android";
+const DetailsModal = Modal as React.ComponentType<React.ComponentProps<typeof Modal> & { initiallyExpanded?: boolean }>;
 const ModalContent = Modal.Content as React.ComponentType<React.ComponentProps<typeof Modal.Content> & { footer?: React.ReactNode }>;
 const Separator = () => <View style={{ height: 12 }} />;
 /** A lane list's end space without the scroll shortcuts. */
@@ -660,7 +661,7 @@ export function PhoneBoard(props: {
         </Modal.Content>
       </Modal>
       {/* The host handles Escape on keydown. Leave the sheet up for the chat modal's Escape on keyup. */}
-      <Modal title={strings.details} open={detailsCard !== undefined} onOpenChange={(open) => {
+      <DetailsModal initiallyExpanded={isNative()} title={strings.details} open={detailsCard !== undefined} onOpenChange={(open) => {
         if (!open && !(Platform.OS === "web" && chat.preview)) closeDetailsSheet();
       }}>
         <DetailsSheetContent
@@ -684,7 +685,7 @@ export function PhoneBoard(props: {
           onOpen={openFromDetails}
           onCloseSheet={closeDetailsSheet}
         />
-      </Modal>
+      </DetailsModal>
     </View>
   );
 }

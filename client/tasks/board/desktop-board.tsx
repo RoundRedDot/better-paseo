@@ -306,7 +306,7 @@ export function DesktopBoard(props: {
   }, [shown, narrow, setPreference]);
   // A panel shown for the moment does not outlive the width it was shown at.
   useEffect(() => setShown(null), [mode]);
-  // A sheet opens at half height again after it closed, once it has slid out.
+  // Reset the overview to half height once the sheet has slid out.
   const sheetGone = !inSheet && !sheetShown;
   useEffect(() => {
     if (sheetGone) setDetent("half");
@@ -495,6 +495,7 @@ export function DesktopBoard(props: {
       if (!now.open) setShown("card");
       if (!now.narrow && now.preferred) return;
       if (sheetModeRef.current) {
+        if (touch && !now.open) setDetent("full");
         // The sheet covers the lanes' lower part: the card's list brings it to the top, above the sheet.
         const location = findCard(now.board.lanes, card.id, hostKeyOf(card), subParent);
         if (location) setTimeout(() => scrollTo(location.lane, location.index, 0.05), 80);

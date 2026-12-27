@@ -3880,7 +3880,8 @@ describe("Tasks board, desktop", () => {
       const height = () => full - (timings.sheetValue() as unknown as { __value: number }).__value;
       // The sheet stands at its height from the start and slides in; the lanes make room once it is in.
       expect(timings.sheet()).toHaveLength(0);
-      expect(height()).toBe(half);
+      const initial = os === "web" ? half : full;
+      expect(height()).toBe(initial);
       // The slide starts two frames on, once the details are mounted: a native run started beside that mount lost its start behind it.
       expect(timings.slide()).toHaveLength(0);
       act(() => { vi.advanceTimersByTime(16); });
@@ -3890,13 +3891,22 @@ describe("Tasks board, desktop", () => {
       expect(timings.slide().at(-1)).toMatchObject({ to: 0, duration: 240, native: os !== "web" });
       expect(room()).toBe(8);
       timings.finish(timings.slide().at(-1)!);
-      expect(room()).toBe(8 + half + bottomGap);
+      expect(room()).toBe(8 + initial + bottomGap);
+      const shrinkNative = () => {
+        if (os === "web") return;
+        expect(label()).toBe("Collapse details");
+        act(() => toggle().props.onPress());
+        timings.finish(last());
+        expect(height()).toBe(half);
+      };
+      shrinkNative();
+      const switches = timings.sheet().length;
 
       // Growing, the scrollers take the room below the board first; the sheet moves (on the native driver) two frames on.
       const sheetRoom = () => StyleSheet.flatten(hostsById("sheet-scroll-room")[0]!.props.style).marginBottom;
       expect(sheetRoom()).toBe(hidden);
       act(() => toggle().props.onPress());
-      expect(timings.sheet()).toHaveLength(0);
+      expect(timings.sheet()).toHaveLength(switches);
       expect(sheetRoom()).toBe(0);
       mountFrames();
       // A second tap before the sheet is there turns it back; the stopped run tells the board nothing.
@@ -3954,7 +3964,7 @@ describe("Tasks board, desktop", () => {
       expect([label(), room()]).toEqual(["Expand details", 8 + half + bottomGap]);
       act(() => { vi.advanceTimersByTime(300); });
 
-      // Closed while a switch moves: the switch never reaches the board, and the sheet opens at half again.
+      // Closed while a switch moves: the switch never reaches the board, and reopening restores the initial height.
       act(() => toggle().props.onPress());
       mountFrames();
       const lost = last();
@@ -3968,8 +3978,8 @@ describe("Tasks board, desktop", () => {
       open();
       expect(closing.over).toBe(true);
       expect(timings.slide().at(-1)).toMatchObject({ to: 0, duration: 240 });
-      expect(height()).toBe(half);
-      expect([label(), room()]).toEqual(["Expand details", 8 + half + bottomGap]);
+      expect(height()).toBe(initial);
+      expect([label(), room()]).toEqual([os === "web" ? "Expand details" : "Collapse details", 8 + initial + bottomGap]);
       timings.finish(timings.slide().at(-1)!);
       act(() => hostsById("detail-bar-close")[0]!.props.onPress());
       timings.finish(timings.slide().at(-1)!);
@@ -3980,6 +3990,7 @@ describe("Tasks board, desktop", () => {
       open();
       mountFrames();
       timings.finish(timings.slide().at(-1)!);
+      shrinkNative();
       act(() => {
         handle().parent!.parent!.props.onStartShouldSetPanResponderCapture({ nativeEvent: { pageY: 300 } });
         handle().parent!.parent!.props.onPanResponderGrant({ nativeEvent: { pageY: 300 } }, { dy: 0, vy: 0 });
@@ -3990,10 +4001,10 @@ describe("Tasks board, desktop", () => {
       expect([hostsById("board-sheet").length, room()]).toEqual([1, 8 + half + bottomGap]);
       timings.finish(timings.slide().at(-1)!);
       expect([hostsById("board-sheet").length, room()]).toEqual([0, 8]);
-      // It opens again at its full half height.
+      // A fresh open forgets the previous drag.
       act(() => { vi.advanceTimersByTime(300); });
       open();
-      expect(height()).toBe(half);
+      expect(height()).toBe(initial);
       mountFrames();
       expect(timings.slide().at(-1)).toMatchObject({ to: 0, duration: 240 });
 
@@ -4005,7 +4016,7 @@ describe("Tasks board, desktop", () => {
       open();
       act(() => hostsById("detail-bar-close")[0]!.props.onPress());
       mountFrames();
-      expect(timings.slide().slice(slides + 1).map((run) => run.to)).toEqual([half]);
+      expect(timings.slide().slice(slides + 1).map((run) => run.to)).toEqual([initial]);
       timings.finish(timings.slide().at(-1)!);
       expect(hostsById("board-sheet")).toHaveLength(0);
     } finally {
@@ -4139,6 +4150,8 @@ describe("Tasks board, desktop", () => {
       act(() => card.props.onSelect(card.props.card));
       mountFrames();
       timings.finish(timings.slide().at(-1)!);
+      act(() => hostsById("detail-sheet-toggle")[0]!.props.onPress());
+      timings.finish(timings.sheet().at(-1)!);
       const scroll = () => hostsById("detail-tab-short-scroll")[0]!;
       const viewport = (height: number) => act(() => scroll().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 580, height } } }));
       const least = () => StyleSheet.flatten(hostsById("detail-tab-messages-content")[0]!.props.style).minHeight;
@@ -4222,7 +4235,7 @@ describe("Tasks board, desktop", () => {
       expect(StyleSheet.flatten(painted[0]!.props.style).bottom).toBe(-4);
       const room = hostsById("sheet-scroll-room");
       expect(room).toHaveLength(1);
-      expect(StyleSheet.flatten(room[0]!.props.style).marginBottom).toBe(os === "ios" ? 326 : os === "android" ? 316 : 328);
+      expect(StyleSheet.flatten(room[0]!.props.style).marginBottom).toBe(os === "web" ? 328 : 0);
       expect(room[0]!.findAll((node) => typeof node.type === "string" && node.props.testID === (os === "web" ? "details-sidebar-scroll" : "detail-tab-short-scroll"))).toHaveLength(1);
       // The sheet is laid out at its full height whatever it shows.
       expect(StyleSheet.flatten(hostsById("board-sheet-body")[0]!.props.style).height).toBe(os === "ios" ? 788 : os === "android" ? 764 : 792);
@@ -9105,6 +9118,7 @@ describe("Tasks board, phone", () => {
     const running = cards().find((card) => card.props.card.id === "sample-running")!;
     await act(async () => running.props.onSelect(running.props.card));
     const detail = renderer!.root.findByType(TaskDetailCards);
+    expect(renderer!.root.findAllByType(Modal).find((node) => node.props.open)!.props.initiallyExpanded).toBe(os !== "web");
     expect(detail.props).toMatchObject({ touch: true, tabs: true, scrollHeader: true, actions: false });
     const content = renderer!.root.find((node) => (node.type as unknown) === "ModalContent");
     expect(StyleSheet.flatten(content.props.contentContainerStyle).paddingBottom).toBe(os === "ios" ? 0 : 16);

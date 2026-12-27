@@ -196,7 +196,7 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
     const back = phase.current === "leaving" || phase.current === "out";
     if (back || (phase.current === "entering" && !slideRun.current && slideWait.current === null)) {
       phase.current = "entering";
-      if (aimed.current !== target || laid.current.full !== full) {
+      if (back || aimed.current !== target || laid.current.full !== full) {
         shift.stopAnimation();
         shift.setValue(target);
         aimed.current = target;
