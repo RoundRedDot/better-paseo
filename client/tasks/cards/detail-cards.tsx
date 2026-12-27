@@ -826,7 +826,7 @@ function DetailStatusRow(props: Inner & { fixed?: boolean }) {
   const controls = touch ? TASK_TOOLBAR_METRICS.touch : TASK_TOOLBAR_METRICS.desktop;
   const menuRef = useRef<View>(null);
   const cardText = cardStrings(props.language);
-  const close = !touch && props.onSheetClose ? undefined : props.onSheetClose ?? props.onClose;
+  const close = props.compact || (!touch && props.onSheetClose) ? undefined : props.onSheetClose ?? props.onClose;
   // The corner control sits on the card
   // corner's diagonal: its centre as far from the card's right edge as from
   // its top. The row's padding put it 6 points further in than down on touch

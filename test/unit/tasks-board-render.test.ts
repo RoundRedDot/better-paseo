@@ -2746,7 +2746,7 @@ describe("Tasks board, desktop", () => {
     }
   });
 
-  it.each(["ios", "android"].flatMap((os) => [390, 600].map((width) => ({ os, width }))))("closes the entire $os sheet from either header at $width", async ({ os, width }) => {
+  it.each(["ios", "android"].flatMap((os) => [390, 600].map((width) => ({ os, width }))))("closes the $os sheet from details and chat at $width", async ({ os, width }) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     const phone = width === 390;
     const timings = holdTimings();
@@ -2762,9 +2762,15 @@ describe("Tasks board, desktop", () => {
         }
         expect(hostsById("detail-chat")).toHaveLength(0);
         if (preview) await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
-        const close = hostsById(preview ? "detail-chat-close" : "detail-close")[0]!;
-        expect(close.props.accessibilityLabel).toBe("Close");
-        await act(async () => close.props.onPress());
+        if (phone && !preview) {
+          expect(hostsById("detail-close")).toHaveLength(0);
+          const modal = renderer!.root.findAllByType(Modal).find((node) => node.props.open)!;
+          await act(async () => modal.props.onOpenChange(false));
+        } else {
+          const close = hostsById(preview ? "detail-chat-close" : "detail-close")[0]!;
+          expect(close.props.accessibilityLabel).toBe("Close");
+          await act(async () => close.props.onPress());
+        }
         if (!phone) timings.finish(timings.slide().at(-1)!);
         expect(hostsById("detail-chat")).toHaveLength(0);
         expect(hostsById("detail-status-row")).toHaveLength(0);
