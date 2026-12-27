@@ -798,6 +798,25 @@ describe("file links in the timeline", () => {
     },
   );
 
+  it("falls back to desktop file handlers when chat has a host and agent but no sidebar or block details", async () => {
+    platform.__rnMockOS = "web";
+    state.hover = true;
+    updateEnhancerPreferences({ blockDetails: false });
+    const text = "[Plan](/repo/plan.md) [Page](/repo/page.html) [Report](/repo/report.htm)";
+    act(() => {
+      renderer = TestRenderer.create(React.createElement(PathContext.Provider, { value: { roots: [], cwd: "/repo", mode: "relative", hostId: "primary", agentId: "file-agent" } },
+        React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "activity" } },
+          React.createElement(MarkdownView, { text, tokens, variant: "document", onRevealPath: reveal }))));
+    });
+    await pressLink("/repo/plan.md");
+    expect(reveal).toHaveBeenCalledWith("/repo/plan.md", expect.any(Function));
+    for (const path of ["/repo/page.html", "/repo/report.htm"]) {
+      await pressLink(path);
+      expect(state.browser).toHaveBeenCalledWith({ cwd: "/repo", path, browser: true });
+    }
+    expect(state.read).not.toHaveBeenCalled();
+  });
+
   it("keeps a confirmed local browser launch quiet", async () => {
     state.hover = true;
     state.local = true;
