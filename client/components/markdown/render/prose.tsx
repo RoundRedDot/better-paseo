@@ -16,6 +16,7 @@ import { BlockSelectionContext } from "./block-selection";
 import { renderInline } from "./inline";
 import { escapeProse, escapeStandaloneProse, hasCodexInline, nativeBlockSource, nativeProseSource, PROSE_CODE_PATH_PREFIX, type NativeProseSource } from "./native-prose-source";
 import { hasMentionInline } from "../mention";
+import { hasColorInline } from "../color";
 import { resolveLocalLink } from "./local-path";
 import { useFilePreview } from "../../../details/file-preview";
 import { linkFaviconSize } from "./inline";
@@ -171,7 +172,7 @@ export function MarkdownProse(props: Props) {
   const { context, tokens, numberOfLines } = props;
   const selection = useContext(BlockSelectionContext);
   // EnrichedMarkdown ignores numberOfLines; keep line-clamped prose on ProseText.
-  if (Platform.OS !== "ios" || context.plainProse || numberOfLines !== undefined || (tokens && (hasCodexInline(tokens) || hasMentionInline(tokens)))) {
+  if (Platform.OS !== "ios" || context.plainProse || numberOfLines !== undefined || (tokens && (hasCodexInline(tokens) || hasMentionInline(tokens) || hasColorInline(tokens)))) {
     return renderFallbackProse(props, Boolean(selection?.selected));
   }
   return <IOSProse {...props} />;

@@ -508,6 +508,11 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   in `link-hover.ts` versioned by ID so another host’s older plugin cannot erase it.
 - Inline code is a `surface2` chip, radius 4, on the web. Native cannot pad inline text, so it
   draws the code colour at weight 600 instead.
+- Inline code that is wholly one HEX or `rgb()`/`rgba()` colour starts with a swatch of that colour:
+  80% of the code size, radius a quarter of its edge, a hairline border (black 20% light, white 28%
+  dark) and a 4 pt gap. Translucent colours sit on a 2 × 2 checkerboard. On the web a hover tooltip
+  inverted against the theme lists the written spelling first, then the other; native copies the
+  other spelling on a long press. The tooltip stylesheet in `color-swatch.tsx` is versioned by ID.
 - Code blocks: `surfaceCode`, radius 6, no border. A 30 header (32 native) carries the language,
   Wrap and Copy (24 buttons; Copy shows a check for 1.2 s). Blocks start wrapped and fold after 12
   lines; the document variant numbers blocks of 4 or more lines.
