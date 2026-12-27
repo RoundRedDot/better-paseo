@@ -569,10 +569,20 @@ describe("DetailsHostSlot", () => {
       web.outside.get("click")?.forEach((fn) => fn(event));
       vi.advanceTimersByTime(0);
     };
+    const expectPin = (pinned: boolean) => {
+      const control = button(pinned ? "Unpin panel" : "Pin panel");
+      expect(control.props.accessibilityState.checked).toBe(pinned);
+      const icon = control.findByProps({ name: "Pin" });
+      expect(icon.props.color).toBe(tokens.foregroundMuted);
+      expect(icon.parent!.props.style.transform).toEqual([{ rotate: pinned ? "0deg" : "45deg" }]);
+    };
+    expectPin(false);
     act(() => button("Pin panel").props.onPress());
+    expectPin(true);
     act(clickComposer);
     expect(fake.box.state.openId).toBe("report.csv");
     act(() => button("Unpin panel").props.onPress());
+    expectPin(false);
     expect(fake.box.state.openId).toBe("report.csv");
     act(clickComposer);
     expect(fake.box.state.openId).toBeNull();

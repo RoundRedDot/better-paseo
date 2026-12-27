@@ -6,19 +6,22 @@
  * moves the drawer, a horizontal swipe steps.
  */
 import { type ReactNode } from "react";
-import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Platform, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from "react-native";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
 import { space } from "../../components/theme-tokens";
 import { unselectable } from "../../components/selection";
 import { Glyph } from "../../components/glyph";
 import { renderMarkIcon } from "../../components/mark-icon";
 import { RunningDot } from "../../ui/running-dot";
-import { SpokenLabelsContext, ToolbarButton, ToolbarMetricsContext, TooltipAlignContext, type ToolbarMetrics } from "../../ui/toolbar-button";
+import { SpokenLabelsContext, ToolbarButton, ToolbarItem, ToolbarMetricsContext, TooltipAlignContext, type ToolbarMetrics } from "../../ui/toolbar-button";
 import type { BlockEntry, DetailsShellValue } from "../contracts";
 import { useEnhancerPreferences } from "../../preferences";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { DETAILS_BREAKPOINTS } from "../layout-model";
 import { zoomTokens } from "../../ui/text-zoom";
+import { useReducedMotion } from "../../ui/use-reduced-motion";
+import { motionDuration } from "../../ui/tokens/motion";
 import { SHEET_EDGE, sheetIconRowInset } from "../../ui/tokens/sheet";
 
 /** Header height and its buttons: touch, pointer, the two-line phone drawer, and a single-line drawer. */
@@ -130,15 +133,34 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
               <ToolbarButton icon="ChevronRight" label="Next block" disabled={!shell.canStep.next}
                 onPress={() => shell.step(1)} tokens={tokens} />
             </> : null}
-            {shell.pin ? (
-              <ToolbarButton icon={shell.pin.pinned ? "PinOff" : "Pin"} label={shell.pin.pinned ? "Unpin panel" : "Pin panel"}
-                checked={shell.pin.pinned} color={shell.pin.pinned ? tokens.accent : undefined} onPress={shell.pin.toggle} tokens={tokens} />
-            ) : null}
+            {shell.pin ? <PinButton pin={shell.pin} size={metrics.icon} tokens={tokens} /> : null}
             <ToolbarButton icon="X" label="Close details" onPress={shell.close} tokens={tokens} />
           </View>
         </TooltipAlignContext.Provider>
       </ToolbarMetricsContext.Provider></SpokenLabelsContext.Provider>
     </View>
+  );
+}
+
+function PinButton({ pin, size, tokens }: {
+  pin: NonNullable<DetailsShellValue["pin"]>;
+  size: number;
+  tokens: ExtendedThemeTokens;
+}) {
+  const reduced = useReducedMotion();
+  const rotation = {
+    transform: [{ rotate: pin.pinned ? "0deg" : "45deg" }],
+    transitionProperty: "transform",
+    transitionDuration: `${motionDuration(150, reduced)}ms`,
+    transitionTimingFunction: "ease-out",
+  } as ViewStyle;
+  return (
+    <ToolbarItem label={pin.pinned ? "Unpin panel" : "Pin panel"} checked={pin.pinned}
+      onPress={pin.toggle} tokens={tokens} iconSize={size}>
+      <View style={rotation}>
+        <Icon name="Pin" size={size} color={tokens.foregroundMuted} />
+      </View>
+    </ToolbarItem>
   );
 }
 
