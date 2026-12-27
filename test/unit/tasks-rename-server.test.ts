@@ -18,7 +18,7 @@ function renameHandler(updateAgent: (agentId: string, updates: { name: string })
   const paseo = { agents: { ref: () => ({ refresh: async () => ({ agent: { cwd, workspaceId: "workspace-a" } }) }) }, workspaces: { ref: () => ({ refresh: async () => ({ id: "workspace-a" }) }) } } as unknown as PaseoApi;
   const handlers = new Map<string, (input: { agentId: string; title: string }, context: { paseo: PaseoApi }) => Promise<unknown>>();
   registerTasksServer({
-    registerSettings() {}, on() {}, before() {},
+    registerSettings() {}, addHook() {},
     handle(contract: { name: string }, handler: (input: { agentId: string; title: string }, context: { paseo: PaseoApi }) => Promise<unknown>) {
       handlers.set(contract.name, handler);
     },

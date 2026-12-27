@@ -30,7 +30,7 @@ function loadServer(code: string): Handler {
   const handlers = new Map<string, unknown>();
   module.exports.default!({
     registerSettings: () => ({ read: async () => ({ status: "invalid", revision: "test", error: "test" }), subscribe: () => () => {} }),
-    on: () => () => {}, before: () => () => {},
+    addHook: () => () => {},
     handle: (contract: { name: string }, fn: unknown) => handlers.set(contract.name, fn),
   });
   const found = handlers.get("highlight.tokens");

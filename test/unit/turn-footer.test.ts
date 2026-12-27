@@ -721,7 +721,7 @@ describe("assistant footer above the host's own footer (Paseo 0.17.5+)", () => {
       const model = renderer.root.findAll((node) => node.props.accessibilityLabel === "Turn details" && node.type === ("Pressable" as never))[0]!;
       expect(model.findAllByType("Text" as never).map((node) => [node.props.children].flat().join(""))).toEqual(["GPT-6.1-Sol", "·", "High"]);
       expect(model.findAllByType("Icon" as never).map((node) => node.props.name)).toEqual(["Brain"]);
-      // An older host's full row keeps the model alone.
+      // The standalone settings preview keeps the model alone.
       act(() => renderer.update(React.createElement(AssistantFooter, { ...hosted(false, 20, { thinkingLabel: "High" }).props, hostFooter: null })));
       expect(renderer.root.findAllByProps({ testID: "footer-thinking" })).toHaveLength(0);
     } finally {
@@ -741,7 +741,7 @@ describe("assistant footer above the host's own footer (Paseo 0.17.5+)", () => {
       // Without a known start the host row's end time is enough.
       act(() => renderer.update(hosted(false, 20, { startedAt: null })));
       expect(renderer.root.findAllByProps({ testID: "footer-clock" })).toHaveLength(0);
-      // An older host's full row keeps the end time.
+      // The standalone settings preview keeps the end time.
       act(() => renderer.update(React.createElement(AssistantFooter, { ...hosted(false, 20, { startedAt }).props, hostFooter: null })));
       expect(renderer.root.findByProps({ testID: "footer-clock" }).props.children).toBe("15:05");
     } finally {

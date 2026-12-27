@@ -69,7 +69,7 @@ function registerHighlight(code: string): (input: HighlightRequest) => Promise<H
   const handlers = new Map<string, unknown>();
   module.exports.default!({
     registerSettings: () => ({ read: async () => ({ status: "invalid", revision: "test", error: "test" }), subscribe: () => () => {} }),
-    on: () => () => {}, before: () => () => {},
+    addHook: () => () => {},
     handle: (contract: { name: string }, fn: unknown) => handlers.set(contract.name, fn),
   });
   return handlers.get("highlight.tokens") as (input: HighlightRequest) => Promise<HighlightResponse>;
@@ -146,7 +146,7 @@ describe("install build", () => {
       expect(INSTALL_KEEP).toContain(entry);
     }
     const manifest = JSON.parse(readFileSync(path.join(root, "paseo-plugin.json"), "utf8")) as { icon?: string; requirements: { paseo: string } };
-    expect(manifest.requirements.paseo).toBe(">=0.17.0");
+    expect(manifest.requirements.paseo).toBe(">=0.20.0");
     expect(INSTALL_KEEP).toContain(manifest.icon!.split("/")[0]);
   });
 

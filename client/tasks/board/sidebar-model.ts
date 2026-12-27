@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 import { TABLET_SHEET } from "../../ui/tokens/sheet";
-import { deviceSidebarSource, LEGACY_SIDEBAR_KEY } from "../device-settings";
+import { deviceSidebarSource } from "../device-settings";
 
 /**
  * The desktop board's details sidebar (`docs/prototypes/task-details-sidebar.md`):
@@ -193,11 +193,7 @@ export function escapeStep(selection: SidebarSelection, floatingOpen: boolean): 
   return null;
 }
 
-/**
- * Whether the board shows its sidebar, and how wide, as the user left it. Session memory
- * everywhere; across restarts the device settings (`device-settings.ts`) when the host has
- * them, else web storage.
- */
+/** Saved in the same device record as the board. */
 export interface SidebarPreference {
   open: boolean;
   width: number;
@@ -206,15 +202,6 @@ export interface SidebarPreference {
 
 const DEFAULT_PREFERENCE: SidebarPreference = { open: true, width: SIDEBAR.width };
 let remembered: SidebarPreference | null = null;
-
-function storage(): Storage | null {
-  if (Platform.OS !== "web") return null;
-  try {
-    return typeof localStorage === "undefined" ? null : localStorage;
-  } catch {
-    return null;
-  }
-}
 
 /** A stored preference, clamped; null when it is not one. */
 export function parseSidebarPreference(raw: unknown): SidebarPreference | null {
@@ -231,20 +218,9 @@ export function parseSidebarPreference(raw: unknown): SidebarPreference | null {
 }
 
 export function readSidebarPreference(): SidebarPreference {
-  // The device settings own it when the host has them: one value for every host's bundle,
-  // read each time a board mounts (they have loaded by then).
   const device = deviceSidebarSource();
   if (device) return parseSidebarPreference(device.stored()) ?? DEFAULT_PREFERENCE;
-  if (remembered) return remembered;
-  let read: SidebarPreference = DEFAULT_PREFERENCE;
-  try {
-    const raw = storage()?.getItem(LEGACY_SIDEBAR_KEY);
-    if (raw) read = parseSidebarPreference(JSON.parse(raw)) ?? DEFAULT_PREFERENCE;
-  } catch {
-    // A broken entry reads as the default.
-  }
-  remembered = read;
-  return read;
+  return remembered ?? DEFAULT_PREFERENCE;
 }
 
 /** `previous` is what this board showed: only the fields it changed are saved, not another board's. */
@@ -257,11 +233,6 @@ export function writeSidebarPreference(next: SidebarPreference, previous?: Sideb
     return;
   }
   remembered = next;
-  try {
-    storage()?.setItem(LEGACY_SIDEBAR_KEY, JSON.stringify(next));
-  } catch {
-    // Storage full or blocked: the session still remembers.
-  }
 }
 
 /** Tests only. */

@@ -1,15 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { defineSettings, type SettingsDefinition } from "@getpaseo/plugin";
+import { defineSettings } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
 import { z } from "zod";
 import type { DevicePreferenceStorage, DeviceWriteIntent } from "./device-store";
 import { DEVICE_RUNTIME_VERSION } from "./device-runtime-version";
 
 /**
- * The board's device preferences in Paseo's device settings (Paseo 0.16+, `scope: "device"`):
- * the host keeps them on this device, never on a daemon. Older hosts refuse the scope; the
- * board then keeps its own device storage (`device-preferences.ts`).
- *
+ * Paseo keeps the board preferences on this device, never on a daemon.
  * The host reads and writes them only through the `useSettings` hook. Every component that
  * reads the preferences mounts that hook (`useDeviceSettingsBridge`) and reports it here; the
  * device store reads and writes through this one adapter, shared by every host's bundle (the
@@ -22,16 +19,7 @@ export const LEGACY_SIDEBAR_KEY = "paseo/better-chat/tasks/sidebar/v1";
 const recordSchema = z.object({ board: z.json().optional(), sidebar: z.json().optional() });
 export type DeviceRecord = z.output<typeof recordSchema>;
 
-/** The definition when the host has device settings, else null (Paseo 0.14 and 0.15 throw). */
-function deviceDefinition(): SettingsDefinition<typeof recordSchema> | null {
-  try {
-    return defineSettings({ id: "tasks-device", scope: "device", version: 1, schema: recordSchema });
-  } catch {
-    return null;
-  }
-}
-
-export const TASKS_DEVICE_SETTINGS = deviceDefinition();
+const TASKS_DEVICE_SETTINGS = defineSettings({ id: "tasks-device", scope: "device", version: 1, schema: recordSchema });
 
 /** The host's revision of a record this device never saved (`plugins/settings/device.ts`). */
 const NEVER_SAVED = "missing";
@@ -242,7 +230,7 @@ export function installDeviceSettings(adapter: DeviceSettingsAdapter | null): vo
   else delete holder[ADAPTER_KEY];
 }
 
-/** The board sidebar's preference while the device settings own it; null on older hosts. */
+/** The sidebar shares the board adapter once the device store has initialized. */
 export function deviceSidebarSource(): DeviceSettingsAdapter["sidebar"] | null {
   return installedDeviceSettings()?.sidebar ?? null;
 }
@@ -252,9 +240,7 @@ export function deviceSidebarSource(): DeviceSettingsAdapter["sidebar"] | null {
  * device store uses the device settings: that choice is fixed for the runtime.
  */
 export function useDeviceSettingsBridge(): void {
-  const definition = TASKS_DEVICE_SETTINGS;
-  if (!definition) throw new Error("This host has no device settings");
-  const state = useSettings(definition);
+  const state = useSettings(TASKS_DEVICE_SETTINGS);
   // Its own identity: every host's bundle reports to the one shared adapter.
   const [token] = useState(() => ({}));
   // The host hands out new actions each render; the adapter keeps one object calling the latest.

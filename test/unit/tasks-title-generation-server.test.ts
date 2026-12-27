@@ -305,7 +305,7 @@ describe("background title generation", () => {
 
   it("exposes each selectable model's thinking options and default in the settings catalog", async () => {
     const handle = vi.fn();
-    registerTitleGeneration({ registerSettings: vi.fn(), handle, on: vi.fn() } as unknown as Parameters<typeof registerTitleGeneration>[0], vi.fn(), () => true, vi.fn());
+    registerTitleGeneration({ registerSettings: vi.fn(), handle, addHook: vi.fn() } as unknown as Parameters<typeof registerTitleGeneration>[0], vi.fn(), () => true, vi.fn());
     const models = handle.mock.calls.find(([contract]) => contract.name === titleModelsRpc.name)![1];
     const paseo = { providers: {
       snapshot: async () => ({ entries: [{ provider: "claude", enabled: true, label: "Claude" }, { provider: "codex-newapi", enabled: true, label: "Codex (NewAPI)" }, { provider: "omp", enabled: true }, { provider: "cursor", enabled: false, label: "Cursor" }] }),
@@ -901,11 +901,11 @@ describe("title when the first message starts", () => {
     expect(f.create).toHaveBeenCalledTimes(1);
   });
 
-  it("registers only a turn-start hook and returns before title generation", () => {
-    const on = vi.fn();
-    registerTitleGeneration({ registerSettings: vi.fn(() => ({ read: async () => ({ status: "ready", revision: "1", values: titleGenerationSettingsSchema.parse({}) }) })), handle: vi.fn(), on } as unknown as Parameters<typeof registerTitleGeneration>[0], vi.fn(), () => true, vi.fn());
-    expect(on.mock.calls.map(([name]) => name)).toEqual(["agent.turn_started"]);
-    expect(on.mock.calls[0]![1]({ agent: { id: "a", cwd: "/x", provider: "codex" }, turnId: "t1" }, { paseo: {} })).toBeUndefined();
+  it("registers only a turn-start hook and returns before title generation", async () => {
+    const addHook = vi.fn();
+    registerTitleGeneration({ registerSettings: vi.fn(() => ({ read: async () => ({ status: "ready", revision: "1", values: titleGenerationSettingsSchema.parse({}) }) })), handle: vi.fn(), addHook } as unknown as Parameters<typeof registerTitleGeneration>[0], vi.fn(), () => true, vi.fn());
+    expect(addHook.mock.calls.map(([name]) => name)).toEqual(["agent.turn.before"]);
+    await expect(addHook.mock.calls[0]![1]({ agent: { id: "a", cwd: "/x", provider: "codex" }, turnId: "t1" }, { paseo: {} })).resolves.toBeUndefined();
   });
 });
 

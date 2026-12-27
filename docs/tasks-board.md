@@ -351,7 +351,7 @@ flowchart LR
 | provider subagent | `tasks.subagents`（daemon 的 provider subagent 列表和更新）、`tasks.subagent-timeline`（`agent.provider_subagents.timeline.get`） | 服务端 |
 | 标签颜色、项目图标 | 客户端先用 `workspaces.listLabels()`、`projects.icon()`（#7482）；没有时 `tasks.labels`、`tasks.project-icons` → 自己的 daemon 连接调 `listWorkspaceLabels`、`getProjectIcon` | 客户端 + 服务端 |
 | 会话累计 token | `tasks.session-tokens` → 读 Claude、Codex 的会话文件 | 服务端 |
-| 上一轮耗时 | `server.on("agent.turn_started" / "agent.turn_ended")` 写入插件自己的文件，`turns.last` 返回各 agent 最近一轮 | 服务端 |
+| 上一轮耗时 | `server.addHook("agent.turn.before" / "agent.turn.after")` 写入插件自己的文件，`turns.last` 返回各 agent 最近一轮 | 服务端 |
 | Tasks 代码分包 | `tasks.chunk` 返回安装时构建的 Tasks chunk（`scripts/build-client.mjs`） | 服务端 |
 
 ### 数据订阅

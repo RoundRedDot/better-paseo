@@ -59,8 +59,8 @@ const folder = vi.hoisted(() => ({
 }));
 const workspace = vi.hoisted(() => ({ useLayout: undefined as ReturnType<typeof vi.fn> | undefined }));
 vi.mock("@getpaseo/plugin/client", async (original) => ({
-  get useWorkspaceLayout() { return workspace.useLayout; },
   ...await original<object>(),
+  get useWorkspaceLayout() { return workspace.useLayout; },
   useRpc: () => folder.reveal,
   usePaseo: () => folder.paseo,
 }));

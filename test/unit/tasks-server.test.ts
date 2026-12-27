@@ -36,10 +36,7 @@ async function registerHandlers(host: HostAccess = noHost): Promise<Map<string, 
   const handlers = new Map<string, Handler>();
   const server = {
     registerSettings() {},
-    on() {
-      return () => {};
-    },
-    before() {
+    addHook() {
       return () => {};
     },
     handle(contract: { name: string }, handler: Handler) {
@@ -831,11 +828,8 @@ describe("Tasks server parent origins", () => {
     const handlers = new Map<string, Handler>();
     const server = {
       registerSettings() {},
-      on(name: string, hook: Hook) {
+      addHook(name: string, hook: Hook) {
         hooks.set(name, hook);
-        return () => {};
-      },
-      before() {
         return () => {};
       },
       handle(contract: { name: string }, handler: Handler) {
@@ -851,9 +845,9 @@ describe("Tasks server parent origins", () => {
     };
     registerTasksServer(server, createStopMarks(join(tempRoot, "tasks-stops.json")), undefined, noHost, createStopMarks(join(tempRoot, "tasks-reads.json")), undefined, watch, createStopMarks(join(tempRoot, "tasks-unreads.json")));
     const paseo = {} as PaseoApi;
-    await hooks.get("agent.archived")!({ agent: { id: "parent" }, archivedAt: "2026-11-05T06:27:39.958Z" }, { paseo });
+    await hooks.get("agent.archive.after")!({ agent: { id: "parent" }, archivedAt: "2026-11-05T06:27:39.958Z" }, { paseo });
     expect(watch.archived).toHaveBeenCalledWith(paseo, "parent", "2026-11-05T06:27:39.958Z");
-    await hooks.get("agent.created")!({ agent: { id: "child", parentAgentId: "parent" } }, { paseo });
+    await hooks.get("agent.create.after")!({ agent: { id: "child", parentAgentId: "parent" } }, { paseo });
     expect(watch.ensure).toHaveBeenCalledWith(paseo);
     await expect(handlers.get("tasks.parent-origins")!({ since: "v1" }, { paseo })).resolves.toEqual({ version: "v2", origins: [{ agentId: "child", parentAgentId: "parent" }] });
     expect(watch.read).toHaveBeenCalledWith(paseo, "v1");
@@ -882,7 +876,6 @@ describe("Tasks server parent origins", () => {
     type Hook = (event: unknown, context: { paseo: PaseoApi }) => unknown;
     type SettingsState = { status: "ready"; revision: string; values: { enabled: boolean } } | { status: "invalid"; revision: string; error: string };
     const hooks = new Map<string, Hook>();
-    const befores = new Map<string, Hook>();
     const handlers = new Map<string, Handler>();
     let current: SettingsState = { status: "ready", revision: "1", values: { enabled: false } };
     const listeners = new Set<(state: SettingsState) => void>();
@@ -901,12 +894,8 @@ describe("Tasks server parent origins", () => {
           },
         };
       },
-      on(name: string, hook: Hook) {
+      addHook(name: string, hook: Hook) {
         hooks.set(name, hook);
-        return () => {};
-      },
-      before(name: string, hook: Hook) {
-        befores.set(name, hook);
         return () => {};
       },
       handle(contract: { name: string }, handler: Handler) {
@@ -941,10 +930,10 @@ describe("Tasks server parent origins", () => {
     );
     const paseo = {} as PaseoApi;
     // With tasks.enabled = false, hooks and RPCs must not start either watch.
-    await hooks.get("agent.turn_started")!({ agent: { id: "a1" } }, { paseo });
-    await befores.get("agent.session_open")!({ request: { agentId: "a1", purpose: "interactive", reason: "resume" } }, { paseo });
-    await hooks.get("agent.created")!({ agent: { id: "a2" } }, { paseo });
-    await hooks.get("agent.archived")!({ agent: { id: "a1" }, archivedAt: "2026-12-06T00:00:00.000Z" }, { paseo });
+    await hooks.get("agent.turn.before")!({ agent: { id: "a1" } }, { paseo });
+    await hooks.get("agent.open.before")!({ request: { agentId: "a1", purpose: "interactive", reason: "resume" } }, { paseo });
+    await hooks.get("agent.create.after")!({ agent: { id: "a2" } }, { paseo });
+    await hooks.get("agent.archive.after")!({ agent: { id: "a1" }, archivedAt: "2026-12-06T00:00:00.000Z" }, { paseo });
     await expect(handlers.get("tasks.subagents")!({}, { paseo })).resolves.toEqual({ version: "disabled", subagents: [] });
     await expect(handlers.get("tasks.subagents")!({ since: "disabled" }, { paseo })).resolves.toEqual({ version: "disabled", subagents: null });
     await expect(handlers.get("tasks.parent-origins")!({}, { paseo })).resolves.toEqual({ version: "disabled", origins: [] });
@@ -960,8 +949,8 @@ describe("Tasks server parent origins", () => {
 
     // Turning tasks.enabled on allows hooks and RPCs to run again.
     emitSettings({ status: "ready", revision: "2", values: { enabled: true } });
-    await hooks.get("agent.turn_started")!({ agent: { id: "a1" } }, { paseo });
-    await befores.get("agent.session_open")!({ request: { agentId: "a1", purpose: "interactive", reason: "resume" } }, { paseo });
+    await hooks.get("agent.turn.before")!({ agent: { id: "a1" } }, { paseo });
+    await hooks.get("agent.open.before")!({ request: { agentId: "a1", purpose: "interactive", reason: "resume" } }, { paseo });
     await expect(handlers.get("tasks.subagents")!({}, { paseo })).resolves.toEqual({ version: "s1", subagents: [] });
     await expect(handlers.get("tasks.parent-origins")!({}, { paseo })).resolves.toEqual({ version: "p1", origins: [] });
     expect(subagents.ensure).toHaveBeenCalledWith(paseo);
@@ -1034,8 +1023,7 @@ describe("Tasks server parent origins", () => {
             },
           };
         },
-        on(name: string, hook: Hook) { hooks.set(name, hook); return () => {}; },
-        before() { return () => {}; },
+        addHook(name: string, hook: Hook) { hooks.set(name, hook); return () => {}; },
         handle(contract: { name: string }, handler: Handler) { handlers.set(contract.name, handler); },
       } as unknown as PluginServerContext;
       const subagents = { registry: {} as never, ensure: vi.fn(async () => {}), loaded: vi.fn(), read: vi.fn(async () => ({ version: "s1", subagents: [] })), dropParent: vi.fn(), stop: vi.fn() };
@@ -1068,8 +1056,7 @@ describe("Tasks server parent origins", () => {
           if (definition.id !== "tasks") return { read: async () => ({ status: "ready", revision: "1", values: {} }) };
           return { read: () => new Promise<SettingsState>((resolve) => { resolveRead = resolve; }) };
         },
-        on(name: string, hook: Hook) { hooks.set(name, hook); return () => {}; },
-        before() { return () => {}; },
+        addHook(name: string, hook: Hook) { hooks.set(name, hook); return () => {}; },
         handle(contract: { name: string }, handler: Handler) { handlers.set(contract.name, handler); },
       } as unknown as PluginServerContext;
       const subagents = { registry: {} as never, ensure: vi.fn(async () => {}), loaded: vi.fn(), read: vi.fn(async () => ({ version: "s1", subagents: [] })), dropParent: vi.fn(), stop: vi.fn() };
@@ -1077,7 +1064,7 @@ describe("Tasks server parent origins", () => {
       const stop = registerTasksServer(server, createStopMarks(join(tempRoot, "stop-stops.json")), subagents, noHost, createStopMarks(join(tempRoot, "stop-reads.json")), undefined, parentOrigins, createStopMarks(join(tempRoot, "stop-unreads.json")));
       const paseo = {} as PaseoApi;
       const pendingRpc = handlers.get("tasks.subagents")!({}, { paseo });
-      await hooks.get("agent.turn_started")!({ agent: { id: "a1" } }, { paseo });
+      await hooks.get("agent.turn.before")!({ agent: { id: "a1" } }, { paseo });
       stop();
       resolveRead({ status: "ready", revision: "1", values: { enabled: true } });
       await expect(pendingRpc).resolves.toEqual({ version: "disabled", subagents: [] });
@@ -1100,8 +1087,7 @@ describe("Tasks server parent origins", () => {
             },
           };
         },
-        on() { return () => {}; },
-        before() { return () => {}; },
+        addHook() { return () => {}; },
         handle(contract: { name: string }, handler: Handler) { handlers.set(contract.name, handler); },
       } as unknown as PluginServerContext;
       const subagents = { registry: {} as never, ensure: vi.fn(async () => {}), loaded: vi.fn(), read: vi.fn(async () => ({ version: "s1", subagents: [] })), dropParent: vi.fn(), stop: vi.fn() };

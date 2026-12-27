@@ -5,33 +5,8 @@ import * as pluginUi from "@getpaseo/plugin/client/ui";
 import { space } from "../components/theme-tokens";
 import { TYPE } from "../ui/tokens/typography";
 
-export interface HostHtmlFrameHandle {
-  postMessage(message: unknown): void;
-}
-
-export interface HostHtmlFrameProps {
-  ref?: React.Ref<HostHtmlFrameHandle>;
-  html: string;
-  autoHeight?: boolean | { min?: number; max?: number };
-  height?: number;
-  fill?: boolean;
-  scrollEnabled?: boolean;
-  active?: boolean;
-  testID?: string;
-  csp?: { resourceDomains?: string[]; connectDomains?: string[] };
-  onMessage?: (value: unknown) => void;
-  onLoad?: () => void;
-  onError?: (error: { type: string; message: string }) => void;
-  onContentHeight?: (event: { height: number }) => void;
-}
-
-export interface HostDocumentFrameProps {
-  url: string;
-  testID?: string;
-}
-
-export type HostHtmlFrameComponent = React.ComponentType<HostHtmlFrameProps>;
-export type HostDocumentFrameComponent = React.ComponentType<HostDocumentFrameProps>;
+export type HostHtmlFrameHandle = pluginUi.HtmlFrameHandle;
+export type HostHtmlFrameComponent = typeof pluginUi.HtmlFrame;
 
 function asComponent<P>(value: unknown): React.ComponentType<P> | null {
   if (typeof value === "function") return value as React.ComponentType<P>;
@@ -39,18 +14,12 @@ function asComponent<P>(value: unknown): React.ComponentType<P> | null {
   return null;
 }
 
-/** Resolves Paseo 0.21+ `HtmlFrame` from `@getpaseo/plugin/client/ui`, or null on older hosts. */
-export function hostHtmlFrame(): HostHtmlFrameComponent | null {
-  if (!("HtmlFrame" in pluginUi)) return null;
-  const uiModule: Record<string, unknown> = pluginUi;
-  return asComponent<HostHtmlFrameProps>(uiModule.HtmlFrame);
+export function hostHtmlFrame() {
+  return "HtmlFrame" in pluginUi ? pluginUi.HtmlFrame ?? null : null;
 }
 
-/** Resolves Paseo 0.21+ `DocumentFrame` from `@getpaseo/plugin/client/ui`, or null on older hosts. */
-export function hostDocumentFrame(): HostDocumentFrameComponent | null {
-  if (!("DocumentFrame" in pluginUi)) return null;
-  const uiModule: Record<string, unknown> = pluginUi;
-  return asComponent<HostDocumentFrameProps>(uiModule.DocumentFrame);
+export function hostDocumentFrame() {
+  return "DocumentFrame" in pluginUi ? pluginUi.DocumentFrame ?? null : null;
 }
 
 /** Converts an SVG snippet into a self-contained HTML document suitable for `HtmlFrame`. */

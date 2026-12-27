@@ -4,32 +4,21 @@ import type { TasksSettings } from "../../shared/tasks-settings";
 import { readDevicePreference, writeDevicePreference } from "../web";
 import { createDeviceTasksStore, DEFAULT_CARD_TITLE_LINES, deviceBoardPreferences, type DeviceBoardPreferences, type DevicePreferenceStorage, type DeviceTasksStore } from "./device-store";
 import { DEVICE_RUNTIME_VERSION } from "./device-runtime-version";
-import { createDeviceSettingsAdapter, installDeviceSettings, LEGACY_BOARD_KEY, LEGACY_SIDEBAR_KEY, TASKS_DEVICE_SETTINGS, useDeviceSettingsBridge, type DeviceRecord } from "./device-settings";
-
+import { createDeviceSettingsAdapter, installDeviceSettings, LEGACY_BOARD_KEY, LEGACY_SIDEBAR_KEY, useDeviceSettingsBridge, type DeviceRecord } from "./device-settings";
 
 interface NativeStorage {
   multiGet(keys: string[], done: (errors?: unknown[] | null, values?: [string, string | null][]) => void): void;
-  multiSet(values: [string, string][], done: (errors?: unknown[] | null) => void): void;
 }
 
 /** Use the same host-linked AsyncStorage module as the appearance reader, without a package import. */
 function nativeStorage(): NativeStorage {
   const storage = (TurboModuleRegistry.get("RNCAsyncStorage") ?? NativeModules.RNCAsyncStorage) as NativeStorage | null;
-  if (!storage?.multiGet || !storage.multiSet) throw new Error("Device storage is unavailable");
+  if (!storage?.multiGet) throw new Error("Device storage is unavailable");
   return storage;
 }
 
 function readNative(key: string): Promise<string | null> {
   return new Promise((resolve, reject) => nativeStorage().multiGet([key], (errors, values) => errors?.length ? reject(new Error("Could not read device Tasks preferences")) : resolve(values?.[0]?.[1] ?? null)));
-}
-
-/** The board's own device storage, for hosts without device settings (Paseo 0.14 and 0.15). */
-function legacyStorage(): DevicePreferenceStorage {
-  if (Platform.OS === "web") return { read: () => readDevicePreference(LEGACY_BOARD_KEY), write: (value) => writeDevicePreference(LEGACY_BOARD_KEY, value) };
-  return {
-    read: () => readNative(LEGACY_BOARD_KEY),
-    write: (value) => new Promise((resolve, reject) => nativeStorage().multiSet([[LEGACY_BOARD_KEY, value]], (errors) => errors?.length ? reject(new Error("Could not save device Tasks preferences")) : resolve())),
-  };
 }
 
 /**
@@ -85,54 +74,15 @@ function runtime(): DeviceRuntime {
   const holder = globalThis as Record<string, unknown>;
   if (!holder[RUNTIME_KEY]) {
     const forTests = holder.__betterPaseoDeviceTasksStorageForTests as DevicePreferenceStorage | undefined;
-    const deviceSettings = !forTests && TASKS_DEVICE_SETTINGS !== null && holder.__betterPaseoLegacyDeviceStorageForTests !== true;
-    if (!deviceSettings) installDeviceSettings(null);
+    const deviceSettings = !forTests;
+    if (forTests) installDeviceSettings(null);
     // On web the shortcut works from the copy before a hook reports the device settings.
     const provisional = deviceSettings && Platform.OS === "web" ? startupCopy : undefined;
-    let store: DeviceTasksStore | null = null;
-    if (!forTests && !deviceSettings) store = sharedLegacyStore();
-    else {
-      // The device settings report boards on their own; the store is made right after them.
-      const storage = forTests ?? deviceSettingsStorage((board) => store?.receive(board));
-      store = createDeviceTasksStore(storage, provisional);
-    }
+    const storage = forTests ?? deviceSettingsStorage((board) => store.receive(board));
+    const store = createDeviceTasksStore(storage, provisional);
     holder[RUNTIME_KEY] = { store, deviceSettings } satisfies DeviceRuntime;
   }
   return holder[RUNTIME_KEY] as DeviceRuntime;
-}
-
-/**
- * Without device settings (Paseo 0.14, 0.15), every plugin version writes the same whole old
- * record, so they must share one store, as Better Paseo 1.6 already shared it across hosts:
- * under the key it used. This store's code is a superset of 1.6's, so an older bundle that loads
- * later takes it as its own; one that loaded first keeps its store, which this one fronts.
- */
-const LEGACY_RUNTIME_KEY = "__betterPaseoDeviceTasksV3";
-
-/** The 1.6 store's interface: what an older bundle's store answers. */
-type LegacyStore = Pick<DeviceTasksStore, "snapshot" | "subscribe" | "load" | "update"> & {
-  restore(values: DeviceBoardPreferences): Promise<void>;
-};
-
-function sharedLegacyStore(): DeviceTasksStore {
-  const holder = globalThis as Record<string, unknown>;
-  const existing = holder[LEGACY_RUNTIME_KEY] as (LegacyStore & Partial<DeviceTasksStore>) | undefined;
-  if (!existing) {
-    const store = createDeviceTasksStore(legacyStorage());
-    holder[LEGACY_RUNTIME_KEY] = store;
-    return store;
-  }
-  if (typeof existing.current === "function" && typeof existing.receive === "function") return existing as DeviceTasksStore;
-  // An older bundle's store: no provisional copy, no reports, and a restore that writes whole.
-  return {
-    snapshot: () => existing.snapshot(),
-    subscribe: (listener) => existing.subscribe(listener),
-    load: (seed) => existing.load(seed),
-    update: (patch) => existing.update(patch),
-    restore: (values) => existing.restore(values),
-    current: () => existing.snapshot().values,
-    receive() {},
-  };
 }
 
 export function deviceTasksStore(): DeviceTasksStore {

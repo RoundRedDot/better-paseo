@@ -53,38 +53,34 @@ function mockDeviceHook() {
   return host;
 }
 
-describe("device Tasks preferences by host version", () => {
-  it("keeps the board's own storage on a host without device settings (Paseo 0.14, 0.15)", async () => {
-    vi.doMock("@getpaseo/plugin", async (original) => {
-      const actual = await original<typeof import("@getpaseo/plugin")>();
-      return {
-        ...actual,
-        defineSettings: (definition: { scope: string }) => {
-          if (definition.scope !== "host") throw new Error("Only host-scoped settings are supported");
-          return definition;
-        },
-      };
-    });
-    const useSettings = vi.fn();
-    vi.doMock("@getpaseo/plugin/client", () => ({ useSettings }));
+describe("device Tasks preferences", () => {
+  it.each(["ios", "android"])("imports the old %s board without writing to AsyncStorage", async (os) => {
+    holder.__rnMockOS = os;
+    const host = mockDeviceHook();
+    const { NativeModules } = await import("react-native");
+    const legacy = { hideSubtasks: false, showArchived: true, showEmptyGroups: true, laneWidth: "wide", titleLines: "4" };
+    const multiGet = vi.fn((keys: string[], done: (error: null, entries: [string, string][]) => void) =>
+      done(null, keys.map((key) => [key, JSON.stringify(legacy)])));
+    NativeModules.RNCAsyncStorage = { multiGet };
     const { deviceTasksStore, useDeviceTasksPreferences } = await import("../../client/tasks/device-preferences");
-    const { installedDeviceSettings, TASKS_DEVICE_SETTINGS } = await import("../../client/tasks/device-settings");
-    expect(TASKS_DEVICE_SETTINGS).toBeNull();
     function Probe() {
       useDeviceTasksPreferences(DEFAULT_TASKS_SETTINGS);
       return null;
     }
     let renderer!: TestRenderer.ReactTestRenderer;
-    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
-    expect(deviceTasksStore().snapshot().ready).toBe(true);
-    await deviceTasksStore().update({ hideSubtasks: true });
-    expect(JSON.parse((holder.localStorage as Storage).getItem("paseo/better-chat/tasks/device-board/v1")!).hideSubtasks).toBe(true);
-    expect(installedDeviceSettings()).toBeNull();
-    expect(useSettings).not.toHaveBeenCalled();
-    act(() => renderer.unmount());
+    try {
+      await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+      await vi.waitFor(() => expect(deviceTasksStore().snapshot().values?.titleLines).toBe("4"));
+      expect(multiGet).toHaveBeenCalledExactlyOnceWith(["paseo/better-chat/tasks/device-board/v1"], expect.any(Function));
+      await act(async () => { await deviceTasksStore().update({ hideSubtasks: true }); });
+      expect(host.record.values).toMatchObject({ board: { titleLines: "4", hideSubtasks: true } });
+    } finally {
+      act(() => renderer.unmount());
+      delete NativeModules.RNCAsyncStorage;
+    }
   });
 
-  it("reads and saves through the settings hook on Paseo 0.16, leaving the old records to an older plugin", async () => {
+  it("saves through the settings hook without changing the old records", async () => {
     const host = mockDeviceHook();
     (holder.localStorage as Storage).setItem("paseo/better-chat/tasks/sidebar/v1", JSON.stringify({ open: false, width: 380 }));
     const { deviceTasksStore, useDeviceTasksPreferences } = await import("../../client/tasks/device-preferences");

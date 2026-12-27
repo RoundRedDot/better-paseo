@@ -1,7 +1,7 @@
 import { pluginRoot } from "../../components/focus-ring";
 import { selectionWithComposer } from "../../components/selection-actions";
 import { surfaceProps } from "../../components/view-props";
-import React, { type ComponentType, useContext, useRef } from "react";
+import React, { useContext, useRef } from "react";
 import { Modal, Platform, Pressable, StyleSheet, View, type ViewProps } from "react-native";
 import * as ui from "@getpaseo/plugin/client/ui";
 import { NoComposerContext } from "../../ui/chat-composer";
@@ -17,18 +17,10 @@ import { BoardTips, tipProps } from "./card-hints";
 import type { TaskTokens } from "./tokens";
 import { SidebarFileBleed, SidebarFileBleedContext, SidebarFilePanel } from "../../details/file-preview";
 
-// The build SDK predates Paseo 0.20. Only the host owns the conversation.
-type Chat = ComponentType<{
-  hostId: string;
-  agentId: string;
-  composer: { controls: "all"; openInTab?: { label: string; onPress(): void } };
-  testID: string;
-}>;
-const AgentChat = "AgentChat" in ui ? (ui as typeof ui & { AgentChat: Chat }).AgentChat : undefined;
 const sidebarPreview = { dataSet: { bcdetailchat: "" } } as unknown as ViewProps;
 
 export function chatTarget(card: TaskCard, boardHost?: string) {
-  if (!AgentChat || !boardHost || card.archived || card.subagent || card.host?.online === false) return;
+  if (!boardHost || card.archived || card.subagent || card.host?.online === false) return;
   return card.host?.id ?? boardHost;
 }
 
@@ -71,12 +63,13 @@ export function DetailChat(props: {
 }) {
   const pageRef = useRef<View>(null);
   const { card, tokens, zh, onBack, phone, hostId } = props;
-  if (!AgentChat) return null;
   const open = () => {
     onBack();
     openOnHost(card.id, card, props.onOpen);
   };
   const openInTab = props.onOpen ? { label: zh ? "打开对话" : "Open conversation", onPress: open } : undefined;
+  // Patched hosts also render this action inside the composer.
+  const composer = { controls: "all", openInTab } as const;
   const rootProps = phone
     ? surfaceProps(pluginRoot, selectionWithComposer)
     : surfaceProps(pluginRoot, sidebarPreview, selectionWithComposer);
@@ -103,7 +96,7 @@ export function DetailChat(props: {
         )}
       </View>
       <NoComposerContext.Provider value={false}>
-        <AgentChat hostId={hostId} agentId={card.id} testID="detail-chat" composer={{ controls: "all", openInTab }} />
+        <ui.AgentChat hostId={hostId} agentId={card.id} testID="detail-chat" composer={composer} />
       </NoComposerContext.Provider>
       {/* The compact modal lives outside the board’s tip layer. */}
       {phone && Platform.OS === "web" ? <BoardTips root={pageRef} theme={props.theme} color={tokens.foreground} /> : null}

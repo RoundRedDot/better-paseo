@@ -593,9 +593,9 @@ describe("details columns", () => {
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 85, animated: false });
   });
 
-  it("keeps the summary without a chat shortcut on hosts without AgentChat", async () => {
+  it("keeps the summary without a chat shortcut when the board host is unknown", async () => {
     const base = props(true);
-    const chat = { host: chatTarget(base.card, "local"), preview: false, setPreview: vi.fn() };
+    const chat = { host: chatTarget(base.card, undefined), preview: false, setPreview: vi.fn() };
     await act(async () => { renderer = TestRenderer.create(<TaskDetailCards {...base} columns={false} tabs chat={chat} />); });
     const root = renderer!.root;
     expect(host(root, "detail-tab-messages")).toBeDefined();

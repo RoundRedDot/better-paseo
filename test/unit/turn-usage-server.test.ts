@@ -19,9 +19,9 @@ function register(lastUsage: () => unknown) {
   let started: TurnStarted | null = null;
   const handlers = new Map<string, (input: unknown, context: unknown) => Promise<unknown>>();
   const server = {
-    on(name: string, handler: TurnEnded & TurnStarted) {
-      if (name === "agent.turn_ended") ended = handler;
-      if (name === "agent.turn_started") started = handler;
+    addHook(name: string, handler: TurnEnded & TurnStarted) {
+      if (name === "agent.turn.after") ended = handler;
+      if (name === "agent.turn.before") started = handler;
       return () => {};
     },
     handle(contract: { name: string }, handler: (input: unknown, context: unknown) => Promise<unknown>) { handlers.set(contract.name, handler); },
@@ -330,9 +330,9 @@ describe("per-turn model and thinking snapshots", () => {
     let started: TurnStarted | null = null;
     const handlers = new Map<string, (input: unknown, context: unknown) => Promise<unknown>>();
     const server = {
-      on(name: string, handler: TurnEnded & TurnStarted) {
-        if (name === "agent.turn_ended") ended = handler;
-        if (name === "agent.turn_started") started = handler;
+      addHook(name: string, handler: TurnEnded & TurnStarted) {
+        if (name === "agent.turn.after") ended = handler;
+        if (name === "agent.turn.before") started = handler;
         return () => {};
       },
       handle(contract: { name: string }, handler: (input: unknown, context: unknown) => Promise<unknown>) { handlers.set(contract.name, handler); },

@@ -119,8 +119,7 @@ describe("brand marks", () => {
     const handlers = new Map<string, (input: unknown) => Promise<unknown>>();
     contribute({
       registerSettings() { return { read: async () => ({ status: "invalid", revision: "test", error: "test" }), subscribe: () => () => {} }; },
-      on() { return () => {}; },
-      before() { return () => {}; },
+      addHook() { return () => {}; },
       handle(contract: { name: string }, handler: (input: unknown) => Promise<unknown>) {
         handlers.set(contract.name, handler);
       },

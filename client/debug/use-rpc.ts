@@ -17,7 +17,7 @@ export type HostRpcCaller<InputSchema extends ZodType, OutputSchema extends ZodT
   input: ZodInput<InputSchema>,
 ) => Promise<ZodOutput<OutputSchema>>;
 
-// Older hosts only provide installation-scoped RPCs (`useRpc`); Paseo 0.20+ adds `useHostRpc`.
+// Cross-host RPC is an optional host extension, independent of the SDK version.
 export function useHostRpc<InputSchema extends ZodType, OutputSchema extends ZodType>(
   contract: PluginRpcContract<InputSchema, OutputSchema>,
 ): HostRpcCaller<InputSchema, OutputSchema> | null {

@@ -23,7 +23,6 @@ import { createErrorDismissals } from "./error-dismissals";
 import { createHostAppearances } from "./host-appearances";
 import { hostAppearancesRpc, publishHostAppearancesRpc } from "../../shared/host-appearance-rpc";
 import { tasksDismissErrorRpc, tasksErrorDismissalsRpc } from "../../shared/tasks-rpc";
-import { onHookEvent, onSessionOpen } from "../hooks";
 
 const AGENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const STOP_TIMEOUT_MS = 10_000;
@@ -502,7 +501,7 @@ export function registerTasksServer(
   server.handle(tasksAvailabilityRpc, async (input, { paseo }) => availability(await workspaceApi(paseo), input.agentIds, input.roundId));
   server.handle(conversationSearchRpc, async (input, { paseo }) => searchConversationPage(await workspaceApi(paseo), host, input));
   // A new turn means a new prompt: the agent is no longer "stopped manually", nor read.
-  onHookEvent(server, "agent.turn.before", async ({ agent }, context) => {
+  server.addHook("agent.turn.before", async ({ agent }, context) => {
     whenTasksEnabled(context?.paseo, (api) => {
       void subagents.ensure(api);
       void parentOrigins.ensure(api);
@@ -510,16 +509,16 @@ export function registerTasksServer(
     await Promise.all([stops.clear(agent.id), reads.clear(agent.id), unreads.clear(agent.id)]);
   });
   // A session opened from storage replays its subagents without an update; read its list after.
-  onSessionOpen(server, (request, context) => {
+  server.addHook("agent.open.before", async ({ request }, context) => {
     if (request.purpose === "interactive" && request.reason !== "create") {
       whenTasksEnabled(context?.paseo, (api) => subagents.loaded(api, request.agentId));
     }
   });
   // A child created now is followed from its first snapshot, before its parent can be archived.
-  onHookEvent(server, "agent.create.after", (_event, context) => {
+  server.addHook("agent.create.after", async (_event, context) => {
     whenTasksEnabled(context?.paseo, (api) => parentOrigins.ensure(api));
   });
-  onHookEvent(server, "agent.archive.after", async ({ agent, archivedAt }, context) => {
+  server.addHook("agent.archive.after", async ({ agent, archivedAt }, context) => {
     subagents.dropParent(agent.id);
     // Its survivors are detached after this hook, and read again for a while: not awaited.
     whenTasksEnabled(context?.paseo, (api) => parentOrigins.archived(api, agent.id, archivedAt).catch((error: unknown) => {

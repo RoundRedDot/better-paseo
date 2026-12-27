@@ -74,6 +74,7 @@ function fakeClient(read: () => unknown, readTranslation?: () => unknown) {
       };
     },
     addTimelineRenderer: () => () => {},
+    addComposerPillItem: () => () => {},
     addSlashCommand: () => () => {},
   };
   const active = (id: string) => registrations.filter((entry) => entry.id === id && !entry.removed);

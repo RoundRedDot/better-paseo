@@ -2355,20 +2355,19 @@ export function RoundIcon(props: { icon: string; label: string; size: number; ic
   );
 }
 
-// The build SDK predates the workspace layout selector. A layout belongs to the installation's host.
-type LayoutSelector = (id: string, select: (state: { tabs: readonly { panelId: string; params: { agentId?: string } }[] }) => boolean) => boolean;
+// A layout belongs to the installation host.
 type TabStatusProps = { card: TaskCard; children(open: boolean): React.ReactElement };
 
 function TabStatus({ card, children }: TabStatusProps) {
   const workspaceId = card.location.workspaceId;
   if (!workspaceId || remoteCard(card) || !("useWorkspaceLayout" in pluginClient)) return children(card.openTab);
-  const useLayout = (pluginClient as typeof pluginClient & { useWorkspaceLayout?: LayoutSelector }).useWorkspaceLayout;
+  const useLayout = pluginClient.useWorkspaceLayout;
   if (!useLayout) return children(card.openTab);
   return <LocalTabStatus workspaceId={workspaceId} agentId={card.id} useLayout={useLayout}>{children}</LocalTabStatus>;
 }
 
 function LocalTabStatus({ workspaceId, agentId, useLayout, children }: Pick<TabStatusProps, "children"> & {
-  workspaceId: string; agentId: string; useLayout: LayoutSelector;
+  workspaceId: string; agentId: string; useLayout: typeof pluginClient.useWorkspaceLayout;
 }) {
   const open = useLayout(workspaceId, (state) => state.tabs.some((tab) =>
     tab.panelId === "paseo/agent" && tab.params.agentId === agentId));

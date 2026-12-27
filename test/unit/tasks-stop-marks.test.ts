@@ -141,8 +141,7 @@ describe("tasks stop marks on the server", () => {
     const events = new Map<string, (event: unknown) => unknown>();
     const server = {
       registerSettings() {},
-      on(name: string, handler: (event: unknown) => unknown) { events.set(name, handler); return () => {}; },
-      before() { return () => {}; },
+      addHook(name: string, handler: (event: unknown) => unknown) { events.set(name, handler); return () => {}; },
       handle(contract: { name: string }, handler: (input: unknown) => Promise<unknown>) { handlers.set(contract.name, handler); },
     } as unknown as PluginServerContext;
     registerTasksServer(
@@ -179,9 +178,9 @@ describe("tasks stop marks on the server", () => {
     // A restarted server reads them back from the file.
     const server = setup();
     expect(await server.stopped()).toEqual(["agent-a", "agent-b", "agent-c"]);
-    await server.event("agent.turn_started", "agent-a");
-    await server.event("agent.archived", "agent-c");
-    await server.event("agent.turn_started", "agent-unknown");
+    await server.event("agent.turn.before", "agent-a");
+    await server.event("agent.archive.after", "agent-c");
+    await server.event("agent.turn.before", "agent-unknown");
     expect(await server.stopped()).toEqual(["agent-b"]);
     expect(await ids(createStopMarks(path, now))).toEqual(["agent-b"]);
   });
@@ -193,8 +192,8 @@ describe("tasks stop marks on the server", () => {
     await reads.mark("agent-c");
     const server = setup();
     expect(await server.reads()).toEqual(["agent-a", "agent-b", "agent-c"]);
-    await server.event("agent.turn_started", "agent-a");
-    await server.event("agent.archived", "agent-c");
+    await server.event("agent.turn.before", "agent-a");
+    await server.event("agent.archive.after", "agent-c");
     expect(await server.reads()).toEqual(["agent-b"]);
   });
 
@@ -205,8 +204,8 @@ describe("tasks stop marks on the server", () => {
     await unreads.mark("agent-c");
     const server = setup();
     expect(await server.unreads()).toEqual(["agent-a", "agent-b", "agent-c"]);
-    await server.event("agent.turn_started", "agent-a");
-    await server.event("agent.archived", "agent-c");
+    await server.event("agent.turn.before", "agent-a");
+    await server.event("agent.archive.after", "agent-c");
     expect(await server.unreads()).toEqual(["agent-b"]);
   });
 
@@ -238,8 +237,7 @@ describe("tasks stop marks on the server", () => {
     const handlers = new Map<string, (input: unknown) => Promise<unknown>>();
     const server = {
       registerSettings() {},
-      on() { return () => {}; },
-      before() { return () => {}; },
+      addHook() { return () => {}; },
       handle(contract: { name: string }, handler: (input: unknown) => Promise<unknown>) { handlers.set(contract.name, handler); },
     } as unknown as PluginServerContext;
     const base = createSubagentMarks(subagentMarksFile(), now);
@@ -308,8 +306,7 @@ describe("tasks stop marks on the server", () => {
     const handlers = new Map<string, (input: unknown) => Promise<unknown>>();
     const server = {
       registerSettings() {},
-      on() { return () => {}; },
-      before() { return () => {}; },
+      addHook() { return () => {}; },
       handle(contract: { name: string }, handler: (input: unknown) => Promise<unknown>) { handlers.set(contract.name, handler); },
     } as unknown as PluginServerContext;
     let releaseAttention!: () => void;
@@ -509,8 +506,7 @@ describe("tasks stop marks on the server", () => {
     const handlers = new Map<string, (input: unknown) => Promise<unknown>>();
     const server = {
       registerSettings() {},
-      on() { return () => {}; },
-      before() { return () => {}; },
+      addHook() { return () => {}; },
       handle(contract: { name: string }, handler: (input: unknown) => Promise<unknown>) { handlers.set(contract.name, handler); },
     } as unknown as PluginServerContext;
     const providerMarks = createSubagentMarks(join(dir, "hanging-marks.json"), now, {
@@ -601,8 +597,7 @@ describe("tasks stop marks on the server", () => {
     const handlers = new Map<string, (input: unknown) => Promise<unknown>>();
     const server = {
       registerSettings() {},
-      on() { return () => {}; },
-      before() { return () => {}; },
+      addHook() { return () => {}; },
       handle(contract: { name: string }, handler: (input: unknown) => Promise<unknown>) { handlers.set(contract.name, handler); },
     } as unknown as PluginServerContext;
     registerTasksServer(
