@@ -756,6 +756,10 @@ forth. On web the floating and side panels are not modal: the rows behind stay l
 panel's left edge drags its width. On iOS and Android every form is a modal; the floating and side
 panels close on a tap outside them, and Android's back button closes any form.
 
+On desktop and web, choose **Pin panel** next to Close to keep the side panel open while you
+click in the chat or type a reply. **Unpin panel** restores outside-click dismissal. Closing the
+panel clears the pin.
+
 - **Header.** The row's icon, a title that grows to four lines, the block's status, duration and
   place in the turn, and previous, next and close. On a touch screen, swipe the header to step
   between blocks; at the oldest loaded block a swipe back asks for older rows. The timeline scrolls

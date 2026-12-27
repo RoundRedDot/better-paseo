@@ -113,6 +113,7 @@ const fake = vi.hoisted(() => {
   const api = {
     open: vi.fn((_agent: string, id: string, options?: { detent?: "fit" | "full"; form?: State["form"]; push?: boolean }) => set({
       openId: id, detent: options?.detent ?? "fit", fullscreen: false,
+      pinned: box.state.openId !== null && box.state.pinned === true,
       docked: options?.form !== undefined ? options.form === "side" : box.state.openId !== null && box.state.docked === true,
       back: options?.push && box.state.openId !== null ? [...box.state.back ?? [], {
         id: box.state.openId, independent: box.state.independent, detent: box.state.detent,
@@ -136,6 +137,7 @@ const fake = vi.hoisted(() => {
     }),
     setDetent: vi.fn((_agent: string, detent: "fit" | "full") => set({ detent })),
     setFullscreen: vi.fn((_agent: string, fullscreen: boolean) => set({ fullscreen })),
+    togglePin: vi.fn(() => set({ pinned: !box.state.pinned })),
     setForm: vi.fn((_agent: string, form: State["form"]) => set({ form })),
   };
   const queue: { key: string; listeners: Set<() => void> }[] = [];
@@ -549,6 +551,43 @@ describe("DetailsHostSlot", () => {
     expect(fake.box.state.openId).toBeNull();
     expect(web.outside.get("click")?.size ?? 0).toBe(0);
   });
+  it("keeps a pinned file beside the composer until unpinned or explicitly closed", async () => {
+    vi.useFakeTimers();
+    const keys = webDesktop();
+    web.pane = { left: 240, right: 1440, contentRight: 1000 };
+    fake.box.blocks = [block("report.csv", 1, {
+      navigable: false, reserveTimeline: true,
+      render: () => createElement(HoverPreviewHeader, { tokens, icon: "FileText" }),
+    })];
+    const renderer = render(slot());
+    const openFile = () => act(async () => fake.api.open(AGENT, "report.csv", { detent: "full" }));
+    await openFile();
+    const button = (label: string) => renderer.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === label);
+    const clickComposer = () => {
+      const event = { button: 0, clientX: 10, clientY: 10, target: {}, composedPath: () => [] };
+      web.outside.get("pointerdown")?.forEach((fn) => fn(event));
+      web.outside.get("click")?.forEach((fn) => fn(event));
+      vi.advanceTimersByTime(0);
+    };
+    act(() => button("Pin panel").props.onPress());
+    act(clickComposer);
+    expect(fake.box.state.openId).toBe("report.csv");
+    act(() => button("Unpin panel").props.onPress());
+    expect(fake.box.state.openId).toBe("report.csv");
+    act(clickComposer);
+    expect(fake.box.state.openId).toBeNull();
+
+    await openFile();
+    act(() => button("Pin panel").props.onPress());
+    act(() => button("Close details").props.onPress());
+    expect(fake.box.state.openId).toBeNull();
+
+    await openFile();
+    act(() => button("Pin panel").props.onPress());
+    keys.press("Escape");
+    expect(fake.box.state.openId).toBeNull();
+  });
+
   it("closes an ordinary block side panel on an outside click", async () => {
     vi.useFakeTimers();
     webDesktop();
@@ -715,11 +754,13 @@ describe("form", () => {
     expect(byTestId(renderer, "details-side")).not.toBeNull();
     expect(byTestId(renderer, "details-floating")).toBeNull();
     expect(web.timelinePadding).toBe("calc(16px + 420px)");
+    expect(seen.shell!.pin?.pinned).toBe(false);
     act(() => fake.api.close());
     expect(web.timelinePadding).toBe("16px");
     // A plain open of the same detail keeps the floating form.
     await act(async () => fake.api.open(AGENT, "a"));
     expect(byTestId(renderer, "details-floating")).not.toBeNull();
+    expect(seen.shell!.pin).toBeUndefined();
     expect(web.timelinePadding).toBe("16px");
   });
 
@@ -890,6 +931,7 @@ describe("form", () => {
     screen.height = 834;
     const renderer = render(slot());
     open("a");
+    expect(seen.shell!.pin).toBeUndefined();
     const handle = byTestId(renderer, "details-side-native-edge")!.props;
     expect(byTestId(renderer, "details-side-grabber")).not.toBeNull();
     expect(flat(byTestId(renderer, "details-side-grabber")!.props.style)).toMatchObject({ opacity: 0.45, backgroundColor: tokens.foregroundMuted });

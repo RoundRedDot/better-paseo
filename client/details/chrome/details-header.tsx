@@ -130,6 +130,10 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
               <ToolbarButton icon="ChevronRight" label="Next block" disabled={!shell.canStep.next}
                 onPress={() => shell.step(1)} tokens={tokens} />
             </> : null}
+            {shell.pin ? (
+              <ToolbarButton icon={shell.pin.pinned ? "PinOff" : "Pin"} label={shell.pin.pinned ? "Unpin panel" : "Pin panel"}
+                checked={shell.pin.pinned} color={shell.pin.pinned ? tokens.accent : undefined} onPress={shell.pin.toggle} tokens={tokens} />
+            ) : null}
             <ToolbarButton icon="X" label="Close details" onPress={shell.close} tokens={tokens} />
           </View>
         </TooltipAlignContext.Provider>

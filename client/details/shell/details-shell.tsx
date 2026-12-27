@@ -99,11 +99,11 @@ export const DetailsShell = memo(function DetailsShell({ agentId, tokens }: { ag
     setLastId(null);
   }, [agentId]);
   if (!shownId || !entry) return null;
-  return <OpenShell agentId={agentId} tokens={tokens} entry={entry} openId={state.openId} detent={state.detent} fullscreen={state.fullscreen} storeForm={state.form} docked={state.docked === true}
+  return <OpenShell agentId={agentId} tokens={tokens} entry={entry} openId={state.openId} detent={state.detent} fullscreen={state.fullscreen} storeForm={state.form} docked={state.docked === true} pinned={state.pinned === true}
     canGoBack={(state.back?.length ?? 0) > 0} restored={state.restored ?? null} onExited={onExited} />;
 });
 
-function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeForm, docked, canGoBack, restored, onExited }: {
+function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeForm, docked, pinned, canGoBack, restored, onExited }: {
   agentId: string;
   tokens: ExtendedThemeTokens;
   entry: BlockEntry;
@@ -113,6 +113,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   fullscreen: boolean;
   storeForm: DetailsForm;
   docked: boolean;
+  pinned: boolean;
   /** A link inside the panel opened this view over another one. */
   canGoBack: boolean;
   /** The view Back returned to, with the scroll it was left at. */
@@ -210,9 +211,9 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   // Android's back button and the iOS escape gesture return to the previous view first.
   const backOrClose = useCallback(() => { if (!detailsApi.back(agentId)) detailsApi.close(agentId); }, [agentId]);
   useEffect(() => {
-    if (form !== "side" || openId !== entry.id) return;
+    if (form !== "side" || pinned || openId !== entry.id) return;
     return bindWorkOutsideClick(layerRef.current, entry.id, () => closeDetailsIfCurrent(agentId, entry.id));
-  }, [agentId, entry.id, form, openId]);
+  }, [agentId, entry.id, form, openId, pinned]);
 
   // ‹ › and the header swipe. Non-navigable views (file previews, work cards)
   // do not step through timeline blocks, so skip subscribing to list churn.
@@ -442,11 +443,14 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     step,
     close,
     back: canGoBack ? back : undefined,
+    pin: Platform.OS === "web" && form === "side"
+      ? { pinned, toggle: () => detailsApi.togglePin(agentId) }
+      : undefined,
     toggleFullscreen,
     headerHandlers: touch ? (headerPan.panHandlers as unknown as Record<string, unknown>) : undefined,
     zoom,
     zoomControls,
-  }), [agentId, entry, form, detent, fullscreenOn, pointer, nav.index, nav.count, canStep, step, close, canGoBack, back, toggleFullscreen, touch, headerPan, zoom, zoomControls]);
+  }), [agentId, entry, form, detent, fullscreenOn, pointer, nav.index, nav.count, canStep, step, close, canGoBack, back, pinned, toggleFullscreen, touch, headerPan, zoom, zoomControls]);
   // Each block's body starts at its top: the toolbar's edge waits for its first scroll.
   const [bodyScrolled, setBodyScrolled] = useState(false);
   useLayoutEffect(() => setBodyScrolled(false), [entry.id]);

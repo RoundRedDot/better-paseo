@@ -115,6 +115,8 @@ const ZH: Readonly<Record<string, string>> = {
   Completed: "已完成",
   "Previous block": "上一个区块",
   "Next block": "下一个区块",
+  "Pin panel": "固定面板",
+  "Unpin panel": "取消固定面板",
   "Close details": "关闭详情",
   Back: "返回",
   "Full screen": "全屏",

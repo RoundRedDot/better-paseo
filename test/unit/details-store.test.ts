@@ -34,6 +34,20 @@ describe("details store", () => {
     vi.useRealTimers();
   });
 
+  it("pins only the current agent's panel through navigation until it closes", () => {
+    vi.useFakeTimers();
+    const agent = "pin-panel";
+    detailsApi.open(agent, "file", { form: "side" });
+    detailsApi.togglePin(agent);
+    detailsApi.open(agent, "next", { push: true });
+    expect(readDetails(agent).pinned).toBe(true);
+    expect(readDetails("other-agent").pinned).not.toBe(true);
+    detailsApi.close(agent);
+    detailsApi.open(agent, "next", { form: "side" });
+    expect(readDetails(agent).pinned).toBe(false);
+    detailsApi.close(agent, { clearMarker: true });
+  });
+
   it("docks a panel opened at the side, keeps it docked while stepping, and not on a later plain open", () => {
     const agentId = "details-docked";
     const registrations = [
