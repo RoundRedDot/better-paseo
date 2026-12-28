@@ -31,27 +31,37 @@ The timeline film follows one turn on iPhone from its plan to the reply, steps t
 
 ## What’s new in 1.11.0
 
-### Before you update
+Read a full conversation, quote a reply and follow up without leaving the Tasks board. Empty lanes can now fold away to make room for active tasks.
 
-- Better Paseo 1.11.0 requires Paseo 0.20.0 or later. Update your app and daemon first if either is older. Existing Tasks board preferences are imported on first use.
+Before updating, make sure both the Paseo app and daemon are on **0.20.0 or later**. The board imports your existing preferences the first time you open it.
 
-### Tasks
+### Reply from the task sidebar
 
-- Open a full conversation in task details and reply with the Paseo composer on desktop, web, phones and tablets. Opening the conversation may mark the task as read.
-- View full conversation now sits beside Open in the details toolbar. Both buttons have matching borders, and the chat header now labels the Open conversation button.
-- In the desktop and web Tasks sidebar, quote a reply or add selected text to the conversation. Press O to open the conversation in a tab.
-- Auto-collapse empty lanes is off by default and can be enabled per device. Lanes reopen when a task arrives. If you reopen an empty lane manually, it collapses again after 5 seconds unless a task arrives.
-- On phones and tablets that show task details in a bottom sheet, tapping a card opens the sheet at full height over the toolbar. Tap the close button in the header or the shaded area outside the sheet to dismiss it.
-- Removed extra space below the composer in iOS task conversation previews.
-- Narrow cards keep the pending request count visible even when permission requests contain long paths. Card action buttons on phones also have thinner borders.
+In task details, choose **View full conversation** next to **Open**. Type your reply in the Paseo composer at the bottom. Opening the full conversation may mark the task as read.
+
+On desktop and web, quote a whole reply or select a passage and choose **Add to chat**. Press **O** to open the conversation in a tab.
+
+### Continue on a phone or tablet
+
+Tap a task card, then **View full conversation** to reply from the composer at the bottom. When task details appear in a bottom sheet, it opens at its maximum height over the toolbar. Tap the close button in the header or the shaded area outside the sheet to return to the board.
+
+### Fold empty lanes automatically
+
+Turn on **Auto-collapse empty lanes** in the board toolbar. Empty lanes shrink to narrow strips and reopen when a task arrives. If you reopen a lane manually and it stays empty for 5 seconds, it folds again. This setting is off by default and applies to each device separately.
 
 ### Messages and files
 
-- Hover over or tap a Feishu @mention with an avatar to see a contact card and open the chat in Feishu. The task host supplies the avatar and profile.
-- Review the original options alongside submitted answers to Codex async questions.
-- Toggle translation independently in the raw and rendered views of agent status notifications and reply previews.
-- Fixed an issue where invisible characters before an absolute local path prevented Markdown from recognizing it.
-- Improved spacing between inline link icons and text on Android and added an icon for the Alibaba Cloud Help Center.
+- Hover over or tap a Feishu @mention with an avatar to see the contact card and open a chat in Feishu. The task host loads the avatar and profile.
+- Review the original options alongside your submitted answers to Codex async questions.
+- Switch translation on or off separately in the raw and rendered views of agent status notifications and reply previews.
+- Markdown now recognizes absolute local paths even when invisible characters precede them.
+- Inline link icons sit more evenly alongside text on Android. Links to the Alibaba Cloud Help Center now have their own icon.
+
+### Interface refinements
+
+- Reduced the extra space below the composer in iOS conversation previews and thinned the borders of task card buttons on phones.
+- The two open buttons in task details now have matching borders. The chat header also labels the action to open the conversation.
+- Narrow cards keep the pending request count visible even when permission requests contain long paths.
 
 ## Highlights
 
