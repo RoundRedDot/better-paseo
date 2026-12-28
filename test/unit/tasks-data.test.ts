@@ -6597,12 +6597,12 @@ describe("Tasks data store", () => {
       }
     });
 
-    it("checks again when a paged waiting subscription reports an archive during a gone read", async () => {
+    it.each(["first read", "last retry"] as const)("checks again when a paged waiting subscription reports an archive during the %s", async (stage) => {
       const task = activeAgent("a", { status: "running", updatedAt: recentIso(30_000) });
       const idle = Array.from({ length: 205 }, (_, i) => activeAgent(`idle-${i}`, { status: "idle" }));
       const fake = createFakePaseo({ agents: [task, ...idle], workspaces: [workspace()] });
       const counts = await mountCounts(fake);
-      let release: (() => void) | undefined;
+      let release: ((error?: Error) => void) | undefined;
       try {
         await settle();
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -6611,17 +6611,26 @@ describe("Tasks data store", () => {
           await vi.advanceTimersByTimeAsync(5_000);
         });
         expect(counts.current.running).toBe(1);
+        const last = stage === "last retry";
+        if (last) {
+          fake.failRefreshes(new Error("offline"));
+          await act(async () => {
+            fake.pushRemoveTo("a", isWaitingList);
+            await vi.advanceTimersByTimeAsync(1_000 + 3_000 + 6_000);
+          });
+          fake.failRefreshes(null);
+        }
         release = fake.holdRefreshes();
         const reads = () => fake.calls.filter((call) => call.method === "agents.ref.refresh").length;
         const before = reads();
         await act(async () => {
-          fake.pushRemoveTo("a", isWaitingList);
-          await vi.advanceTimersByTimeAsync(1_100);
+          if (!last) fake.pushRemoveTo("a", isWaitingList);
+          await vi.advanceTimersByTimeAsync(last ? 16_100 : 1_100);
         });
         expect(reads()).toBe(before + 1);
         await act(async () => {
           fake.upsertAgent({ ...task, status: "idle", archivedAt: recentIso(1_000), updatedAt: recentIso(1_000) });
-          release?.();
+          release?.(last ? new Error("offline") : undefined);
           await vi.advanceTimersByTimeAsync(5_000);
         });
         expect(counts.current.running).toBe(0);
@@ -11807,6 +11816,12 @@ describe("Tasks data store, archived lane", () => {
       let goneCount = 0;
       const collectGone = () => { goneCount += metricCount("agents.refresh.gone"); return goneCount; };
 
+      // An older idle copy makes the daemon forget the status membership until the next live upsert.
+      await act(async () => {
+        fake.pushAgentSnapshot({ ...runner, status: "idle", updatedAt: recentIso(20_000) });
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      performanceLog.drain();
       // Paged done subscription sends a remove on every streaming update of a running agent.
       for (let step = 1; step <= 3; step += 1) {
         await act(async () => {

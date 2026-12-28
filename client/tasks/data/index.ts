@@ -2569,6 +2569,8 @@ function createStore(api: PaseoApi): TaskStore {
         return;
       }
       if (agent.status !== "closed" && !isArchived(agent)) {
+        // A live status upsert proves the daemon holds this task again.
+        if (sourceKey === STATUS_KEY) staleChecked.delete(agent.id);
         clearGoneCheck(agent.id);
         clearPageError(`gone:${agent.id}`);
       }
@@ -2781,6 +2783,9 @@ function createStore(api: PaseoApi): TaskStore {
             goneChecks.delete(id);
             checkGone(id, attempt, failures + 1);
           }, delay);
+        } else if (check.again) {
+          // Check the new notification without resetting the retry budget.
+          checkGone(id, attempt, failures);
         }
       });
     }, GONE_CHECK_DELAYS_MS[attempt]);
