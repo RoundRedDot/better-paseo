@@ -197,7 +197,7 @@ describe("useHostFooterGapCorrection", () => {
     const countedDoc = {
       querySelectorAll(selector: string) {
         queryCount++;
-        return built.doc.querySelectorAll(selector);
+        return (built.doc as unknown as { querySelectorAll(s: string): unknown }).querySelectorAll(selector);
       },
     };
     globals.document = countedDoc;
