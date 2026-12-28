@@ -6573,20 +6573,21 @@ describe("Tasks data store", () => {
       }
     });
 
-    it("checks an archive after a stale update's by-id reads have restored local waiting membership", async () => {
-      const waiting = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(30_000) }), waitingOn: 1 };
-      const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
+    it.each(["waiting", "running"] as const)("checks an archive after a stale update's by-id reads restore local %s membership", async (state) => {
+      const running = state === "running";
+      const task = { ...activeAgent("a", { status: running ? "running" : "idle", updatedAt: recentIso(30_000) }), waitingOn: running ? 0 : 1 };
+      const fake = createFakePaseo({ agents: [task], workspaces: [workspace()] });
       const counts = await mountCounts(fake);
       try {
         await settle();
-        await act(async () => {
-          fake.pushAgentSnapshot({ ...waiting, status: "running", waitingOn: 0, updatedAt: recentIso(60_000) } as never);
-        });
-        await settle();
-        expect(counts.current.running).toBe(1);
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         await act(async () => {
-          fake.upsertAgent({ ...waiting, archivedAt: recentIso(1_000), updatedAt: recentIso(1_000) });
+          fake.pushAgentSnapshot({ ...task, status: running ? "idle" : "running", waitingOn: 0, updatedAt: recentIso(60_000) } as never);
+          await vi.advanceTimersByTimeAsync(5_000);
+        });
+        expect(counts.current.running).toBe(1);
+        await act(async () => {
+          fake.upsertAgent({ ...task, status: "idle", archivedAt: recentIso(1_000), updatedAt: recentIso(1_000) });
           await vi.advanceTimersByTimeAsync(5_000);
         });
         expect(counts.current.running).toBe(0);

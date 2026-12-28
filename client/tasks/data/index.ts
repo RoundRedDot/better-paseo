@@ -2595,6 +2595,9 @@ function createStore(api: PaseoApi): TaskStore {
     }
     if (payload.kind === "remove" && payload.agentId) {
       chaseUnheldRead(payload.agentId);
+      // Even a list with no local membership may be the last one to report
+      // an archive after an older snapshot shifted the daemon's membership.
+      if (staleChecked.has(payload.agentId) && entries.has(payload.agentId)) checkGone(payload.agentId);
       // Only one it held as waiting is news; but with the done list lost (its
       // loaded pages kept), it is the one list left to hear that a settled
       // task the board shows went (archived, deleted): read it by id.
@@ -2651,7 +2654,7 @@ function createStore(api: PaseoApi): TaskStore {
           requireConfirm(id);
         }
       }
-      const removeAffectsHeld = wasMember || staleChecked.has(payload.agentId)
+      const removeAffectsHeld = wasMember
         || (sourceKey === DONE_SUBSCRIPTION && (hasDonePageMember(payload.agentId) || hasActiveBackgroundChildren(payload.agentId)));
       if (entries.has(payload.agentId) && removeAffectsHeld && !heldByLiveList(payload.agentId)) {
         checkGone(payload.agentId);
