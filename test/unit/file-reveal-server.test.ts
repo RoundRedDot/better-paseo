@@ -1458,13 +1458,16 @@ describe("automatic file.image and file.stat stay within the current workspace",
     const read = await revealHandler("file.text");
     const input = { cwd: workspaceA, workspaceDirectory: workspaceA, skipContentInWorkspace: true };
     const image = join(workspaceA, "shots", "inside.png");
+    const video = join(workspaceA, "renders", "demo.mp4");
     const source = join(workspaceA, "app.jsonc");
+    await mkdir(join(workspaceA, "renders"), { recursive: true });
+    await writeFile(video, "not read as text");
     await writeFile(source, "{}");
-    for (const path of [image, source]) {
+    for (const path of [image, video, source]) {
       await expect(read({ ...input, path })).resolves.toMatchObject({ path, inWorkspace: true, text: null, error: null });
       await expect(read({ ...input, path, skipContentInWorkspace: false })).resolves.toMatchObject({ text: null, errorKind: "unsupported" });
     }
-    for (const path of [join(workspaceA, "shots", "escape.png"), join(outsideDir, "secret.png")]) {
+    for (const path of [join(workspaceA, "shots", "escape.png"), join(outsideDir, "secret.png"), join(outsideDir, "secret.mp4")]) {
       await expect(read({ ...input, path })).resolves.toMatchObject({ inWorkspace: false, text: null, errorKind: "unsupported" });
     }
   });

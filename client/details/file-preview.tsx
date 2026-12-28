@@ -5,7 +5,7 @@ import * as pluginClient from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { isHtmlPath } from "../../shared/file-rpc";
 import { useRevealPath } from "../use-reveal-path";
-import { TEXT_PREVIEW_MIB, isMarkdownPath, isPdfPath, isSvgPath, pdfFileRpc, previewsAsText, textFileRpc, workspacePanelOnly, type TextFileErrorKind } from "../../shared/text-file-rpc";
+import { TEXT_PREVIEW_MIB, isMarkdownPath, isPdfPath, isSvgPath, isVideoPath, pdfFileRpc, previewsAsText, textFileRpc, workspacePanelOnly, type TextFileErrorKind } from "../../shared/text-file-rpc";
 import { copyOpenerFallback, fileOpenError } from "../i18n/file-open-error";
 import { BlockPlacementContext, DetailsShellContext, type BlockEntry, type Detent, type DetailsShellValue, type DetailsZoom } from "./contracts";
 import { SIDEBAR_SURFACE_SELECTOR, type StageRect } from "./layout-model";
@@ -475,7 +475,9 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   const layout = useFileLayout(workspace?.id ?? "");
   // Touch-only devices (phones / touch tablets) have no split panes: `beside` opens
   // in the main pane and replaces the chat, so keep details previews on touch-only
-  // devices unless the link asks for explicit line navigation.
+  // devices unless the link asks for explicit line navigation. Workspace videos have
+  // no details preview, and Paseo opens `paseo/file` as a sheet over the chat on a
+  // compact layout, so let them use the workspace panel there too.
   const touchOnly = capabilities.touch && !capabilities.hover;
   // Cancel pending opens when switching to a different agent or workspace (even if surviveUnmount was set).
   const prevScope = useRef<{ agentId: string | undefined; workspaceId: string | undefined }>({
@@ -530,14 +532,15 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   const hostCanRenderPdfPanel = isPdfFilePanelRegistered() || (hostDocumentFrame() !== null && resolveUseFileUrl() !== null);
   const canLayoutPdf = Boolean(layout && workspace && !touchOnly && Platform.OS !== "android" && hostCanRenderPdfPanel);
   const allowWorkspacePanel = Boolean(layout && workspace?.directory && !touchOnly);
-  if (knownPath !== undefined && !(sidebar && /\.xcresult[\\/]?$/i.test(knownPath)) && !previewTarget(knownPath, cwd, canDocumentPdf || canLayoutPdf, allowWorkspacePanel)) return null;
+  const allowTouchVideoPanel = Boolean(layout && workspace?.directory && touchOnly);
+  if (knownPath !== undefined && !(sidebar && /\.xcresult[\\/]?$/i.test(knownPath)) && !previewTarget(knownPath, cwd, canDocumentPdf || canLayoutPdf, allowWorkspacePanel, allowTouchVideoPanel)) return null;
   return (target, onMissing, onUnreadable, options) => {
     if (sidebar && /\.xcresult[\\/]?$/i.test(target)) {
       const path = resolveLocalLink(target.replace(/[\\/]$/, ""), cwd);
       sidebar({ path: home && path.startsWith("~/") ? home + path.slice(1) : path, context, reveal, bundle: true });
       return true;
     }
-    const fileTarget = previewTarget(target, cwd, canDocumentPdf || canLayoutPdf, allowWorkspacePanel);
+    const fileTarget = previewTarget(target, cwd, canDocumentPdf || canLayoutPdf, allowWorkspacePanel, allowTouchVideoPanel);
     if (!fileTarget) return false;
     const { path: targetPath, lines, pdf } = fileTarget;
     const anchor = options?.anchor;
@@ -565,7 +568,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
     const entry = { claim, surviveUnmount: options?.surviveUnmount === true };
     pending.current = entry;
     const clearPending = () => { if (pending.current === entry) pending.current = null; };
-    const canOpenInWorkspace = Boolean(layout && workspace && (!touchOnly || lines));
+    const canOpenInWorkspace = Boolean(layout && workspace && (!touchOnly || lines || (fileTarget.panelOnly && isVideoPath(fileTarget.path))));
     const workspaceDirectory = workspace?.directory ?? searchWorkspaceDirectory;
     const showError = (errorKind: TextFileErrorKind | null, error: string, resolvedPath?: string | null) => {
       const action = readErrorAction(errorKind, onMissing, onUnreadable);
@@ -636,7 +639,12 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
         clearPending();
         if (!claim()) return;
         if (fileTarget.panelOnly && !reply.inWorkspace && (reply.errorKind === "unsupported" || reply.errorKind === "not_file")) {
+          // Paseo's file panel opens absolute and home-relative paths outside the
+          // workspace too, so videos there still reach the video panel instead of
+          // the host opener or touch copy fallback.
+          if (isVideoPath(fileTarget.path) && reply.errorKind !== "not_file" && openInWorkspace(reply.path || absolutePath, lines)) return;
           if (onUnreadable) return onUnreadable();
+          if (touchOnly) return onMissing?.();
           if (reveal) return reveal(absolutePath, onMissing);
         }
         if (anchor && reply.inWorkspace && reply.errorKind === "too_large") {
@@ -675,12 +683,13 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   };
 }
 
-function previewTarget(target: string, cwd: string, allowPdf: boolean, allowWorkspacePanel = false) {
+function previewTarget(target: string, cwd: string, allowPdf: boolean, allowWorkspacePanel = false, allowTouchVideoPanel = false) {
   const location = fileLocation(target);
   const { path } = location;
   const pdf = allowPdf && isPdfPath(path);
   const panelOnly = !pdf && !previewsAsText(path);
-  if (panelOnly && !(allowWorkspacePanel && workspacePanelOnly(path))) return null;
+  const allowPanel = (allowWorkspacePanel || (allowTouchVideoPanel && isVideoPath(path))) && workspacePanelOnly(path);
+  if (panelOnly && !allowPanel) return null;
   // Without the agent's directory the daemon would resolve a relative path from its own.
   if (!cwd && !/^(?:~(?:[\\/]|$)|[\\/]|[A-Za-z]:[\\/])/.test(path)) return null;
   return { ...location, pdf, panelOnly };

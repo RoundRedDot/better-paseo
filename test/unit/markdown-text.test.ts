@@ -26,6 +26,9 @@ describe("isPathLike", () => {
       "node_modules/",
       ".worktrees/review-row-gaps",
       ".github/workflows",
+      "renders/demo.mp4",
+      "demo.mov",
+      "demo.webm",
     ]) {
       expect(isPathLike(path), path).toBe(true);
     }
