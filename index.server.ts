@@ -171,18 +171,18 @@ async function resolveSelector(
   const strippedTarget = isAbsolute(stripped) ? stripped : resolve(baseCwd, stripped);
   if (strippedTarget !== wholeTarget && await exists(strippedTarget)) return { path: strippedTarget };
   if (options?.allowWorkspaceSearch && options.workspaceRoot) {
-    const first = await findInWorkspace(wholeTarget, cwd, homedir(), options.workspaceRoot);
+    const first = await findInWorkspace(wholeTarget, baseCwd, homedir(), options.workspaceRoot);
     if (first.kind === "found") return { path: first.path };
     if (first.kind === "ambiguous") return { error: "Multiple matching files in workspace", errorKind: "ambiguous" };
     if (strippedTarget !== wholeTarget) {
-      const second = await findInWorkspace(strippedTarget, cwd, homedir(), options.workspaceRoot);
+      const second = await findInWorkspace(strippedTarget, baseCwd, homedir(), options.workspaceRoot);
       if (second.kind === "found") return { path: second.path };
       if (second.kind === "ambiguous") return { error: "Multiple matching files in workspace", errorKind: "ambiguous" };
     }
   }
   if (options?.allowBeside) {
-    const beside = await findBesideCwd(wholeTarget, cwd, homedir(), options.getProjectRoots)
-      ?? (strippedTarget !== wholeTarget ? await findBesideCwd(strippedTarget, cwd, homedir(), options.getProjectRoots) : null);
+    const beside = await findBesideCwd(wholeTarget, baseCwd, homedir(), options.getProjectRoots)
+      ?? (strippedTarget !== wholeTarget ? await findBesideCwd(strippedTarget, baseCwd, homedir(), options.getProjectRoots) : null);
     if (beside) return { path: beside };
   }
   // A moved ImageView file can no longer prove that a space belonged to its name.

@@ -773,9 +773,13 @@ export function folderOf(path: string): string {
 }
 
 function isUnderDirectory(path: string, directory: string): boolean {
-  const normPath = path.replace(/\\/g, "/");
-  const normDir = directory.replace(/\\/g, "/").replace(/\/+$/, "");
+  let normPath = path.replace(/\\/g, "/");
+  let normDir = directory.replace(/\\/g, "/").replace(/\/+$/, "");
   if (!normDir) return false;
+  if (/^[A-Za-z]:\//.test(normPath) && /^[A-Za-z]:(?:\/|$)/.test(normDir)) {
+    normPath = normPath.toLowerCase();
+    normDir = normDir.toLowerCase();
+  }
   return normPath === normDir || normPath.startsWith(`${normDir}/`);
 }
 

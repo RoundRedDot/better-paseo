@@ -1,4 +1,4 @@
-import React, { useContext, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { Image, Platform, Pressable, Text, View, Dimensions, useWindowDimensions, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import type { Token } from "../../../vendor/marked";
@@ -305,6 +305,9 @@ function FileRow({ token, context, first, layout, pointer }: {
   const image = useImageFile(absolute !== null && kind.id === "image" && isImagePath(absolute) ? absolute : undefined, paths.cwd ?? null);
   const preview = useFilePreview(context);
   const missing = stat?.exists === false;
+  useEffect(() => {
+    if (viewerPath !== null && (missing || viewerPath !== absolute)) setViewerPath(null);
+  }, [absolute, missing, viewerPath]);
   // Another machine's file: nothing reveals it here; the row copies its path.
   const reveal = paths.foreign ? undefined : context.onRevealPath ?? paths.reveal;
   const phone = layout === "phone";
