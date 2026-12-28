@@ -859,32 +859,48 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
     countTie(callTies, entry.callId === undefined ? undefined : key, index);
     countTie(settledTies, key, index);
   }
-  // Single O(N) pass to collect mounted keys, per-entry boxes, unmeasured
-  // timestamp high-water mark, and the physically lowest entry per column.
-  // Keeps Issue #159 physical/DOM checks O(1) per run instead of O(N^2).
-  const mountedKeys = new Set<string>();
-  const boxes = new Map<Entry, ViewBox>();
-  let unmeasuredMaxAt = -Infinity;
-  const columnLowest: Array<{ box: ViewBox; entry: Entry; bottom: number }> = [];
+  // Lazily collect per-entry boxes and column lowest entries at most once per
+  // rebuild, and ONLY when the most recently mounted entry (tail candidate)
+  // disagrees with timestamp order. Normal chronological timelines incur zero
+  // extra `measure()` calls or DOM queries.
+  let maxSequence = -1;
   for (const entry of ordered) {
-    if (entry.callId !== undefined) mountedKeys.add(entry.callId);
-    if (entry.settledKey !== undefined) mountedKeys.add(entry.settledKey);
-    const box = entry.measure?.() ?? null;
-    if (box && box.height > 0) {
-      boxes.set(entry, box);
-      const bottom = box.top + box.height;
-      const column = columnLowest.find((col) => sharesColumn(col.box, box));
-      if (!column) {
-        columnLowest.push({ box, entry, bottom });
-      } else if (bottom > column.bottom) {
-        column.box = box;
-        column.entry = entry;
-        column.bottom = bottom;
-      }
-    } else if (entry.at > unmeasuredMaxAt) {
-      unmeasuredMaxAt = entry.at;
-    }
+    if (entry.sequence > maxSequence) maxSequence = entry.sequence;
   }
+  let geometry: {
+    mountedKeys: Set<string>;
+    boxes: Map<Entry, ViewBox>;
+    unmeasuredMaxAt: number;
+    columnLowest: Array<{ box: ViewBox; entry: Entry; bottom: number }>;
+  } | null = null;
+  const ensureGeometry = () => {
+    if (geometry) return geometry;
+    const mountedKeys = new Set<string>();
+    const boxes = new Map<Entry, ViewBox>();
+    let unmeasuredMaxAt = -Infinity;
+    const columnLowest: Array<{ box: ViewBox; entry: Entry; bottom: number }> = [];
+    for (const entry of ordered) {
+      if (entry.callId !== undefined) mountedKeys.add(entry.callId);
+      if (entry.settledKey !== undefined) mountedKeys.add(entry.settledKey);
+      const box = entry.measure?.() ?? null;
+      if (box && box.height > 0) {
+        boxes.set(entry, box);
+        const bottom = box.top + box.height;
+        const column = columnLowest.find((col) => sharesColumn(col.box, box));
+        if (!column) {
+          columnLowest.push({ box, entry, bottom });
+        } else if (bottom > column.bottom) {
+          column.box = box;
+          column.entry = entry;
+          column.bottom = bottom;
+        }
+      } else if (entry.at > unmeasuredMaxAt) {
+        unmeasuredMaxAt = entry.at;
+      }
+    }
+    geometry = { mountedKeys, boxes, unmeasuredMaxAt, columnLowest };
+    return geometry;
+  };
   let lowestKey: string | null | undefined;
   let run: ToolRun | null = null;
   const close = () => {
@@ -923,24 +939,26 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
     }
     // Issue #159: parallel/overlapping tool updates can give an earlier row a
     // newer timestamp than the physically last tool row, or a stale settled
-    // high-water mark can outlive an unmounted row. Only check candidate tail
-    // rows (physically lowest in their column, or last in order when unmeasured)
-    // so the check stays O(1) per rebuild.
-    if (run.anythingBelow) {
-      const head = run.members[0]!;
-      const headBox = boxes.get(head);
-      if (headBox) {
-        const isLowestInColumn = columnLowest.every((col) =>
-          !sharesColumn(col.box, headBox) || col.entry === head || col.bottom <= headBox.top + 1);
-        if (isLowestInColumn) {
-          if (isImmediatelyBeforeHostFooter(head.view?.())) {
-            run.anythingBelow = false;
-          } else if (unmeasuredMaxAt <= lowest.at && !unmountedSettledAfter(timeline.agentId, lowest.at, own, mountedKeys)) {
-            run.anythingBelow = false;
+    // high-water mark can outlive an unmounted row. Only check when a run
+    // actually holds the latest mounted entry (mount order vs timestamp
+    // disagreement) or sits last in order with a newer settled record.
+    if (run.anythingBelow && (lowest.at < newestAt! || hasSettledAfter)) {
+      const isMountTail = run.members.some((member) => member.sequence === maxSequence);
+      if (isMountTail || (last === ordered.length - 1 && hasSettledAfter)) {
+        const head = run.members[0]!;
+        if (isImmediatelyBeforeHostFooter(head.view?.())) {
+          run.anythingBelow = false;
+        } else if (isMountTail) {
+          const { mountedKeys, boxes, unmeasuredMaxAt, columnLowest } = ensureGeometry();
+          const headBox = boxes.get(head);
+          if (headBox) {
+            const isLowestInColumn = columnLowest.every((col) =>
+              !sharesColumn(col.box, headBox) || col.entry === head || col.bottom <= headBox.top + 1);
+            if (isLowestInColumn && unmeasuredMaxAt <= lowest.at && !unmountedSettledAfter(timeline.agentId, lowest.at, own, mountedKeys)) {
+              run.anythingBelow = false;
+            }
           }
         }
-      } else if (last === ordered.length - 1 && isImmediatelyBeforeHostFooter(head.view?.())) {
-        run.anythingBelow = false;
       }
     }
     run.rowBelow = rowBelow[last]!;
