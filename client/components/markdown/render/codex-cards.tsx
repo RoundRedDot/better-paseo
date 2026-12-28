@@ -294,7 +294,7 @@ function FileRow({ token, context, first, layout, pointer }: {
   const { hovered, hoverProps } = useHover(rowRef);
   const { visible, focusProps } = useTimelineActionVisibility(hovered);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerPath, setViewerPath] = useState<string | null>(null);
   const raw = token.attrs.path!;
   const target = token.target ?? "local";
   const local = target === "local" ? codexPath(raw) : null;
@@ -323,8 +323,8 @@ function FileRow({ token, context, first, layout, pointer }: {
     if (target === "url") return openLink(raw, context.links?.openBrowserBeside);
     if (absolute === null || missing) return;
     if (preview?.(absolute)) return;
-    if (image?.dataUri) {
-      setViewerOpen(true);
+    if (!pointer && image?.dataUri) {
+      setViewerPath(absolute);
       return;
     }
     if (!pointer || !reveal) copyPath();
@@ -391,8 +391,8 @@ function FileRow({ token, context, first, layout, pointer }: {
     {desktop || stacked ? fileActions : null}
     {menu ? <PointMenu point={menu} sections={[{ key: "file", items: actions }]} theme={tokens.hostTheme} width={240}
       closeLabel={pick(zh, "关闭菜单", "Close menu")} testID="codex-file-menu" onClose={() => setMenu(null)} /> : null}
-    {viewerOpen && image?.dataUri && absolute !== null ? (
-      <ImageViewer open onClose={() => setViewerOpen(false)} uri={image.dataUri}
+    {viewerPath !== null && viewerPath === absolute && image?.dataUri && !missing ? (
+      <ImageViewer open onClose={() => setViewerPath(null)} uri={image.dataUri}
         width={image.width} height={image.height} label={name} tokens={tokens} path={absolute}
         onReveal={reveal ? () => reveal(absolute) : undefined} />
     ) : null}

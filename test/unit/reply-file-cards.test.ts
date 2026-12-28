@@ -194,6 +194,15 @@ it("opens the full-screen image viewer on tap for a loaded Codex thumbnail on ph
     expect(copyText).not.toHaveBeenCalled();
     await act(async () => row.props.onLongPress());
     expect(copyText).toHaveBeenCalledExactlyOnceWith("/repo/out/preview.png");
+    // Replacing the file at the same slot closes the viewer instead of showing a different image (M4).
+    await act(async () => {
+      renderer.update(React.createElement(LiveAssistantRenderer, {
+        agentId: "reply-files-phone-image-tap", theme, host: { id: "local", label: "Local" }, layout: { platform: "ios", compact: true },
+        timestamp: new Date(1000), item: { type: "plugin", kind: "omp-assistant", version: 1,
+          data: { text: `:codex-file-citation{path="/repo/out/other.png" purpose="output"}`, phase: "complete" } },
+      } as unknown as PluginTimelineItemProps<never>));
+    });
+    expect(hostById(renderer.root, "image-viewer-layer")).toHaveLength(0);
   } finally {
     await act(async () => renderer.unmount());
   }
