@@ -1,6 +1,7 @@
 import type { CardField, Density, DoneWindow, LabelLimit, LaneWidth, SidebarCount } from "../../../shared/tasks-settings";
 import type { CardTitleLineCount } from "../device-store";
 import type { TasksLanguage } from "../i18n";
+import { createLocaleRecord, remoteText } from "../../i18n/overlay";
 
 /** The words of the Tasks board's half of the settings page. */
 export interface TasksSettingsStrings {
@@ -87,8 +88,7 @@ export interface TasksSettingsStrings {
   resetInvalidHint: string;
 }
 
-export const TASKS_SETTINGS_STRINGS: Readonly<Record<TasksLanguage, TasksSettingsStrings>> = {
-  en: {
+const en: TasksSettingsStrings = {
     loading: "Loading the Tasks settings…",
     error: (message) => `The Tasks settings could not be loaded: ${message}`,
     invalid: (message) => `The saved Tasks settings are unusable: ${message}`,
@@ -182,8 +182,9 @@ export const TASKS_SETTINGS_STRINGS: Readonly<Record<TasksLanguage, TasksSetting
     resetCancel: "Cancel",
     resetKeep: "Keep the current options",
     resetInvalidHint: "Restoring the defaults replaces the unusable record.",
-  },
-  zh: {
+  };
+
+const zh: TasksSettingsStrings = {
     loading: "正在加载任务看板设置…",
     error: (message) => `任务看板设置加载失败：${message}`,
     invalid: (message) => `已保存的任务看板设置无法使用：${message}`,
@@ -277,5 +278,16 @@ export const TASKS_SETTINGS_STRINGS: Readonly<Record<TasksLanguage, TasksSetting
     resetCancel: "取消",
     resetKeep: "保留当前选项",
     resetInvalidHint: "恢复默认设置会替换无法使用的记录。",
-  },
-};
+  };
+
+export const TASKS_SETTINGS_STRINGS: Readonly<Record<TasksLanguage, TasksSettingsStrings>> = createLocaleRecord(
+  "tasksSettings",
+  en,
+  zh,
+  (locale) => ({
+    error: (message) => remoteText(locale, "tasksSettings.error", en.error(message), { message }),
+    invalid: (message) => remoteText(locale, "tasksSettings.invalid", en.invalid(message), { message }),
+    saveError: (message) => remoteText(locale, "tasksSettings.saveError", en.saveError(message), { message }),
+    moduleReset: (module) => remoteText(locale, "tasksSettings.moduleReset", en.moduleReset(module), { module }),
+  }),
+);

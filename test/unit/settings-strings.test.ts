@@ -19,7 +19,9 @@ describe("settings language", () => {
     expect(resolveLanguage("system", "zh-Hant-TW")).toBe("en");
     expect(resolveLanguage("system", "zh")).toBe("zh");
     expect(resolveLanguage("system", "en-GB")).toBe("en");
-    expect(resolveLanguage("system", "ja-JP")).toBe("en");
+    expect(resolveLanguage("system", "ja-JP")).toBe("ja");
+    expect(resolveLanguage("system", "ko-KR")).toBe("ko");
+    expect(resolveLanguage("system", "fr-FR")).toBe("en");
     expect(resolveLanguage("system", null)).toBe("en");
   });
 

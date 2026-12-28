@@ -2,6 +2,7 @@ import type { DoneWindow, LaneWidth } from "../../../shared/tasks-settings";
 import type { LaneId } from "../model";
 import { NAME_KEYS, type BoardSort, type SortDirection, type SortKey } from "./sort";
 import type { TasksLanguage } from "../i18n";
+import { createLocaleRecord, remotePlural, remoteText } from "../../i18n/overlay";
 
 /** The board's own words; Chinese follows the prototype. */
 const en = {
@@ -424,7 +425,64 @@ const zh: typeof en = {
 
 export type BoardStrings = typeof en;
 
-export const BOARD_STRINGS: Readonly<Record<TasksLanguage, BoardStrings>> = { en, zh };
+export const BOARD_STRINGS: Readonly<Record<TasksLanguage, BoardStrings>> = createLocaleRecord(
+  "board",
+  en,
+  zh,
+  (locale, merged) => ({
+    total: (count) => remotePlural(locale, "board.total", count, en.total(count)),
+    totalUnit: (count) => remotePlural(locale, "board.totalUnit", count, en.totalUnit(count)),
+    newTasks: (count) => remotePlural(locale, "board.newTasks", count, en.newTasks(count)),
+    newTasksIn: (lane) => remoteText(locale, "board.newTasksIn", en.newTasksIn(lane), { lane }),
+    fullConversationHint: (on) => remoteText(locale, on ? "board.fullConversationHintOn" : "board.fullConversationHintOff", en.fullConversationHint(on)),
+    fullConversationToast: (on) => remoteText(locale, on ? "board.fullConversationToastOn" : "board.fullConversationToastOff", en.fullConversationToast(on)),
+    conversationSearchCoverage: {
+      ...merged.conversationSearchCoverage,
+      loaded: (count) => remoteText(locale, "board.conversationSearchCoverage.loaded", en.conversationSearchCoverage.loaded(count), { count }),
+      tip: (count) => remotePlural(locale, "board.conversationSearchCoverage.tip", count, en.conversationSearchCoverage.tip(count)),
+      complete: (loaded) => remotePlural(locale, "board.conversationSearchCoverage.complete", loaded, en.conversationSearchCoverage.complete(loaded), { loaded }),
+    },
+    searchCoverage: {
+      ...merged.searchCoverage,
+      loaded: (count) => remoteText(locale, "board.searchCoverage.loaded", en.searchCoverage.loaded(count), { count }),
+      tip: (count) => remotePlural(locale, "board.searchCoverage.tip", count, en.searchCoverage.tip(count)),
+      complete: (loaded) => remotePlural(locale, "board.searchCoverage.complete", loaded, en.searchCoverage.complete(loaded), { loaded }),
+    },
+    selected: (parts) => {
+      const sep = remoteText(locale, "board.selectedJoiner", " and ");
+      return remoteText(locale, "board.selected", en.selected(parts), { parts: parts.join(sep) });
+    },
+    selectedUnits: {
+      project: (count) => remotePlural(locale, "board.selectedUnits.project", count, en.selectedUnits.project(count)),
+      workspace: (count) => remotePlural(locale, "board.selectedUnits.workspace", count, en.selectedUnits.workspace(count)),
+      label: (count) => remotePlural(locale, "board.selectedUnits.label", count, en.selectedUnits.label(count)),
+      agent: (count) => remotePlural(locale, "board.selectedUnits.agent", count, en.selectedUnits.agent(count)),
+      host: (count) => remotePlural(locale, "board.selectedUnits.host", count, en.selectedUnits.host(count)),
+    },
+    emptyLanes: {
+      ...merged.emptyLanes,
+      countdown: (seconds) => remoteText(locale, "board.emptyLanes.countdown", en.emptyLanes.countdown(seconds), { seconds }),
+    },
+    shown: (count) => remoteText(locale, "board.shown", en.shown(count), { count }),
+    show: (count) => remotePlural(locale, "board.show", count, en.show(count)),
+    laneHidden: (count) => remoteText(locale, "board.laneHidden", en.laneHidden(count), { count }),
+    laneWidth: {
+      ...merged.laneWidth,
+      button: (name) => remoteText(locale, "board.laneWidth.button", en.laneWidth.button(name), { name }),
+    },
+    emptyGroups: {
+      ...merged.emptyGroups,
+      sheetLabel: (on) => remoteText(locale, on ? "board.emptyGroups.sheetLabelOn" : "board.emptyGroups.sheetLabelOff", en.emptyGroups.sheetLabel(on)),
+      hint: (on) => remoteText(locale, on ? "board.emptyGroups.hintOn" : "board.emptyGroups.hintOff", en.emptyGroups.hint(on)),
+    },
+    sortedAmong: (count) => remoteText(locale, "board.sortedAmong", en.sortedAmong(count), { count }),
+    answerFailed: (message) => remoteText(locale, "board.answerFailed", en.answerFailed(message), { message }),
+    sidebar: {
+      ...merged.sidebar,
+      back: (title) => remoteText(locale, "board.sidebar.back", en.sidebar.back(title), { title }),
+    },
+  }),
+);
 
 /** The icon of a phone lane's empty state (prototype 04). */
 export const LANE_EMPTY_ICON: Readonly<Record<LaneId, string>> = {

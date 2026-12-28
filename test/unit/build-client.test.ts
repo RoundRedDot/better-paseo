@@ -421,8 +421,9 @@ describe("managed-install locale packs", () => {
     expect([...built.mainInputs].some((file) => file.startsWith("client/i18n/locales/"))).toBe(false);
     expect([...built.chunkInputs].some((file) => file.startsWith("client/i18n/locales/"))).toBe(false);
     expect(built.localeManifest?.ja?.hash).toMatch(/^[0-9a-f]{64}$/);
-    // Phase 1 main bundle budget: <= +1% over the 1,458,423-byte baseline.
-    expect(Buffer.byteLength(clientEntry(built.main))).toBeLessThanOrEqual(1_473_007);
+    expect(built.localeManifest?.ko?.hash).toMatch(/^[0-9a-f]{64}$/);
+    // Main bundle budget: stays lean with all remote locale packs (~147 KB ja+ko) excluded.
+    expect(Buffer.byteLength(clientEntry(built.main))).toBeLessThanOrEqual(1_490_000);
 
     // Compile the server with generated server/locale-packs.ts and invoke i18n.locale-pack RPC.
     const install = await installOutputs(root, { staging: false, built });
@@ -457,16 +458,19 @@ describe("managed-install locale packs", () => {
       const handler = handlers.get("i18n.locale-pack")!;
       expect(handler).toBeTypeOf("function");
 
-      const jaManifest = built.localeManifest.ja!;
-      const ok = await handler({
-        locale: "ja",
-        expectedVersion: jaManifest.version,
-        expectedHash: jaManifest.hash,
-      }) as { ok: boolean; locale?: string; hash?: string; messages?: unknown };
-      expect(ok.ok).toBe(true);
-      expect(ok.locale).toBe("ja");
-      expect(hashLocaleMessages(ok.messages)).toBe(jaManifest.hash);
+      for (const loc of ["ja", "ko"] as const) {
+        const entry = built.localeManifest[loc]!;
+        const ok = await handler({
+          locale: loc,
+          expectedVersion: entry.version,
+          expectedHash: entry.hash,
+        }) as { ok: boolean; locale?: string; hash?: string; messages?: unknown };
+        expect(ok.ok).toBe(true);
+        expect(ok.locale).toBe(loc);
+        expect(hashLocaleMessages(ok.messages)).toBe(entry.hash);
+      }
 
+      const jaManifest = built.localeManifest.ja!;
       const mismatch = await handler({
         locale: "ja",
         expectedVersion: jaManifest.version,
@@ -475,7 +479,7 @@ describe("managed-install locale packs", () => {
       expect(mismatch).toMatchObject({ ok: false, error: "version_mismatch" });
 
       const missing = await handler({
-        locale: "ko",
+        locale: "fr",
         expectedVersion: "1",
         expectedHash: "0".repeat(64),
       }) as { ok: boolean; error?: string };

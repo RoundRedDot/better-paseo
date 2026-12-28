@@ -12,6 +12,7 @@ import { hoverFill } from "../hover-fill";
 import { liftedButtonOutline, liftStyle, scaleStyle, surfaceLift, type SurfaceLift } from "./surface-lift";
 import { useCopy } from "../../ui/use-copy";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
+import { remotePlural, remoteText } from "../../i18n/overlay";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { duration, PREVIEW_REVEAL } from "../../ui/tokens/motion";
 import { CARD_RADIUS } from "../../ui/tokens/card";
@@ -1379,9 +1380,13 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   }
   if (fields.plan && props.todo && props.todo.total > 0) {
     const label = props.todo.source === "plan"
-      ? language === "zh" ? `${props.todo.total} 项计划` : `${props.todo.total} plan ${props.todo.total === 1 ? "step" : "steps"}`
-      : language === "zh" ? `${props.todo.completed}/${props.todo.total} 项任务` : `${props.todo.completed}/${props.todo.total} tasks`;
-    const todoHint = `${props.todo.source === "plan" ? language === "zh" ? "来自计划 · " : "From plan · " : ""}${strings.todoHint(label, todoExpanded)}`;
+      ? language === "zh"
+        ? `${props.todo.total} 项计划`
+        : remotePlural(language, "taskCard.planSteps", props.todo.total, `${props.todo.total} plan ${props.todo.total === 1 ? "step" : "steps"}`)
+      : language === "zh"
+        ? `${props.todo.completed}/${props.todo.total} 项任务`
+        : remoteText(language, "taskCard.todoProgress", `${props.todo.completed}/${props.todo.total} tasks`, { completed: props.todo.completed, total: props.todo.total });
+    const todoHint = `${props.todo.source === "plan" ? (language === "zh" ? "来自计划 · " : remoteText(language, "taskCard.fromPlanPrefix", "From plan · ")) : ""}${strings.todoHint(label, todoExpanded)}`;
     pills.push(<PillButton key="todo" {...pill} icon="ListTodo" label={label} tabular testID="pill-todo" accessibilityLabel={label} accessibilityHint={todoHint} hitSlop={compact ? { top: 10, bottom: 10 } : undefined} hint={hint("todo", () => todoHint)} expanded={todoExpanded} onPress={() => {
       const next = !todoExpanded;
       if (!reducedMotion && props.animated !== false) prepareSubtaskToggle(next);

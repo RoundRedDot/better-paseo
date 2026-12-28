@@ -3,6 +3,7 @@ import { Image, Modal, Pressable, ScrollView, Text, View, useWindowDimensions } 
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ReleaseDetails } from "../shared/update-check";
 import { resolveReleaseContentLanguage, type SupportedLocale } from "../shared/i18n";
+import { remoteText } from "./i18n/overlay";
 import { SafeInset } from "./ui/safe-inset";
 import { selectionColorProps } from "./components/text-selection";
 
@@ -20,7 +21,7 @@ export function ReleaseDetailsButton(props: Props) {
   return <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
     <Text accessibilityRole="header" style={{ fontSize: 19, fontWeight: "600", color: colors.foreground }}>{version}</Text>
     <Pressable accessibilityRole="button" testID={`release-details-${version}`} onPress={() => setOpen(true)} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 8 }}>
-      <Text style={{ color: colors.accent, fontWeight: "500" }}>{language === "zh" ? "查看详情" : "View details"} ›</Text>
+      <Text style={{ color: colors.accent, fontWeight: "500" }}>{language === "zh" ? "查看详情" : remoteText(language, "releaseChrome.viewDetails", "View details")} ›</Text>
     </Pressable>
     {open && <ReleaseReader {...props} onClose={() => setOpen(false)} />}
   </View>;
@@ -31,7 +32,7 @@ function ScreenshotView({ image, language, expanded }: { image: Screenshot; lang
   const contentLang = resolveReleaseContentLanguage(language);
   const uri = "https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/" + image.file;
   if (failed) return <Text style={{ color: "#555", backgroundColor: "white", padding: 12 }}>
-    {image.alt[contentLang]} · {language === "zh" ? "图片加载失败" : "Image unavailable"}
+    {image.alt[contentLang]} · {language === "zh" ? "图片加载失败" : remoteText(language, "releaseChrome.imageUnavailable", "Image unavailable")}
   </Text>;
   return <Image source={{ uri }} accessibilityLabel={image.alt[contentLang]} resizeMode="contain" onError={() => setFailed(true)}
     style={expanded ? { width: image.width, height: image.height } : { width: "100%", aspectRatio: image.width / image.height }} />;
@@ -52,8 +53,8 @@ export function ReleaseReader({ version, details, language, colors, onClose }: P
   return <Modal visible presentationStyle="fullScreen" onRequestClose={close}>
     <SafeInset testID="release-reader" style={{ flex: 1, backgroundColor: colors.surface0 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 18, paddingRight: 8, height: 56, borderBottomWidth: 1, borderColor: colors.border }}>
-        <Text numberOfLines={1} style={{ ...text, flexShrink: 1, fontWeight: "600" }}>{zoom ? zoom.alt[contentLang] : zh ? "Better Paseo 更新内容" : "Better Paseo updates"}</Text>
-        <Pressable accessibilityRole="button" testID="release-close" accessibilityLabel={zh ? "关闭" : "Close"} onPress={close} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+        <Text numberOfLines={1} style={{ ...text, flexShrink: 1, fontWeight: "600" }}>{zoom ? zoom.alt[contentLang] : zh ? "Better Paseo 更新内容" : remoteText(language, "releaseChrome.updatesTitle", "Better Paseo updates")}</Text>
+        <Pressable accessibilityRole="button" testID="release-close" accessibilityLabel={zh ? "关闭" : remoteText(language, "releaseChrome.close", "Close")} onPress={close} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
           <Text style={{ color: colors.foreground, fontSize: 24 }}>×</Text>
         </Pressable>
       </View>

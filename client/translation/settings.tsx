@@ -47,8 +47,9 @@ import { PromptEditorModal } from "../settings-prompt-editor";
 import { SearchableLanguageSelect } from "./language-picker";
 import { endpointStatusFor, useEndpointStatus, type EndpointStatusSnapshot, type EndpointStatusStore } from "./endpoint-status";
 import { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, useTranslationSettingsReport } from "./settings-store";
+import { createLocaleRecord, remoteText } from "../i18n/overlay";
 
-const STRINGS = {
+const STRINGS_RAW = {
   en: {
     sectionTitle: "Translation",
     enableTitle: "Enable translation",
@@ -283,9 +284,25 @@ const STRINGS = {
       },
     ],
   },
-} as const;
+};
 
-type Strings = (typeof STRINGS)["en" | "zh"];
+type Strings = typeof STRINGS_RAW.en;
+
+const STRINGS = createLocaleRecord<Strings>(
+  "translationSettings",
+  STRINGS_RAW.en,
+  STRINGS_RAW.zh,
+  (locale) => ({
+    automaticNote: (order) => remoteText(locale, "translationSettings.automaticNote", STRINGS_RAW.en.automaticNote(order), { order }),
+    serviceTestOk: (service, result, seconds) => remoteText(locale, "translationSettings.serviceTestOk", STRINGS_RAW.en.serviceTestOk(service, result, seconds), { service, result, seconds }),
+    serviceTestFailed: (error) => remoteText(locale, "translationSettings.serviceTestFailed", STRINGS_RAW.en.serviceTestFailed(error), { error }),
+    testSuccess: (model, seconds) => remoteText(locale, "translationSettings.testSuccess", STRINGS_RAW.en.testSuccess(model, seconds), { model, seconds }),
+    endpointTarget: (url) => remoteText(locale, "translationSettings.endpointTarget", STRINGS_RAW.en.endpointTarget(url), { url }),
+    endpointCheckFailed: (error) => remoteText(locale, "translationSettings.endpointCheckFailed", STRINGS_RAW.en.endpointCheckFailed(error), { error }),
+    keySaved: (origin) => remoteText(locale, "translationSettings.keySaved", STRINGS_RAW.en.keySaved(origin), { origin }),
+    keyMismatch: (origin) => remoteText(locale, "translationSettings.keyMismatch", STRINGS_RAW.en.keyMismatch(origin), { origin }),
+  }),
+);
 
 /** The file-open editor menu's logo size (LOGO in client/settings-file-open.tsx). */
 const SERVICE_MARK = 20;

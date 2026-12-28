@@ -865,7 +865,7 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
   const activeLocales = getActiveLocales();
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
   const [failedLanguageTarget, setFailedLanguageTarget] = useState<SettingsLanguagePreference | null>(null);
-  const t = SETTINGS_STRINGS[resolveLanguage(preferences.language)];
+  const t = SETTINGS_STRINGS[activeUiLocale];
   const hint = storageHint(sync, t);
   const platform =
     layout?.platform ?? (Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "web");
@@ -936,14 +936,16 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
           first
         />
         <SettingRow
-          title={getRemoteLocaleMessage(activeUiLocale, "settings.languageTitle") ?? t.languageTitle}
+          title={t.languageTitle}
           description={<SettingsTips items={t.languageTips} look={look} />}
           control={(() => {
+            const useCompactSegmented = activeLocales.length <= 2;
             const options: Array<{ value: SettingsLanguagePreference; label: string }> = [
-              { value: "system", label: getRemoteLocaleMessage(activeUiLocale, "settings.languageSystem") ?? t.languageSystem },
+              { value: "system", label: t.languageSystem },
               ...activeLocales.map((locale) => ({
                 value: locale as SettingsLanguagePreference,
-                label: formatLanguageOptionLabel(locale, activeUiLocale),
+                // Keep 3-item segmented labels concise; use full "Native - Active" in the expandable picker.
+                label: useCompactSegmented ? LOCALE_NATIVE_NAMES[locale] : formatLanguageOptionLabel(locale, activeUiLocale),
               })),
             ];
             const handleSelect = (next: SettingsLanguagePreference) => {

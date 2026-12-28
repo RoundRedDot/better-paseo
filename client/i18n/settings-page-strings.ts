@@ -4,6 +4,7 @@
  * title are in `settings-strings.ts`.
  */
 import { SYSTEM_APP_NAMES, SETTINGS_SCREEN_TITLES, type SettingsLanguage } from "./settings-strings";
+import { createLocaleRecord, remoteText } from "./overlay";
 
 const en = {
   /** The screen's title: Paseo's plugin menu item and the page header. */
@@ -569,4 +570,35 @@ const zh: SettingsStrings = {
   resetDescription: "把聊天展示选项恢复为默认值，这台主机的所有客户端都会生效。任务看板设置单独恢复。",
 };
 
-export const SETTINGS_STRINGS: Readonly<Record<SettingsLanguage, SettingsStrings>> = { en, zh };
+export const SETTINGS_STRINGS: Readonly<Record<SettingsLanguage, SettingsStrings>> = createLocaleRecord(
+  "settings",
+  en,
+  zh,
+  (locale) => ({
+    syncInvalid: (error) => remoteText(locale, "settings.syncInvalid", en.syncInvalid(error), { error }),
+    syncError: (error) => remoteText(locale, "settings.syncError", en.syncError(error), { error }),
+    accentOption: (name) => remoteText(locale, "settings.accentOption", en.accentOption(name), { name }),
+    inlineCodeOption: (name) => remoteText(locale, "settings.inlineCodeOption", en.inlineCodeOption(name), { name }),
+    monoFollowingAppearance: (family, size) => remoteText(
+      locale,
+      family ? "settings.monoFollowingAppearance" : "settings.monoFollowingAppearanceDefault",
+      en.monoFollowingAppearance(family, size),
+      { family: family ?? "", size },
+    ),
+    monoDefaultWeb: (size) => remoteText(locale, "settings.monoDefaultWeb", en.monoDefaultWeb(size), { size }),
+    monoDefaultNative: (size) => remoteText(locale, "settings.monoDefaultNative", en.monoDefaultNative(size), { size }),
+    codeSizeDescription: (min, max) => remoteText(locale, "settings.codeSizeDescription", en.codeSizeDescription(min, max), { min, max }),
+    codeSizeValue: (size) => remoteText(locale, "settings.codeSizeValue", en.codeSizeValue(size), { size }),
+    blockSizeDescription: (min, max) => remoteText(locale, "settings.blockSizeDescription", en.blockSizeDescription(min, max), { min, max }),
+    blockSizeValue: (size) => remoteText(locale, "settings.blockSizeValue", en.blockSizeValue(size), { size }),
+    detailsSizeDescription: (min, max, initial) => remoteText(locale, "settings.detailsSizeDescription", en.detailsSizeDescription(min, max, initial), { min, max, initial }),
+    detailsSizeValue: (size) => remoteText(locale, "settings.detailsSizeValue", en.detailsSizeValue(size), { size }),
+    hoverDelayDescription: (min, max) => remoteText(locale, "settings.hoverDelayDescription", en.hoverDelayDescription(min, max), { min, max }),
+    agentEnabledCount: (count) => remoteText(locale, "settings.agentEnabledCount", en.agentEnabledCount(count), { count }),
+    agentUpdateTo: (version) => remoteText(locale, "settings.agentUpdateTo", en.agentUpdateTo(version), { version }),
+    agentReferenceVersion: (version) => remoteText(locale, "settings.agentReferenceVersion", en.agentReferenceVersion(version), { version }),
+    agentReferencePackage: (name) => remoteText(locale, "settings.agentReferencePackage", en.agentReferencePackage(name), { name }),
+    agentLatestPackage: (name) => remoteText(locale, "settings.agentLatestPackage", en.agentLatestPackage(name), { name }),
+    versionChecked: (time) => remoteText(locale, "settings.versionChecked", en.versionChecked(time), { time }),
+  }),
+);

@@ -7,6 +7,8 @@ import type { FooterDetailsProps } from "./footer-details";
 import { useEnhancerPreferences } from "../preferences";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { resolveLanguage } from "../i18n/settings-strings";
+import { remoteText } from "../i18n/overlay";
+import { BCP47_LOCALE } from "../../shared/i18n";
 import { useCopy } from "../ui/use-copy";
 import { formatFullStamp, formatDuration } from "../ui/time";
 import { unselectable } from "./selection";
@@ -24,8 +26,12 @@ interface SheetRow {
   copyLabel?: string;
 }
 
-/** Wide enough for four CJK labels, or "Thinking level". */
-const LABEL_WIDTH = { zh: 72, en: 112 } as const;
+/** Wide enough for CJK labels (zh/ja/ko) or "Thinking level". */
+function labelWidthFor(lang: ReturnType<typeof resolveLanguage>): number {
+  if (lang === "zh") return 72;
+  if (lang === "ja" || lang === "ko") return 96;
+  return 112;
+}
 
 /**
  * The turn details as a phone sheet's body (the host draws the sheet, its
@@ -35,7 +41,7 @@ const LABEL_WIDTH = { zh: 72, en: 112 } as const;
 export function TurnDetailsSheet({ agentName, modelId, modelName, thinkingLabel, startedAt, completedAt, durationMs, usage, tokens }: FooterDetailsProps) {
   const { language } = useEnhancerPreferences();
   const lang = resolveLanguage(language);
-  const count = (value: number) => value.toLocaleString(lang === "zh" ? "zh-CN" : "en-US");
+  const count = (value: number) => value.toLocaleString(BCP47_LOCALE[lang] ?? "en-US");
   const valid = (value: number | null | undefined): value is number =>
     typeof value === "number" && Number.isFinite(value) && value >= 0;
   const model: SheetRow[] = [];
@@ -53,11 +59,12 @@ export function TurnDetailsSheet({ agentName, modelId, modelName, thinkingLabel,
     // Floored, so a near miss never reads as a full hit.
     const rate = valid(input) && input > 0 && cached <= input ? (Math.floor((cached / input) * 1000) / 10).toFixed(1) : null;
     usageRows.push({ label: "Cached", icon: "Database", value: count(cached), copyText: String(cached), copyLabel: "Copy cached tokens",
-      extra: rate === null ? undefined : lang === "zh" ? `命中 ${rate}%` : `${rate}% hit` });
+      extra: rate === null ? undefined : lang === "zh" ? `命中 ${rate}%` : remoteText(lang, "turnDetails.cacheHit", `${rate}% hit`, { rate }) });
   }
   if (valid(usage?.outputTokens)) usageRows.push({ label: "Output", icon: "LogOut", value: count(usage.outputTokens), copyText: String(usage.outputTokens), copyLabel: "Copy output tokens" });
   const groups = ([["Model", model], ["Time", time], ["Tokens", usageRows]] as const).filter(([, rows]) => rows.length > 0);
   const muted = { color: tokens.foregroundMuted, fontFamily: tokens.fontUi };
+  const rowLabelWidth = labelWidthFor(lang);
   return (
     <View {...pluginRoot} testID="footer-details-table" style={styles.body}>
       {groups.map(([title, rows]) => (
@@ -65,7 +72,7 @@ export function TurnDetailsSheet({ agentName, modelId, modelName, thinkingLabel,
           <Text style={[styles.groupTitle, unselectable, muted]}>{toolbarLabel(title, language)}</Text>
           <View style={[styles.card, { backgroundColor: tokens.v2.surface1 }]}>
             {rows.map((row, index) => (
-              <SheetRowView key={row.label} row={row} first={index === 0} tokens={tokens} labelWidth={LABEL_WIDTH[lang]} />
+              <SheetRowView key={row.label} row={row} first={index === 0} tokens={tokens} labelWidth={rowLabelWidth} />
             ))}
           </View>
         </View>

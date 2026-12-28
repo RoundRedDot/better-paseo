@@ -180,6 +180,11 @@ export function clearLanguageSwitchError(): void {
   notify();
 }
 
+export function getLoadedLocalePack(locale: SupportedLocale): LocalePackMessages | null {
+  if (isBuiltin(locale)) return null;
+  return readPackSync(locale);
+}
+
 /** Looks up a dotted path inside a loaded remote JSON pack, formatting `{{param}}` placeholders. */
 export function getRemoteLocaleMessage(
   locale: SupportedLocale,
@@ -189,10 +194,10 @@ export function getRemoteLocaleMessage(
   if (isBuiltin(locale)) return null;
   const pack = readPackSync(locale);
   if (!pack) return null;
-  let cursor: string | LocalePackMessages | undefined = pack;
+  let cursor: unknown = pack;
   for (const segment of path.split(".")) {
-    if (!cursor || typeof cursor === "string") return null;
-    cursor = cursor[segment];
+    if (!cursor || typeof cursor !== "object" || Array.isArray(cursor)) return null;
+    cursor = (cursor as Record<string, unknown>)[segment];
   }
   return typeof cursor === "string" ? formatTemplate(cursor, params) : null;
 }

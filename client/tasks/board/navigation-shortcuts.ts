@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import * as plugin from "@getpaseo/plugin/client";
 import type { TasksLanguage } from "../i18n";
+import { remoteText } from "../../i18n/overlay";
 import { supportsHostShortcuts } from "../open-shortcut";
 
 const SCOPE = "tasks.board";
@@ -52,7 +53,8 @@ export function registerBoardNavigation(client: {
 }, language: TasksLanguage) {
   if (!hostOwnsNavigation()) return;
   const removals = Object.entries(MOVES).map(([key, move]) => {
-    const removeAction = client.addAction!({ id: move.id, title: move[language], context: "global" });
+    const title = language === "zh" ? move.zh : language === "en" ? move.en : remoteText(language, `boardNav.${key}`, move.en);
+    const removeAction = client.addAction!({ id: move.id, title, context: "global" });
     const removeBinding = client.addKeybinding!({ action: move.id, combo: key.toUpperCase(), when: { scope: SCOPE } });
     return () => { removeBinding(); removeAction(); };
   });

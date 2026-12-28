@@ -7,6 +7,7 @@ import { Alert, Platform } from "react-native";
 import { tasksArchiveSubagentRpc, tasksCapabilitiesRpc, tasksReadRpc, tasksReadSubagentRpc, tasksStopRpc, tasksStoppedRpc, tasksUnarchiveRpc, tasksUnarchiveSubagentRpc, tasksUnreadRpc, tasksUnreadSubagentRpc } from "../../../shared/tasks-rpc";
 import { readKey, taskKeyOn, type TaskCard, type TaskPermission, type TaskPermissionAction } from "../model";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
+import { remoteText } from "../../i18n/overlay";
 import { confirmDialog } from "../../components/confirm-dialog";
 import { activeStopChildren, stopTargets } from "./stop-targets";
 import { archiveScope, type ArchiveScope } from "./archive-scope";
@@ -76,7 +77,7 @@ function quickAnswers(permission: TaskPermission): PermissionButton[] | null {
 export function permissionButtons(permission: TaskPermission, language: TasksLanguage = "en", dialog = false): PermissionButton[] {
   const answers = quickAnswers(permission);
   if (dialog && permission.kind === "question") return [...(answers ?? []), {
-    key: "question", label: language === "zh" ? "查看问题" : "View questions", variant: "secondary", kind: "question",
+    key: "question", label: language === "zh" ? "查看问题" : remoteText(language, "actions.viewQuestions", "View questions"), variant: "secondary", kind: "question",
     action: { behavior: "allow", id: null },
   }];
   if (answers) return answers;
@@ -84,7 +85,7 @@ export function permissionButtons(permission: TaskPermission, language: TasksLan
   if (permission.kind === "question" || permission.kind === "other") {
     return [{
       key: "open",
-      label: language === "zh" ? "去回答" : "Answer",
+      label: language === "zh" ? "去回答" : remoteText(language, "actions.answer", "Answer"),
       variant: "primary",
       kind: "open",
       action: { behavior: "deny", id: null },
@@ -94,7 +95,11 @@ export function permissionButtons(permission: TaskPermission, language: TasksLan
   if (permission.actions.length > 0) {
     return permission.actions.map((action) => ({
       key: action.id,
-      label: language === "zh" ? ACTION_ZH[action.label] ?? action.label : action.label,
+      label: language === "zh"
+        ? ACTION_ZH[action.label] ?? action.label
+        : language === "en"
+          ? action.label
+          : remoteText(language, `actions.hostAction.${action.label}`, action.label),
       variant: action.variant ?? (action.behavior === "allow" ? "primary" : "secondary"),
       kind: "respond",
       action,
@@ -104,14 +109,14 @@ export function permissionButtons(permission: TaskPermission, language: TasksLan
   return [
     {
       key: "allow",
-      label: language === "zh" ? "允许" : "Allow",
+      label: language === "zh" ? "允许" : remoteText(language, "actions.allow", "Allow"),
       variant: "primary",
       kind: "respond",
       action: { behavior: "allow", id: null },
     },
     {
       key: "deny",
-      label: language === "zh" ? "拒绝" : "Deny",
+      label: language === "zh" ? "拒绝" : remoteText(language, "actions.deny", "Deny"),
       variant: "secondary",
       kind: "respond",
       action: { behavior: "deny", id: null },

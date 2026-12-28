@@ -63,7 +63,7 @@ import { SidebarOverview } from "../../client/tasks/board/sidebar-overview";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 
 describe("sidebar overview", () => {
-  it.each(["zh", "en"] as const)("hides the labels in each row together when narrow or enlarged and restores them on resize (%s)", async (language) => {
+  it.each(["zh", "en", "ja", "ko"] as const)("hides the labels in each row together when narrow or enlarged and restores them on resize (%s)", async (language) => {
     const onOpen = vi.fn();
     const counts = { needs_input: 0, running: 3, review: 1, done: 12, archived: 68 };
     await act(async () => {

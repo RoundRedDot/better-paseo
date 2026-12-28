@@ -9,6 +9,7 @@ import type {
 } from "../../shared/timeline-translation";
 import { resolveTranslationTarget } from "../../shared/translation-languages";
 import { getEnhancerPreferences } from "../preferences";
+import type { SupportedLocale } from "../../shared/i18n";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { FREE_SERVICE_INFO, freeServiceForOrigin } from "../../shared/free-translation";
 import { translationSettingsSync, type TranslationSettingsSnapshot } from "./settings-store";
@@ -169,7 +170,7 @@ export interface SelectionTranslationOptions {
   /** Distinguishes repeated text in separate blocks of the same selection. */
   blockIndex?: number;
   settings?: Pick<typeof translationSettingsSync, "snapshot" | "subscribe">;
-  interfaceLanguage?: () => "en" | "zh";
+  interfaceLanguage?: () => SupportedLocale;
 }
 
 export interface SelectionTranslation {
@@ -183,7 +184,7 @@ export interface SelectionTranslation {
   dispose(): void;
 }
 
-function currentInterfaceLanguage(): "en" | "zh" {
+function currentInterfaceLanguage(): SupportedLocale {
   return resolveLanguage(getEnhancerPreferences().language ?? "system");
 }
 

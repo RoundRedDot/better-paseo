@@ -1,4 +1,5 @@
 import type { TasksLanguage } from "../i18n";
+import { remoteText } from "../../i18n/overlay";
 
 /**
  * The card's times, numbers and display labels. Pure, so the settings preview, the details
@@ -48,12 +49,16 @@ export function formatWaitLength(ms: number): string {
 
 /** A request's wait as a hover hint reads it: "已等待 4m" / "Waiting for 4m". */
 export function formatWaited(ms: number, language: TasksLanguage): string {
-  return language === "zh" ? `已等待 ${coarse(ms)}` : `Waiting for ${coarse(ms)}`;
+  const duration = coarse(ms);
+  if (language === "zh") return `已等待 ${duration}`;
+  return remoteText(language, "format.waited", `Waiting for ${duration}`, { duration });
 }
 
 /** How long a request has waited: "等待 4m" / "Waiting 4m". */
 export function formatWait(ms: number, language: TasksLanguage): string {
-  return language === "zh" ? `等待 ${coarse(ms)}` : `Waiting ${coarse(ms)}`;
+  const duration = coarse(ms);
+  if (language === "zh") return `等待 ${duration}`;
+  return remoteText(language, "format.wait", `Waiting ${duration}`, { duration });
 }
 
 /** The last turn's rounded length: "8m" / "~8m"; never under a minute. */
@@ -67,10 +72,17 @@ export function formatApprox(ms: number, language: TasksLanguage): string {
 export function formatRelative(ms: number, language: TasksLanguage): string {
   const safe = Math.max(0, ms);
   const zh = language === "zh";
-  if (safe < MINUTE) return zh ? "刚刚" : "just now";
-  if (safe < HOUR) return zh ? `${Math.floor(safe / MINUTE)} 分钟前` : `${Math.floor(safe / MINUTE)}m ago`;
-  if (safe < DAY) return zh ? `${Math.floor(safe / HOUR)} 小时前` : `${Math.floor(safe / HOUR)}h ago`;
-  return zh ? `${Math.floor(safe / DAY)} 天前` : `${Math.floor(safe / DAY)}d ago`;
+  if (safe < MINUTE) return zh ? "刚刚" : remoteText(language, "format.justNow", "just now");
+  if (safe < HOUR) {
+    const count = Math.floor(safe / MINUTE);
+    return zh ? `${count} 分钟前` : remoteText(language, "format.minutesAgo", `${count}m ago`, { count });
+  }
+  if (safe < DAY) {
+    const count = Math.floor(safe / HOUR);
+    return zh ? `${count} 小时前` : remoteText(language, "format.hoursAgo", `${count}h ago`, { count });
+  }
+  const count = Math.floor(safe / DAY);
+  return zh ? `${count} 天前` : remoteText(language, "format.daysAgo", `${count}d ago`, { count });
 }
 
 /** A turn's start in local time: "14:32" on the day of `now`, "10/20 14:32" on another day. */
@@ -172,9 +184,13 @@ export function cardErrorReset(error: string, now: number): CardErrorReset | nul
 
 function resetSuffix(reset: CardErrorReset | null, language: TasksLanguage): string {
   if (!reset) return "";
-  return language === "zh"
-    ? ` · ${reset.fiveHour ? "5 小时额度" : "额度"}重置时间：${reset.time}`
-    : ` · ${reset.fiveHour ? "5-hour limit resets" : "Resets"} ${reset.time}`;
+  if (language === "zh") return ` · ${reset.fiveHour ? "5 小时额度" : "额度"}重置时间：${reset.time}`;
+  return remoteText(
+    language,
+    reset.fiveHour ? "format.resetFiveHour" : "format.resetGeneric",
+    ` · ${reset.fiveHour ? "5-hour limit resets" : "Resets"} ${reset.time}`,
+    { time: reset.time },
+  );
 }
 
 /** Reset or retry wording that `cardErrorReset` could not turn into an instant. */

@@ -1,28 +1,27 @@
 import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
-import { type SettingsLanguage } from "../i18n/settings-strings";
 import { deviceLocales, hostLanguageSetting, pickHostLanguage, resetHostLanguageForTests, useHostLanguageVersion } from "../i18n/host-language";
 import { getI18nSnapshot, subscribeI18n, useI18nSnapshot, type I18nSnapshot } from "../i18n/loader";
 import type { SupportedLocale } from "../../shared/i18n";
 
 /**
- * The Tasks board's built-in catalog language (`en` or `zh`), backed by the
- * unified i18n snapshot (`client/i18n/loader.ts`) and Paseo's host language.
+ * The Tasks board's active UI locale (`en`, `zh`, `ja`, `ko`, ...), backed by
+ * the unified i18n snapshot (`client/i18n/loader.ts`) and Paseo's host language.
  */
-export type TasksLanguage = SettingsLanguage;
+export type TasksLanguage = SupportedLocale;
 
 /** The host's language as the board draws it. Pure over its inputs, for tests. */
 export function hostLanguage(
   setting: unknown = hostLanguageSetting(),
   locale: readonly string[] | string | null = deviceLocales(),
 ): TasksLanguage {
-  return pickHostLanguage(setting, locale) === "zh" ? "zh" : "en";
+  return pickHostLanguage(setting, locale);
 }
 
 let current: TasksLanguage | null = null;
 let currentRevision = 0;
 const changeListeners = new Set<() => void>();
 
-/** Full effective UI locale (e.g. `en`, `zh`, `ja`). */
+/** Full effective UI locale (e.g. `en`, `zh`, `ja`, `ko`). */
 export function resolveTasksLocale(): SupportedLocale {
   return getI18nSnapshot().resolvedLocale;
 }
@@ -33,18 +32,13 @@ export function tasksI18nRevision(): number {
 }
 
 /**
- * The built-in language now, outside React (registration titles). A change
+ * The active UI locale now, outside React (registration titles). A change
  * noticed here is announced to `onTasksLanguageChange` on the next microtask,
  * never during a render.
  */
 export function resolveTasksLanguage(): TasksLanguage {
-  const preference = getEnhancerPreferences().language;
   const snapshot = getI18nSnapshot();
-  const next: TasksLanguage = preference === "en" || preference === "zh"
-    ? preference
-    : snapshot.resolvedLocale === "zh"
-      ? "zh"
-      : "en";
+  const next: TasksLanguage = snapshot.resolvedLocale;
   if ((current !== null && next !== current) || (currentRevision !== 0 && snapshot.revision !== currentRevision)) {
     void Promise.resolve().then(() => {
       for (const listener of [...changeListeners]) listener();

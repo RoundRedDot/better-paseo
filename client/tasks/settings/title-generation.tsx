@@ -10,31 +10,33 @@ import { DEFAULT_TITLE_PROMPT, TITLE_GENERATION_SETTINGS, titleGenerationSetting
 import { PlainButton, ResetRow, RowNotice, Section, SectionFooter, SectionNote, SettingsTips, SettingRow, Toggle, type PageLook } from "../../settings-controls";
 import { PromptEditorModal } from "../../settings-prompt-editor";
 import { useTasksLanguage } from "../i18n";
+import { createLocaleRecord } from "../../i18n/overlay";
 
-const WORDS = {
-  en: {
-    afterFirstReply: "Optimize new task titles automatically", afterFirstReplyHint: "Automatically refine the title from what you send.",
-    disableThinking: "Disable title thinking", thinkingHint: "Use off or the lowest supported level. Otherwise follow the agent or custom level.", automaticThinking: "Off or lowest supported level",
-    customModel: "Custom automatic title model", followSource: "Off: follow the card agent's provider, model and thinking level. Saved settings sync across this host's clients.",
-    title: "Automatic titles", prompt: "Prompt",
-    promptHint: "Instructions the model follows when generating titles. Open the editor to view or change them.",
-    tips: [{ label: "Generation", text: "Title generation sends conversation excerpts and the title prompt to a helper agent. It uses the card agent’s provider and model by default, or the selected model when customized. Manual generation also sends them." }, { label: "Recommended models", text: "Oh My Pi / DeepSeek Flash (deepseek/deepseek-flash), thinking low;\nClaude / Haiku 5.5 (claude-haiku-5-5), thinking off. Choose a model available on this host." }, { label: "Background tasks", text: "Title tasks stay off the board and are cleaned up after use when possible; they may trigger host notifications." }],
-    resetTitle: "Reset automatic title settings", resetHint: "Only settings in this section will be restored.", resetConfirmHint: "This restores only automatic title settings to their defaults.", loading: "Loading…", retry: "Retry", loadError: "Could not load title settings.",
-    saveError: "Settings changed elsewhere or could not be saved. Reloaded the latest.",
-    editPrompt: "Edit prompt", save: "Save", cancel: "Cancel", resetPrompt: "Reset",
-  },
-  zh: {
-    afterFirstReply: "自动优化新任务标题", afterFirstReplyHint: "自动根据发送的内容优化标题。",
-    disableThinking: "关闭标题生成思考模式", thinkingHint: "关闭思考或使用最低支持等级；关闭此开关则跟随 agent 或自定义等级。", automaticThinking: "关闭或最低支持等级",
-    customModel: "自定义自动标题模型", followSource: "关闭时跟随卡片所属 agent 的 Provider、模型和思考等级；保存后同步至主机各端。",
-    title: "自动更新标题", prompt: "Prompt",
-    promptHint: "生成标题时遵循的指令，打开编辑器即可查看或修改。",
-    tips: [{ label: "生成方式", text: "生成标题时，对话摘录和标题提示词会发送给辅助 Agent。默认使用卡片的 Provider 和模型；开启自定义后使用所选模型。手动生成标题时同样会发送。" }, { label: "推荐模型", text: "Oh My Pi / DeepSeek Flash（deepseek/deepseek-flash），思考等级 low；\nClaude / Haiku 5.5（claude-haiku-5-5），思考等级 off。请选择主机可用的模型。" }, { label: "后台任务", text: "后台任务不进入看板，使用后会尝试删除，可能触发宿主通知。" }],
-    resetTitle: "恢复「自动标题」默认设置", resetHint: "只恢复本组设置，不影响其他组。", resetConfirmHint: "这只会把自动标题设置恢复为默认值。", loading: "正在加载…", retry: "重试", loadError: "标题设置加载失败。",
-    saveError: "设置已在别处更改或保存失败，已重新加载最新内容。",
-    editPrompt: "编辑 Prompt", save: "保存", cancel: "取消", resetPrompt: "重置",
-  },
+const EN_WORDS = {
+  afterFirstReply: "Optimize new task titles automatically", afterFirstReplyHint: "Automatically refine the title from what you send.",
+  disableThinking: "Disable title thinking", thinkingHint: "Use off or the lowest supported level. Otherwise follow the agent or custom level.", automaticThinking: "Off or lowest supported level",
+  customModel: "Custom automatic title model", followSource: "Off: follow the card agent's provider, model and thinking level. Saved settings sync across this host's clients.",
+  title: "Automatic titles", prompt: "Prompt",
+  promptHint: "Instructions the model follows when generating titles. Open the editor to view or change them.",
+  tips: [{ label: "Generation", text: "Title generation sends conversation excerpts and the title prompt to a helper agent. It uses the card agent’s provider and model by default, or the selected model when customized. Manual generation also sends them." }, { label: "Recommended models", text: "Oh My Pi / DeepSeek Flash (deepseek/deepseek-flash), thinking low;\nClaude / Haiku 5.5 (claude-haiku-5-5), thinking off. Choose a model available on this host." }, { label: "Background tasks", text: "Title tasks stay off the board and are cleaned up after use when possible; they may trigger host notifications." }],
+  resetTitle: "Reset automatic title settings", resetHint: "Only settings in this section will be restored.", resetConfirmHint: "This restores only automatic title settings to their defaults.", loading: "Loading…", retry: "Retry", loadError: "Could not load title settings.",
+  saveError: "Settings changed elsewhere or could not be saved. Reloaded the latest.",
+  editPrompt: "Edit prompt", save: "Save", cancel: "Cancel", resetPrompt: "Reset",
 };
+
+const ZH_WORDS: typeof EN_WORDS = {
+  afterFirstReply: "自动优化新任务标题", afterFirstReplyHint: "自动根据发送的内容优化标题。",
+  disableThinking: "关闭标题生成思考模式", thinkingHint: "关闭思考或使用最低支持等级；关闭此开关则跟随 agent 或自定义等级。", automaticThinking: "关闭或最低支持等级",
+  customModel: "自定义自动标题模型", followSource: "关闭时跟随卡片所属 agent 的 Provider、模型和思考等级；保存后同步至主机各端。",
+  title: "自动更新标题", prompt: "Prompt",
+  promptHint: "生成标题时遵循的指令，打开编辑器即可查看或修改。",
+  tips: [{ label: "生成方式", text: "生成标题时，对话摘录和标题提示词会发送给辅助 Agent。默认使用卡片的 Provider 和模型；开启自定义后使用所选模型。手动生成标题时同样会发送。" }, { label: "推荐模型", text: "Oh My Pi / DeepSeek Flash（deepseek/deepseek-flash），思考等级 low；\nClaude / Haiku 5.5（claude-haiku-5-5），思考等级 off。请选择主机可用的模型。" }, { label: "后台任务", text: "后台任务不进入看板，使用后会尝试删除，可能触发宿主通知。" }],
+  resetTitle: "恢复「自动标题」默认设置", resetHint: "只恢复本组设置，不影响其他组。", resetConfirmHint: "这只会把自动标题设置恢复为默认值。", loading: "正在加载…", retry: "重试", loadError: "标题设置加载失败。",
+  saveError: "设置已在别处更改或保存失败，已重新加载最新内容。",
+  editPrompt: "编辑 Prompt", save: "保存", cancel: "取消", resetPrompt: "重置",
+};
+
+const WORDS = createLocaleRecord("titleGeneration", EN_WORDS, ZH_WORDS);
 
 type TitleModels = ZodOutput<typeof titleModelsRpc.output>;
 type TitleCatalog = TitleModels & { loading: boolean };

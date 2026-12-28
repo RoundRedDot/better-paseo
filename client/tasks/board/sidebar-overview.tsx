@@ -1,5 +1,6 @@
 import React, { useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, type TextStyle, View } from "react-native";
+import type { SupportedLocale } from "../../../shared/i18n";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useHover } from "../../ui/use-hover";
@@ -17,7 +18,7 @@ import { BOARD_STRINGS } from "./strings";
 
 interface OverviewProps {
   theme: PluginTheme;
-  language: "en" | "zh";
+  language: SupportedLocale;
   compact: boolean;
   hideSubtasks: boolean;
   hiddenSubtasks?: number;

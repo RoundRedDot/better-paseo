@@ -12,6 +12,9 @@ import { hoverFill } from "../hover-fill";
 import { HoverControl, inlineTextStyle } from "../hover-control";
 import { LANE_STATUS, searchMessageKey, taskKey, type TaskCard } from "../model";
 import { HOST_FONT, HOST_LINE, TaskText as Text, taskControlHeight, useTasksFontScale } from "../typography";
+import type { SupportedLocale } from "../../../shared/i18n";
+import { remotePlural, remoteText } from "../../i18n/overlay";
+import { BOARD_STRINGS } from "./strings";
 import { StatusIcon, TaskCardView } from "../cards";
 import { statusMarkSize } from "../cards/status-icon";
 import { taskTokens } from "../cards/tokens";
@@ -19,12 +22,12 @@ import { taskTokens } from "../cards/tokens";
 const noop = () => {};
 
 /** The settings preview's one hidden task: a real card, so the dialog draws the board's cell. */
-export function hiddenExampleCard(language: "en" | "zh"): TaskCard {
+export function hiddenExampleCard(language: SupportedLocale): TaskCard {
   const now = new Date(0).toISOString();
-  const workspace = language === "zh" ? "示例工作区" : "Example workspace";
+  const workspace = language === "zh" ? "示例工作区" : remoteText(language, "hiddenCount.exampleWorkspace", "Example workspace");
   return {
     id: "example",
-    title: language === "zh" ? "示例任务" : "Example task",
+    title: language === "zh" ? "示例任务" : remoteText(language, "hiddenCount.exampleTask", "Example task"),
     lane: "needs_input",
     status: "needs_input",
     provider: "claude",
@@ -71,7 +74,7 @@ export function hiddenExampleCard(language: "en" | "zh"): TaskCard {
  * without switching away from the current screen. Omitted in the settings
  * preview, whose example card is not on a board.
  */
-export function HiddenCount({ tasks, theme, language, fields, compact = false, overview = false, hostId, onClearFilters, onResetFilters, clearLabel = language === "zh" ? "清除筛选" : "Clear filters" }: { tasks: readonly TaskCard[]; theme: PluginTheme; language: "en" | "zh"; fields: CardSettings; compact?: boolean; overview?: boolean; hostId?: string; onClearFilters?(): void; onResetFilters?(): void; clearLabel?: string }) {
+export function HiddenCount({ tasks, theme, language, fields, compact = false, overview = false, hostId, onClearFilters, onResetFilters, clearLabel = BOARD_STRINGS[language].clearAll }: { tasks: readonly TaskCard[]; theme: PluginTheme; language: SupportedLocale; fields: CardSettings; compact?: boolean; overview?: boolean; hostId?: string; onClearFilters?(): void; onResetFilters?(): void; clearLabel?: string }) {
   const { hovered, hoverProps } = useHover();
   const [open, setOpen] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -81,16 +84,19 @@ export function HiddenCount({ tasks, theme, language, fields, compact = false, o
     setHasMore(viewport > 0 && content - viewport - offset > 1);
   };
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const title = language === "zh" ? "被隐藏的任务" : "Hidden tasks";
+  const board = BOARD_STRINGS[language];
+  const title = language === "zh" ? "被隐藏的任务" : remoteText(language, "hiddenCount.title", "Hidden tasks");
   const groups = (["needs_input", "running", "review"] as const).map((lane) => ({
     lane,
-    label: language === "zh" ? { needs_input: "待输入", running: "运行中", review: "待查看" }[lane] : { needs_input: "Waiting", running: "Running", review: "Review" }[lane],
+    label: board.lanes[lane],
     tasks: tasks.filter((task) => task.lane === lane),
   })).filter((group) => group.tasks.length > 0);
-  const label = language === "zh" ? `${tasks.length} 个被隐藏的任务` : `${tasks.length} hidden ${tasks.length === 1 ? "task" : "tasks"}`;
+  const label = language === "zh"
+    ? `${tasks.length} 个被隐藏的任务`
+    : remotePlural(language, "hiddenCount.label", tasks.length, `${tasks.length} hidden ${tasks.length === 1 ? "task" : "tasks"}`);
   const dot = statusMarkSize(14) / 2;
   const body = <>
-    <Text style={{ color: theme.colors.foregroundMuted }}>{language === "zh" ? "当前筛选或搜索隐藏了以下任务。" : "The current filters or search hide these tasks."}</Text>
+    <Text style={{ color: theme.colors.foregroundMuted }}>{language === "zh" ? "当前筛选或搜索隐藏了以下任务。" : remoteText(language, "hiddenCount.hint", "The current filters or search hide these tasks.")}</Text>
     {groups.map((group) => <View {...pluginRoot} key={group.lane} testID={`hidden-tasks-${group.lane}`} style={{ gap: 8 }}>
       <HoverControl base={theme.colors.surface0} foreground={theme.colors.foreground} testID={`hidden-tasks-toggle-${group.lane}`} accessibilityRole="button" accessibilityLabel={`${group.label} · ${group.tasks.length}`} accessibilityState={{ expanded: !collapsed.has(group.lane) }} onPress={() => setCollapsed((previous) => {
         const next = new Set(previous);

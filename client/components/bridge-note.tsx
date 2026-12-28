@@ -1,11 +1,12 @@
 import React from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
+import type { SupportedLocale } from "../../shared/i18n";
 import type { BridgePrompt } from "./bridge-prompt";
 import { unselectable } from "./selection";
 import { selectionColorProps } from "./text-selection";
 
-export type BridgeNoteLanguage = "zh" | "en";
+export type BridgeNoteLanguage = SupportedLocale;
 
 export function bridgeNoteLabel(prompt: BridgePrompt, language: BridgeNoteLanguage): string {
   if (prompt.kind === "handoff") {

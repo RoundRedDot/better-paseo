@@ -31,10 +31,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function isTipItem(value: unknown): boolean {
+  return isRecord(value) && typeof value.label === "string" && typeof value.text === "string";
+}
+
 function isValidMessages(value: unknown): value is LocalePackMessages {
   if (!isRecord(value)) return false;
   for (const entry of Object.values(value)) {
-    if (typeof entry !== "string" && !isValidMessages(entry)) return false;
+    if (typeof entry === "string") continue;
+    if (Array.isArray(entry) && entry.every(isTipItem)) continue;
+    if (isValidMessages(entry)) continue;
+    return false;
   }
   return true;
 }

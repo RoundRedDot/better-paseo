@@ -12,31 +12,32 @@ import {
 import { TimelineLevelMenu } from "./timeline-level-menu";
 import { SETTINGS_SCREEN_ID, setSettingsTab } from "./settings-tab";
 import { resolveLanguage, type SettingsLanguage } from "./i18n/settings-strings";
+import { createLocaleRecord } from "./i18n/overlay";
 
 export const TIMELINE_LEVELS: readonly TimelineLevel[] = ["simple", "standard", "detailed"];
 
-const STRINGS: Readonly<Record<SettingsLanguage, { title: string; settings: string; chat: string; levels: Record<TimelineLevel, string>; descriptions: Record<TimelineLevel, string>; command: string; hint: string; switched: string }>> = {
-  en: {
-    title: "Agent steps",
-    settings: "Chat settings",
-    chat: "Enhance conversation timeline",
-    levels: { simple: "Simple", standard: "Standard", detailed: "Detailed" },
-    descriptions: { simple: "Conversation and results", standard: "Summarize work and file changes", detailed: "Every step" },
-    command: "Switch how many agent steps the chat shows",
-    hint: "1 simple | 2 standard | 3 detailed",
-    switched: "Agent steps: {level}",
-  },
-  zh: {
-    title: "工作过程",
-    settings: "聊天设置",
-    chat: "优化对话时间线",
-    levels: { simple: "简洁", standard: "标准", detailed: "详细" },
-    descriptions: { simple: "只看对话和结果", standard: "汇总工作过程与文件改动", detailed: "显示每一步" },
-    command: "切换对话里显示多少工作过程",
-    hint: "1 简洁 | 2 标准 | 3 详细",
-    switched: "工作过程：{level}",
-  },
+type TimelineLevelStrings = { title: string; settings: string; chat: string; levels: Record<TimelineLevel, string>; descriptions: Record<TimelineLevel, string>; command: string; hint: string; switched: string };
+const EN_STRINGS: TimelineLevelStrings = {
+  title: "Agent steps",
+  settings: "Chat settings",
+  chat: "Enhance conversation timeline",
+  levels: { simple: "Simple", standard: "Standard", detailed: "Detailed" },
+  descriptions: { simple: "Conversation and results", standard: "Summarize work and file changes", detailed: "Every step" },
+  command: "Switch how many agent steps the chat shows",
+  hint: "1 simple | 2 standard | 3 detailed",
+  switched: "Agent steps: {level}",
 };
+const ZH_STRINGS: TimelineLevelStrings = {
+  title: "工作过程",
+  settings: "聊天设置",
+  chat: "优化对话时间线",
+  levels: { simple: "简洁", standard: "标准", detailed: "详细" },
+  descriptions: { simple: "只看对话和结果", standard: "汇总工作过程与文件改动", detailed: "显示每一步" },
+  command: "切换对话里显示多少工作过程",
+  hint: "1 简洁 | 2 标准 | 3 详细",
+  switched: "工作过程：{level}",
+};
+const STRINGS: Readonly<Record<SettingsLanguage, TimelineLevelStrings>> = createLocaleRecord("timelineLevel", EN_STRINGS, ZH_STRINGS);
 
 const PILL_ID = "better-paseo-timeline-level";
 

@@ -1,6 +1,7 @@
 import type { TasksLanguage } from "../i18n";
 import type { PermissionKind, StatusKind, TaskCard, TaskPermission, WorkspaceKind } from "../model";
 import { foldStrings } from "./fold-strings";
+import { resolveLocaleDomain, remotePlural, remoteText } from "../../i18n/overlay";
 
 /** The cards' own words; Chinese follows the prototype. */
 const en = {
@@ -548,7 +549,80 @@ const zh: CardStrings = {
 };
 
 export function cardStrings(language: TasksLanguage): CardStrings {
-  return language === "zh" ? zh : en;
+  return resolveLocaleDomain(language, "cards", en, zh, (locale, merged) => {
+    const fold = foldStrings(locale);
+    return {
+      questions: {
+        ...merged.questions,
+        question: (n) => remoteText(locale, "cards.questions.question", en.questions.question(n), { n }),
+        answered: (n, total) => remoteText(locale, "cards.questions.answered", en.questions.answered(n, total), { n, total }),
+        failed: (error) => remoteText(locale, "cards.questions.failed", en.questions.failed(error), { error }),
+      },
+      searchHits: {
+        ...merged.searchHits,
+        viewAll: (count) => remotePlural(locale, "cards.searchHits.viewAll", count, en.searchHits.viewAll(count)),
+        more: (count) => remotePlural(locale, "cards.searchHits.more", count, en.searchHits.more(count)),
+        countOnly: (count) => remotePlural(locale, "cards.searchHits.countOnly", count, en.searchHits.countOnly(count)),
+        count: (count, query) => remotePlural(locale, "cards.searchHits.count", count, en.searchHits.count(count, query), { query }),
+      },
+      focusTitle: (host) => remoteText(locale, "cards.focusTitle", en.focusTitle(host), { host }),
+      autoTitleFailed: (error) => remoteText(locale, "cards.autoTitleFailed", en.autoTitleFailed(error), { error }),
+      renameFailed: (error) => remoteText(locale, "cards.renameFailed", en.renameFailed(error), { error }),
+      parentHistoryHint: (archive, archived) => {
+        const key = archive ? "cards.parentHistoryHintArchive" : archived === false ? "cards.parentHistoryHintNotArchived" : "cards.parentHistoryHintUnknown";
+        return remoteText(locale, key, en.parentHistoryHint(archive, archived), { archive: archive ?? "" });
+      },
+      more: (count) => remotePlural(locale, "cards.more", count, en.more(count)),
+      contextUsed: (percent) => remoteText(locale, "cards.contextUsed", en.contextUsed(percent), { percent }),
+      contextTokens: (used, max) => remoteText(locale, "cards.contextTokens", en.contextTokens(used, max), { used, max }),
+      sessionCost: (cost) => remoteText(locale, "cards.sessionCost", en.sessionCost(cost), { cost }),
+      waitingOn: (count) => remotePlural(locale, "cards.waitingOn", count, en.waitingOn(count)),
+      todoHint: (label, expanded) => remoteText(locale, expanded ? "cards.todoHintCollapse" : "cards.todoHintExpand", en.todoHint(label, expanded), { label }),
+      subtasks: (total, parts) => remotePlural(locale, "cards.subtasks", total, en.subtasks(total, parts), { total, parts }),
+      hint: {
+        ...merged.hint,
+        pair: (name, value) => remoteText(locale, "cards.hint.pair", en.hint.pair(name, value), { name, value }),
+        ahead: (count) => remotePlural(locale, "cards.hint.ahead", count, en.hint.ahead(count)),
+        behind: (count) => remotePlural(locale, "cards.hint.behind", count, en.hint.behind(count)),
+      },
+      details: {
+        ...merged.details,
+        cachedHint: (count) => remoteText(locale, "cards.details.cachedHint", en.details.cachedHint(count), { count }),
+        createdAgo: (when) => remoteText(locale, "cards.details.createdAgo", en.details.createdAgo(when), { when }),
+        turnClock: (clock) => remoteText(locale, "cards.details.turnClock", en.details.turnClock(clock), { clock }),
+        lastTurn: (value) => remoteText(locale, "cards.details.lastTurn", en.details.lastTurn(value), { value }),
+        ended: (when) => remoteText(locale, "cards.details.ended", en.details.ended(when), { when }),
+        summaryReadout: {
+          ...merged.details.summaryReadout,
+          turnWide: (ended) => remoteText(locale, "cards.details.summaryReadout.turnWide", en.details.summaryReadout.turnWide(ended), { ended }),
+          turnTip: (value, when) => remoteText(locale, "cards.details.summaryReadout.turnTip", en.details.summaryReadout.turnTip(value, when), { value, when }),
+          turnOpenTip: (value) => remoteText(locale, "cards.details.summaryReadout.turnOpenTip", en.details.summaryReadout.turnOpenTip(value), { value }),
+          costTip: (value) => remoteText(locale, "cards.details.summaryReadout.costTip", en.details.summaryReadout.costTip(value), { value }),
+          tokenWide: (detail) => remoteText(locale, "cards.details.summaryReadout.tokenWide", en.details.summaryReadout.tokenWide(detail), { detail }),
+          tokenTip: (value, detail) => remoteText(locale, "cards.details.summaryReadout.tokenTip", en.details.summaryReadout.tokenTip(value, detail), { value, detail }),
+        },
+        cacheShare: (share) => remoteText(locale, "cards.details.cacheShare", en.details.cacheShare(share), { share }),
+        tokenShare: (share, total) => remoteText(locale, "cards.details.tokenShare", en.details.tokenShare(share, total), { share, total }),
+        tokensUnit: (count) => remoteText(locale, "cards.details.tokensUnit", en.details.tokensUnit(count), { count }),
+        moreRequests: (count) => remotePlural(locale, "cards.details.moreRequests", count, en.details.moreRequests(count)),
+        showAll: fold.showAll,
+        showLess: fold.showLess,
+        expand: (title) => remoteText(locale, "cards.details.expand", en.details.expand(title), { title }),
+        collapse: (title) => remoteText(locale, "cards.details.collapse", en.details.collapse(title), { title }),
+        subtasksDone: (done, total) => remoteText(locale, "cards.details.subtasksDone", en.details.subtasksDone(done, total), { done, total }),
+        subtasksAllDone: (total) => remoteText(locale, "cards.details.subtasksAllDone", en.details.subtasksAllDone(total), { total }),
+        subtaskStarted: (time) => remoteText(locale, "cards.details.subtaskStarted", en.details.subtaskStarted(time), { time }),
+        subtaskContext: (percent) => remoteText(locale, "cards.details.subtaskContext", en.details.subtaskContext(percent), { percent }),
+        subtasksAllOn: (model) => remoteText(locale, "cards.details.subtasksAllOn", en.details.subtasksAllOn(model), { model }),
+        subtasksOthersOn: (model) => remoteText(locale, "cards.details.subtasksOthersOn", en.details.subtasksOthersOn(model), { model }),
+        subtasksShowAll: (total) => remoteText(locale, "cards.details.subtasksShowAll", en.details.subtasksShowAll(total), { total }),
+        subtasksHiddenDone: (count) => remoteText(locale, "cards.details.subtasksHiddenDone", en.details.subtasksHiddenDone(count), { count }),
+        subtasksHidden: (count) => remoteText(locale, "cards.details.subtasksHidden", en.details.subtasksHidden(count), { count }),
+        openFolderError: (error) => remoteText(locale, "cards.details.openFolderError", en.details.openFolderError(error), { error }),
+        openLinkError: (error) => remoteText(locale, "cards.details.openLinkError", en.details.openLinkError(error), { error }),
+      },
+    };
+  });
 }
 
 /** The count can include a subtask already listed on this card. Never add the two. */

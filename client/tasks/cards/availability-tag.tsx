@@ -12,21 +12,23 @@ import { tildePath } from "./format";
 import { breakable } from "./details-format";
 import { HINT_DELAY_MS } from "./card-hints";
 import { tipChrome } from "./panel";
+import { createLocaleRecord, remoteText } from "../../i18n/overlay";
 
-const labels: Record<TasksLanguage, Record<TaskIssue["code"], string>> = {
-  zh: {
-    checking: "正在检查可用性", host_unavailable: "主机暂时不可用", unsupported: "操作不可用", agent_missing: "任务已不存在",
-    directory_missing: "工作目录不存在", directory_not_directory: "工作路径无效", directory_inaccessible: "目录无法访问",
-    workspace_unavailable: "工作区已不可用", workspace_archived: "工作区已归档，请先取消归档", project_unavailable: "项目归属不可用", title_settings_invalid: "标题生成配置无效",
-    provider_unavailable: "Provider 不可用", provider_unrestricted: "该 Provider 无法禁止工具调用，请在设置中更换标题模型", model_unavailable: "标题模型不可用",
-  },
-  en: {
-    checking: "Checking availability", host_unavailable: "Host temporarily unavailable", unsupported: "Operation unavailable", agent_missing: "Task no longer exists",
-    directory_missing: "Working directory missing", directory_not_directory: "Invalid working path", directory_inaccessible: "Directory inaccessible",
-    workspace_unavailable: "Workspace unavailable", workspace_archived: "Workspace archived; unarchive it first", project_unavailable: "Project unavailable", title_settings_invalid: "Invalid title settings",
-    provider_unavailable: "Provider unavailable", provider_unrestricted: "This provider cannot be kept from running tools; choose another title model in settings", model_unavailable: "Title model unavailable",
-  },
+const EN_LABELS: Record<TaskIssue["code"], string> = {
+  checking: "Checking availability", host_unavailable: "Host temporarily unavailable", unsupported: "Operation unavailable", agent_missing: "Task no longer exists",
+  directory_missing: "Working directory missing", directory_not_directory: "Invalid working path", directory_inaccessible: "Directory inaccessible",
+  workspace_unavailable: "Workspace unavailable", workspace_archived: "Workspace archived; unarchive it first", project_unavailable: "Project unavailable", title_settings_invalid: "Invalid title settings",
+  provider_unavailable: "Provider unavailable", provider_unrestricted: "This provider cannot be kept from running tools; choose another title model in settings", model_unavailable: "Title model unavailable",
 };
+
+const ZH_LABELS: Record<TaskIssue["code"], string> = {
+  checking: "正在检查可用性", host_unavailable: "主机暂时不可用", unsupported: "操作不可用", agent_missing: "任务已不存在",
+  directory_missing: "工作目录不存在", directory_not_directory: "工作路径无效", directory_inaccessible: "目录无法访问",
+  workspace_unavailable: "工作区已不可用", workspace_archived: "工作区已归档，请先取消归档", project_unavailable: "项目归属不可用", title_settings_invalid: "标题生成配置无效",
+  provider_unavailable: "Provider 不可用", provider_unrestricted: "该 Provider 无法禁止工具调用，请在设置中更换标题模型", model_unavailable: "标题模型不可用",
+};
+
+const labels: Readonly<Record<TasksLanguage, Record<TaskIssue["code"], string>>> = createLocaleRecord("availability", EN_LABELS, ZH_LABELS);
 
 export function taskIssueText(issue: TaskIssue, language: TasksLanguage): string {
   return `${labels[language][issue.code]}${issue.detail ? `\n${issue.detail}` : ""}`;
@@ -54,7 +56,7 @@ export function AvailabilityTag(props: { issue: TaskIssue | null | undefined; la
         <Icon name="TriangleAlert" size={15} color={color} />
         <Text style={{ flexShrink: 1, fontSize: F.sm, lineHeight: HOST_LINE.sm, fontWeight: "600", color }}>{label}</Text>
       </Pressable>
-      {expanded || hovered || focused ? <View pointerEvents="none" testID="task-availability-hint" style={expanded ? { marginTop: 4, padding: 8, borderRadius: 6, borderWidth: 1, borderColor: tint.border, backgroundColor: props.tokens.card.background } : { position: "absolute", top: "100%", left: 0, right: 0, padding: 8, ...tipChrome(props.theme) }}><Text style={{ fontSize: F.sm, lineHeight: HOST_LINE.sm, color: props.tokens.foreground }}>{text}{"\n"}{props.language === "zh" ? "相关写操作已禁用；状态恢复后自动重新检查。" : "Affected write actions are disabled; availability is checked again automatically."}</Text></View> : null}
+      {expanded || hovered || focused ? <View pointerEvents="none" testID="task-availability-hint" style={expanded ? { marginTop: 4, padding: 8, borderRadius: 6, borderWidth: 1, borderColor: tint.border, backgroundColor: props.tokens.card.background } : { position: "absolute", top: "100%", left: 0, right: 0, padding: 8, ...tipChrome(props.theme) }}><Text style={{ fontSize: F.sm, lineHeight: HOST_LINE.sm, color: props.tokens.foreground }}>{text}{"\n"}{props.language === "zh" ? "相关写操作已禁用；状态恢复后自动重新检查。" : remoteText(props.language, "availabilityExtra.affectedDisabled", "Affected write actions are disabled; availability is checked again automatically.")}</Text></View> : null}
     </View>
   );
 }
@@ -65,10 +67,16 @@ export function shownIssue(issue: TaskIssue | null | undefined): TaskIssue | nul
 }
 
 /** The hint's prose under the reason. */
-const NOTE: Record<TasksLanguage, string> = {
+const NOTE: Readonly<Record<TasksLanguage, string>> = new Proxy({
   zh: "相关写操作暂不可用，恢复后自动重新检查。",
   en: "Write actions are unavailable; availability is checked again automatically.",
-};
+} as Record<TasksLanguage, string>, {
+  get(target, prop: string) {
+    if (prop === "zh") return target.zh;
+    if (prop === "en") return target.en;
+    return remoteText(prop as TasksLanguage, "availabilityExtra.cornerNote", target.en);
+  },
+});
 
 /** The hint's distance from the card's edges and from the corner's hit area (`card-hints`). */
 const HINT_EDGE = 6;

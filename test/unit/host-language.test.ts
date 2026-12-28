@@ -23,7 +23,9 @@ describe("pickHostLanguage", () => {
   it("lets an explicit host language decide", () => {
     expect(pickHostLanguage("zh-CN", ["en-US"])).toBe("zh");
     expect(pickHostLanguage("en", ["zh-Hans-SG"])).toBe("en");
-    expect(pickHostLanguage("ja", ["zh-Hans-SG"])).toBe("en");
+    expect(pickHostLanguage("ja", ["zh-Hans-SG"])).toBe("ja");
+    expect(pickHostLanguage("ko", ["zh-Hans-SG"])).toBe("ko");
+    expect(pickHostLanguage("fr", ["zh-Hans-SG"])).toBe("en");
   });
 
   it("walks the device locales like the host under system", () => {

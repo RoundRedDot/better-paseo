@@ -1,4 +1,3 @@
-import { SHEET_SURFACE_INSET } from "../ui/tokens/sheet";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
@@ -10,6 +9,8 @@ import {
   View,
 } from "react-native";
 import { Icon, Modal } from "@getpaseo/plugin/client/ui";
+import type { SupportedLocale } from "../../shared/i18n";
+import { SHEET_SURFACE_INSET } from "../ui/tokens/sheet";
 import {
   filterTranslationLanguages,
   findTranslationLanguage,
@@ -61,7 +62,7 @@ export function placeLanguageMenu(
 export interface SearchableLanguageSelectProps {
   value: string;
   onChange: (code: string) => void;
-  language: "en" | "zh";
+  language: SupportedLocale;
   look: PageLook;
   disabled?: boolean;
   label: string;
@@ -84,7 +85,7 @@ function LanguageOptionList({
   query: string;
   onQueryChange: (next: string) => void;
   onSelect: (code: string) => void;
-  language: "en" | "zh";
+  language: SupportedLocale;
   look: PageLook;
   searchPlaceholder: string;
   emptyLabel: string;

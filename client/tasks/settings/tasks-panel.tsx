@@ -32,6 +32,7 @@ import { SidebarOverview } from "../board/sidebar-overview";
 import { sidebarCountParts, sidebarCountText } from "../board/navigation";
 import { BOARD_STRINGS } from "../board/strings";
 import { tasksBoardOpener } from "../board/enabled";
+import type { SupportedLocale } from "../../../shared/i18n";
 import { useTasksLanguage } from "../i18n";
 import { PREVIEW_LANES_MAX_HEIGHT, TasksBoardPreview } from "./board-preview";
 import { TASKS_SETTINGS_STRINGS, type TasksSettingsStrings } from "./strings";
@@ -51,7 +52,7 @@ import { OpenTasksShortcut } from "./open-shortcut";
 const options = <Value extends string>(values: readonly Value[], labels: Record<Value, string>) =>
   values.map((value) => ({ value, label: labels[value] }));
 
-function useStrings(): { strings: TasksSettingsStrings; language: "en" | "zh" } {
+function useStrings(): { strings: TasksSettingsStrings; language: SupportedLocale } {
   const language = useTasksLanguage();
   return { strings: TASKS_SETTINGS_STRINGS[language], language };
 }
@@ -167,7 +168,7 @@ function PreviewCard(props: {
   values: TasksSettings;
   titleLines: TasksForm["titleLines"];
   strings: TasksSettingsStrings;
-  language: "en" | "zh";
+  language: SupportedLocale;
   hostId?: string;
 }) {
   const { look, strings, values } = props;

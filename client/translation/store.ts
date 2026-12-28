@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { Platform } from "react-native";
+import type { SupportedLocale } from "../../shared/i18n";
 import { useRpc } from "../debug/use-rpc";
 import {
   translateTimelineItemRpc,
@@ -28,7 +29,7 @@ export interface TranslationRequestInput {
   sourceKind: TranslationSourceKind;
   agentId: string;
   text: string;
-  interfaceLanguage: "en" | "zh";
+  interfaceLanguage: SupportedLocale;
   settings: TimelineTranslationSettings;
 }
 
@@ -53,7 +54,7 @@ export function isEntryCurrent(
   entry: TranslationEntry | undefined,
   sourceText: string,
   settings: TimelineTranslationSettings,
-  interfaceLanguage: "en" | "zh",
+  interfaceLanguage: SupportedLocale,
 ): entry is TranslationEntry {
   if (!entry) return false;
   return (
@@ -153,7 +154,7 @@ export function createTranslationStore(deps: { translateFree?: TranslateFree } =
       sourceKey: string,
       sourceText: string,
       settings: TimelineTranslationSettings,
-      interfaceLanguage: "en" | "zh",
+      interfaceLanguage: SupportedLocale,
     ): TranslationEntry | undefined {
       const entry = entries.get(sourceKey);
       return isEntryCurrent(entry, sourceText, settings, interfaceLanguage) ? entry : undefined;
@@ -291,7 +292,7 @@ export function useTranslationEntry(
   sourceKey: string,
   sourceText: string,
   settings: TimelineTranslationSettings,
-  interfaceLanguage: "en" | "zh",
+  interfaceLanguage: SupportedLocale,
 ): TranslationEntry | undefined {
   const subscribe = useCallback((listener: () => void) => translationStore.subscribe(listener, sourceKey), [sourceKey]);
   const snapshot = useCallback(

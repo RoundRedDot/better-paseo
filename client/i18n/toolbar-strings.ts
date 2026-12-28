@@ -4,6 +4,8 @@
  * labels, and the copy menu's entries); this translates only what is drawn.
  */
 import { resolveLanguage, type SettingsLanguagePreference } from "./settings-strings";
+import { getLoadedLocalePack } from "./loader";
+import { formatTemplate } from "../../shared/i18n";
 
 const ZH: Readonly<Record<string, string>> = {
   "Background job": "后台任务",
@@ -250,28 +252,55 @@ const JOB_STATUS_ZH = new Map([
   ["stopped", "已停止"],
 ]);
 
+function isStringMap(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
 export function backgroundJobStatus(status: string, preference: SettingsLanguagePreference): string {
-  if (resolveLanguage(preference) !== "zh") return status;
+  const lang = resolveLanguage(preference);
+  if (lang === "en") return status;
   const key = status.replace(/^has (?:been )?/, "").replace(/\.$/, "");
-  return JOB_STATUS_ZH.get(key) ?? status;
+  if (lang === "zh") return JOB_STATUS_ZH.get(key) ?? status;
+  const pack = getLoadedLocalePack(lang);
+  const map = pack?.jobStatus;
+  if (isStringMap(map)) {
+    const mapped = map[key];
+    if (typeof mapped === "string") return mapped;
+  }
+  return status;
 }
 
 /** A button's English label as the reader's chosen language shows it; an unknown label stays English. */
 export function toolbarLabel(label: string, preference: SettingsLanguagePreference, locale?: string | null): string {
-  if (resolveLanguage(preference, locale) !== "zh") return label;
+  const lang = resolveLanguage(preference, locale);
+  if (lang === "en") return label;
   const latestCount = /^Back to latest\s*[\u00B7,]\s*(\d+) new lines?$/.exec(label);
-  if (latestCount) return `回到最新 · ${latestCount[1]} 行新输出`;
-  // "1 new line", "5 new lines"; the pill's template is "{count} new lines" (`backToLatestText`).
   const newLines = /^(\d+) new lines?$/.exec(label);
-  if (newLines) return `${newLines[1]} 行新输出`;
-  // A thought's sections: "1 step", "4 steps".
   const steps = /^(\d+) steps?$/.exec(label);
-  if (steps) return `${steps[1]} 步`;
   const tokens = /^from (\d+(?:\.\d+)?[KM]?) tokens$/.exec(label);
-  if (tokens) return `压缩前 ${tokens[1]} tokens`;
   const wakeup = /^Wake up in (\d+(?:s|m|h)(?: \d+m)?)$/.exec(label);
-  if (wakeup) return `${wakeup[1]} 后唤醒`;
-  return ZH[label] ?? label;
+  if (lang === "zh") {
+    if (latestCount) return `回到最新 · ${latestCount[1]} 行新输出`;
+    if (newLines) return `${newLines[1]} 行新输出`;
+    if (steps) return `${steps[1]} 步`;
+    if (tokens) return `压缩前 ${tokens[1]} tokens`;
+    if (wakeup) return `${wakeup[1]} 后唤醒`;
+    return ZH[label] ?? label;
+  }
+  const pack = getLoadedLocalePack(lang);
+  const tb = pack?.toolbar;
+  if (!isStringMap(tb)) return label;
+  const tpl = (key: string, params: Record<string, string>) => {
+    const value = tb[key];
+    return typeof value === "string" ? formatTemplate(value, params) : label;
+  };
+  if (latestCount) return tpl("__backToLatestCount", { count: latestCount[1]! });
+  if (newLines) return tpl("__newLines", { count: newLines[1]! });
+  if (steps) return tpl("__steps", { count: steps[1]! });
+  if (tokens) return tpl("__fromTokens", { tokens: tokens[1]! });
+  if (wakeup) return tpl("__wakeUpIn", { duration: wakeup[1]! });
+  const direct = tb[label];
+  return typeof direct === "string" ? direct : label;
 }
 
 /**
@@ -281,13 +310,34 @@ export function toolbarLabel(label: string, preference: SettingsLanguagePreferen
  */
 export function copiedToast(label: string, preference: SettingsLanguagePreference, locale?: string | null): string {
   const base = label.replace(/^\d+\.\s*/, "");
+  const lang = resolveLanguage(preference, locale);
   if (base.startsWith("Copy model name: ")) {
     const name = base.slice("Copy model name: ".length);
-    return resolveLanguage(preference, locale) === "zh" ? `已复制模型名称：${name}` : `Copied model name: ${name}`;
+    if (lang === "zh") return `已复制模型名称：${name}`;
+    if (lang !== "en") {
+      const pack = getLoadedLocalePack(lang);
+      const tb = pack?.toolbar;
+      if (isStringMap(tb) && typeof tb.__copiedModelName === "string") {
+        return formatTemplate(tb.__copiedModelName, { name });
+      }
+    }
+    return `Copied model name: ${name}`;
   }
-  if (resolveLanguage(preference, locale) === "zh") {
+  if (lang === "zh") {
     const zh = ZH[base];
     return zh?.startsWith("复制") ? `已${zh}` : "已复制";
+  }
+  if (lang !== "en") {
+    const pack = getLoadedLocalePack(lang);
+    const copiedMap = pack?.copiedToasts;
+    if (isStringMap(copiedMap)) {
+      const mapped = copiedMap[base];
+      if (typeof mapped === "string") return mapped;
+    }
+    const tb = pack?.toolbar;
+    if (isStringMap(tb) && typeof tb.Copied === "string") {
+      return tb.Copied;
+    }
   }
   const match = /^Copy (.+)$/.exec(base);
   return match ? `Copied ${match[1]}` : "Copied";

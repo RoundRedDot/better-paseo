@@ -27,17 +27,18 @@ import { useCardMotion } from "./lane-motion";
 import { useFlash } from "./breathing";
 import { useNewCardOutline } from "./new-cards";
 import { withAlpha } from "../../components/theme-tokens";
+import type { SupportedLocale } from "../../../shared/i18n";
 import { CARD_RADIUS } from "../../ui/tokens/card";
 import { cardApi } from "../data/route-owner";
 
 const nativeDriver = Platform.OS !== "web";
 
-/** A lane name read top to bottom: Chinese stacks its characters upright, Latin text turns 90°. */
-export function VerticalLabel({ text, color, language }: { text: string; color: string; language: "en" | "zh" }) {
+/** A lane name read top to bottom: CJK stacks its characters upright, Latin text turns 90°. */
+export function VerticalLabel({ text, color, language }: { text: string; color: string; language: SupportedLocale }) {
   const scale = useTasksFontScale();
   const [length, setLength] = useState(0);
   const style = { fontSize: F.base, fontWeight: "500" as const, color, lineHeight: HOST_LINE.base };
-  if (language === "zh") {
+  if (language === "zh" || language === "ja" || language === "ko") {
     return (
       <View style={{ alignItems: "center" }}>
         {Array.from(text).map((char, index) => (

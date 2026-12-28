@@ -57,7 +57,10 @@ function expectSettingsSizes(base: number) {
   expect(textStyle(t.languageTips[0]!.text).fontSize).toBe(base - 1);
   expect(textStyle(t.sectionGeneral).fontSize).toBe(base - 1);
   expect(textStyle(t.previewHide).fontSize).toBe(base - 1);
-  expect(textStyle(t.languageEnglish).fontSize).toBe(base - 1);
+  expect(textStyle(t.system).fontSize).toBe(base - 1);
+  const languageTrigger = renderer!.root.find((node) => node.props.testID === "language-picker-trigger");
+  const triggerText = languageTrigger.find((node) => (node.type as unknown) === "Text" && node.props.children === t.languageSystem);
+  expect(StyleSheet.flatten(triggerText.props.style).fontSize).toBe(base);
 }
 
 afterEach(() => {

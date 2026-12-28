@@ -4,12 +4,15 @@ import { SUPPORTED_LOCALES } from "./i18n";
 
 export const LOCALE_PACK_VERSION = "1";
 
+export type LocaleTipItem = { readonly label: string; readonly text: string };
+export type LocalePackValue = string | readonly LocaleTipItem[] | LocalePackMessages;
 export type LocalePackMessages = {
-  readonly [key: string]: string | LocalePackMessages;
+  readonly [key: string]: LocalePackValue;
 };
 
+const localeTipItemSchema = z.object({ label: z.string(), text: z.string() });
 const localePackMessagesSchema: z.ZodType<LocalePackMessages> = z.lazy(() =>
-  z.record(z.string(), z.union([z.string(), localePackMessagesSchema])),
+  z.record(z.string(), z.union([z.string(), z.array(localeTipItemSchema), localePackMessagesSchema])),
 );
 
 export const localePackManifestEntrySchema = z.object({

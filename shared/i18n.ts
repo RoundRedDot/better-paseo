@@ -10,10 +10,10 @@ export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
 export type SettingsLanguagePreference = "system" | SupportedLocale;
 
 /** Locales formally enabled in the current release. */
-export const ACTIVE_LOCALES: readonly SupportedLocale[] = ["en", "zh"];
+export const ACTIVE_LOCALES: readonly SupportedLocale[] = ["en", "zh", "ja", "ko"];
 
 /** Internal pilot locales wired through the JSON RPC loader. */
-export const PILOT_LOCALES: readonly SupportedLocale[] = ["ja"];
+export const PILOT_LOCALES: readonly SupportedLocale[] = [];
 
 export const DEFAULT_LOCALE: SupportedLocale = "en";
 

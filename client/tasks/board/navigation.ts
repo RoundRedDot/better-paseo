@@ -149,14 +149,25 @@ export function sidebarCountParts(
   return all.filter((part) => part.count > 0);
 }
 
+import type { SupportedLocale } from "../../../shared/i18n";
+import { remotePlural, remoteText } from "../../i18n/overlay";
+
 const SIDEBAR_COUNT_TEXT: Record<"en" | "zh", Record<SidebarCountPart["lane"], (count: number) => string>> = {
   en: { needs_input: (n) => `${n} need input`, running: (n) => `${n} running`, review: (n) => `${n} to review` },
   zh: { needs_input: (n) => `${n} 个待输入`, running: (n) => `${n} 个运行中`, review: (n) => `${n} 个待查看` },
 };
 
 /** The counts as the row's accessibility text, "" when nothing shows. */
-export function sidebarCountText(parts: readonly SidebarCountPart[], language: "en" | "zh"): string {
-  return parts.map((part) => SIDEBAR_COUNT_TEXT[language][part.lane](part.count)).join(language === "zh" ? "，" : ", ");
+export function sidebarCountText(parts: readonly SidebarCountPart[], language: SupportedLocale): string {
+  const sep = language === "zh" ? "，" : remoteText(language, "core.listSeparator", ", ");
+  return parts
+    .map((part) => {
+      if (language === "zh") return SIDEBAR_COUNT_TEXT.zh[part.lane](part.count);
+      const enText = SIDEBAR_COUNT_TEXT.en[part.lane](part.count);
+      if (language === "en") return enText;
+      return remotePlural(language, `sidebarCount.${part.lane}`, part.count, enText);
+    })
+    .join(sep);
 }
 
 /** The desktop lanes' geometry: Linear-style panels on the board's background. */

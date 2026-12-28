@@ -18,6 +18,7 @@ import { cardApi } from "../data/route-owner";
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { LANE_STATUS, hostKeyOf, remoteCard, searchMessageKey, type TaskCard } from "../model";
 import { HOST_FONT, TaskText as Text, TasksTypography } from "../typography";
+import type { SupportedLocale } from "../../../shared/i18n";
 import { useTasksLanguage } from "../i18n";
 import { useSidebarOverviewSupport } from "./sidebar-version";
 import { SidebarOverview } from "./sidebar-overview";
@@ -310,7 +311,7 @@ function CountedTasksRow(props: PluginSidebarItemProps & { label: string; mode: 
   return <><TasksRow {...props} trailing={trailing} />{questionDialog}</>;
 }
 
-function SidebarCountIndicator({ part, theme, language, color }: { part: SidebarCountPart; theme: PluginSidebarItemProps["theme"]; language: "en" | "zh"; color: string }) {
+function SidebarCountIndicator({ part, theme, language, color }: { part: SidebarCountPart; theme: PluginSidebarItemProps["theme"]; language: SupportedLocale; color: string }) {
   const anchor = useRef<View>(null);
   const label = sidebarCountText([part], language);
   useLayoutEffect(() => {

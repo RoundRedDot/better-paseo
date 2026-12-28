@@ -1,6 +1,7 @@
 import { hashLocaleMessages, type SupportedLocale } from "../../shared/i18n";
 import { LOCALE_PACK_VERSION, type LocalePackMessages } from "../../shared/locale-rpc";
 import jaMessages from "./locales/ja.json";
+import koMessages from "./locales/ko.json";
 
 export interface LocalePackSource {
   readonly mode: "source" | "remote";
@@ -12,7 +13,8 @@ export interface LocalePackSource {
 }
 
 const SOURCE_PACKS: Readonly<Partial<Record<SupportedLocale, LocalePackMessages>>> = {
-  ja: jaMessages as LocalePackMessages,
+  ja: jaMessages as unknown as LocalePackMessages,
+  ko: koMessages as unknown as LocalePackMessages,
 };
 
 /**
@@ -31,7 +33,6 @@ export const localePackSource: LocalePackSource = {
   async fetchPack(locale) {
     const pack = SOURCE_PACKS[locale];
     if (!pack) throw new Error(`Locale pack "${locale}" is not available.`);
-    // Verify canonical hash calculation path stays exercised in source mode too.
     void LOCALE_PACK_VERSION;
     void hashLocaleMessages;
     return pack;

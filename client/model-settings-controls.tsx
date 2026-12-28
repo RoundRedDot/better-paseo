@@ -6,11 +6,12 @@ import { ProviderLogo, providerBrand } from "./components/provider-logo";
 import { space } from "./components/theme-tokens";
 import { ChoiceMenuSelect, type MenuChoice, type MenuFold } from "./settings-choice-menu";
 import { SettingRow, type PageLook } from "./settings-controls";
+import type { SupportedLocale } from "../shared/i18n";
+import { createLocaleRecord } from "./i18n/overlay";
 
-const WORDS = {
-  en: { provider: "Provider", model: "Model", thinking: "Thinking level", choose: "Choose…", modelDefault: "Model default", unsupported: "Not supported", refresh: "Refresh models", notRecommended: "Not recommended", more: "More models", older: "Older models" },
-  zh: { provider: "Provider", model: "模型", thinking: "思考等级", choose: "请选择…", modelDefault: "模型默认", unsupported: "不支持", refresh: "刷新模型", notRecommended: "不推荐使用", more: "更多模型", older: "旧版模型" },
-};
+const EN_WORDS = { provider: "Provider", model: "Model", thinking: "Thinking level", choose: "Choose…", modelDefault: "Model default", unsupported: "Not supported", refresh: "Refresh models", notRecommended: "Not recommended", more: "More models", older: "Older models" };
+const ZH_WORDS = { provider: "Provider", model: "模型", thinking: "思考等级", choose: "请选择…", modelDefault: "模型默认", unsupported: "不支持", refresh: "刷新模型", notRecommended: "不推荐使用", more: "更多模型", older: "旧版模型" };
+const WORDS = createLocaleRecord("modelSettings", EN_WORDS, ZH_WORDS);
 
 function modelChoice(item: CatalogModel): MenuChoice {
   return { value: item.id, name: item.label || item.id, logo: null };
@@ -46,7 +47,7 @@ function modelMenu(models: CatalogModel[], shownModels: string[] | undefined, wo
  * not a choice: the lists hold only what the catalog offers.
  */
 export function ModelSettingsControls({ look, language, provider, model, thinkingOptionId, disableThinking, disabledThinkingLabel, disabled, loading, providers, providerLabels, models, shownModels, offerSavedChoices = true, onProvider, onModel, onThinking, onRefresh }: {
-  look: PageLook; language: "en" | "zh"; provider: string; model: string; thinkingOptionId: string;
+  look: PageLook; language: SupportedLocale; provider: string; model: string; thinkingOptionId: string;
   disableThinking: boolean; disabledThinkingLabel: string; disabled: boolean; loading: boolean;
   providers: string[]; providerLabels: Record<string, string>; models: ModelCatalog["models"];
   shownModels?: string[];
