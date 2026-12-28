@@ -3,7 +3,37 @@ import type { ToolCallView } from "./tools/classify";
 import { pairCodexQuestions } from "./tools/codex-questions";
 import { groupAdjacentTools, toolGroupKey } from "./tools/group";
 import { hostStacksRows, noteRowGap } from "./host-row-gap";
-import { isImmediatelyBeforeHostFooter } from "./components/host-footer-gap";
+
+/**
+ * Pure DOM check (no react-native import so timeline-order stays runnable in
+ * pure Node unit tests): true on web when `view` is a visible DOM node with
+ * no visible `[data-history-row-id]` between it and the chat footer.
+ */
+const FOOTER_SELECTOR = '[data-testid="turn-footer"], [data-testid="plugin-chat-footer-items"]';
+const DOM_FOLLOWING = 4;
+type DomElement = {
+  getBoundingClientRect(): { top: number; bottom: number; height: number };
+  closest?(selector: string): DomElement | null;
+  compareDocumentPosition?(other: unknown): number;
+  contains?(other: unknown): boolean;
+};
+
+function isImmediatelyBeforeHostFooter(view: unknown): boolean {
+  if (typeof document === "undefined" || !view || typeof view !== "object") return false;
+  const node = view as Partial<DomElement>;
+  if (typeof node.getBoundingClientRect !== "function" || typeof node.compareDocumentPosition !== "function") return false;
+  if (node.getBoundingClientRect().height <= 0) return false;
+  const after = (element: DomElement) => node !== element && !node.contains?.(element) &&
+    ((node.compareDocumentPosition?.(element) ?? 0) & DOM_FOLLOWING) !== 0;
+  const doc = document as unknown as { querySelectorAll(selector: string): ArrayLike<DomElement> };
+  const footer = Array.from(doc.querySelectorAll(FOOTER_SELECTOR))
+    .find((element) => after(element) && element.getBoundingClientRect().height > 0);
+  if (!footer) return false;
+  const row = node.closest?.("[data-history-row-id]") ?? null;
+  return !Array.from(doc.querySelectorAll("[data-history-row-id]")).some((element) =>
+    element !== row && after(element) && ((element.compareDocumentPosition?.(footer) ?? 0) & DOM_FOLLOWING) !== 0 &&
+    element.getBoundingClientRect().height > 1);
+}
 
 /**
  * What kind of plugin item sits where in the timeline.

@@ -22,7 +22,7 @@ vi.mock("../../client/ui/use-input-capabilities", async (importOriginal) => {
 vi.mock("../../client/image-file", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../client/image-file")>();
   return { ...actual, useImageFile: (path: string | undefined) => path?.endsWith("/out/preview.png")
-    ? { dataUri: "data:image/png;base64,YQ==" }
+    ? { dataUri: "data:image/png;base64,YQ==", width: 800, height: 600, bytes: 1024, error: null }
     : null };
 });
 // The finished reply reads its turn footer from the agent's timeline: an empty one.
