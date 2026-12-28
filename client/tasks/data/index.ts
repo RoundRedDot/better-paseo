@@ -1606,7 +1606,8 @@ function createStore(api: PaseoApi): TaskStore {
   /** The running turns' starts, by agent, so the update that ends one can time it. */
   const workingSince = new Map<string, number | null>();
   /** Agents whose closing is being checked for a delete (`checkGone`). */
-  const goneChecks = new Map<string, { timer?: ReturnType<typeof setTimeout> }>();
+  type GoneCheck = { timer?: ReturnType<typeof setTimeout>; again?: boolean };
+  const goneChecks = new Map<string, GoneCheck>();
   /** The newest `updatedAt` applied for each agent, kept after its record goes, so a late update is known stale. */
   const latestUpdates = new Map<string, number>();
   // A list remove can precede the initializing snapshot of an already idle session.
@@ -2714,8 +2715,14 @@ function createStore(api: PaseoApi): TaskStore {
    * archived.
    */
   function checkGone(id: string, attempt = 0, failures = 0) {
-    if (goneChecks.has(id)) return;
-    const check: { timer?: ReturnType<typeof setTimeout> } = {};
+    const pending = goneChecks.get(id);
+    if (pending) {
+      // A timer will read the new state. An in-flight read already took its
+      // snapshot, so coalesce later notifications into one more lookup.
+      if (pending.timer === undefined) pending.again = true;
+      return;
+    }
+    const check: GoneCheck = {};
     goneChecks.set(id, check);
     check.timer = setTimeout(() => {
       if (goneChecks.get(id) !== check) return;
@@ -2726,6 +2733,7 @@ function createStore(api: PaseoApi): TaskStore {
         clearPageError(`gone:${id}`);
         return;
       }
+      check.timer = undefined;
       const asked = recordClock;
       void performanceLog.measure("agents.refresh.gone", () => api.agents.ref(id).refresh()).then((result) => {
         if (goneChecks.get(id) !== check) return;
@@ -2734,11 +2742,12 @@ function createStore(api: PaseoApi): TaskStore {
         // Restored, prompted or archived again meanwhile: the newer state
         // stands; still closed, it is checked again from that state.
         if (changedSince(id, asked)) {
-          if (entries.get(id)?.agent.status === "closed") checkGone(id, attempt);
+          if (check.again || entries.get(id)?.agent.status === "closed") checkGone(id, attempt);
           return;
         }
         if (result && !isArchived(result.agent)) {
           if (result.agent.status === "closed" && attempt + 1 < GONE_CHECK_DELAYS_MS.length) checkGone(id, attempt + 1);
+          else if (check.again) checkGone(id, attempt);
           return;
         }
         // Archived while the archived lane is on: the card moves there, held by the list that read it.
@@ -2758,7 +2767,7 @@ function createStore(api: PaseoApi): TaskStore {
         // Its record changed since (running again, archived): this read no
         // longer decides anything; still closed, check again from that state.
         if (changedSince(id, asked)) {
-          if (entries.get(id)?.agent.status === "closed") checkGone(id, attempt);
+          if (check.again || entries.get(id)?.agent.status === "closed") checkGone(id, attempt);
           return;
         }
         // The card stays as it was (an archive may be waiting on this read):

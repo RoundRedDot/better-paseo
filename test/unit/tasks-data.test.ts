@@ -6597,6 +6597,41 @@ describe("Tasks data store", () => {
       }
     });
 
+    it("checks again when a paged waiting subscription reports an archive during a gone read", async () => {
+      const task = activeAgent("a", { status: "running", updatedAt: recentIso(30_000) });
+      const idle = Array.from({ length: 205 }, (_, i) => activeAgent(`idle-${i}`, { status: "idle" }));
+      const fake = createFakePaseo({ agents: [task, ...idle], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      let release: (() => void) | undefined;
+      try {
+        await settle();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        await act(async () => {
+          fake.pushAgentSnapshot({ ...task, status: "idle", updatedAt: recentIso(60_000) });
+          await vi.advanceTimersByTimeAsync(5_000);
+        });
+        expect(counts.current.running).toBe(1);
+        release = fake.holdRefreshes();
+        const reads = () => fake.calls.filter((call) => call.method === "agents.ref.refresh").length;
+        const before = reads();
+        await act(async () => {
+          fake.pushRemoveTo("a", isWaitingList);
+          await vi.advanceTimersByTimeAsync(1_100);
+        });
+        expect(reads()).toBe(before + 1);
+        await act(async () => {
+          fake.upsertAgent({ ...task, status: "idle", archivedAt: recentIso(1_000), updatedAt: recentIso(1_000) });
+          release?.();
+          await vi.advanceTimersByTimeAsync(5_000);
+        });
+        expect(counts.current.running).toBe(0);
+      } finally {
+        release?.();
+        vi.useRealTimers();
+        counts.unmount();
+      }
+    });
+
     it.each(["deleted", "archived"] as const)("does not let a second read by id bring back a waiting task %s while it is out", async (end) => {
       const waiting = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(30_000) }), waitingOn: 1 };
       const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
@@ -11834,7 +11869,8 @@ describe("Tasks data store, archived lane", () => {
   it("ignores non-member removes on paged-in done cards while still dropping archived paged-in cards", async () => {
     const done = Array.from({ length: 60 }, (_, index) =>
       activeAgent(`paged-${index}`, { status: "idle", updatedAt: recentIso(10_000 + index * 1_000) }));
-    const fake = createFakePaseo({ agents: done, workspaces: [workspace()] });
+    const runners = Array.from({ length: 205 }, (_, i) => activeAgent(`running-${i}`, { status: "running" }));
+    const fake = createFakePaseo({ agents: [...runners, ...done], workspaces: [workspace()] });
     const mounted = await mountArchived(fake, false, "24h");
     try {
       await act(async () => {
