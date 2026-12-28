@@ -1,17 +1,19 @@
 import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
+import { resolveReleaseContentLanguage, type SupportedLocale } from "../../../shared/i18n";
 import { useEnhancerPreferences } from "../../preferences";
 import { ReleaseReader } from "../../release-details";
 import { desktopUpdateSurface, dismissRelease, usePendingRelease } from "./update-indicator";
 import { tasksSettingsOpener } from "./enabled";
 
-export function BoardReleaseNotice({ hostId, language, colors }: { hostId: string; language: "en" | "zh"; colors: PluginTheme["colors"] }) {
+export function BoardReleaseNotice({ hostId, language, colors }: { hostId: string; language: SupportedLocale; colors: PluginTheme["colors"] }) {
   const pending = usePendingRelease(hostId);
   const { autoUpdateCheck } = useEnhancerPreferences();
   const [reading, setReading] = useState<number | null>(null);
   if (!desktopUpdateSurface() || !autoUpdateCheck || !pending) return null;
   const { version, details, build } = pending;
+  const contentLang = resolveReleaseContentLanguage(language);
   const dismiss = () => { setReading(null); dismissRelease(hostId, build); };
   if (reading === build && details) return <ReleaseReader version={version} details={details} language={language} colors={colors} onClose={dismiss} />;
   const zh = language === "zh";
@@ -26,7 +28,7 @@ export function BoardReleaseNotice({ hostId, language, colors }: { hostId: strin
       <Text style={{ color: colors.foreground, fontWeight: "600", fontSize: 15, flexShrink: 1 }}>Better Paseo {version} {zh ? "已发布" : "is available"}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={zh ? "关闭" : "Close"} hitSlop={6} onPress={dismiss}><Text style={{ color: colors.foregroundMuted, fontSize: 20 }}>×</Text></Pressable>
     </View>
-    {details && <Text style={{ color: colors.foregroundMuted, lineHeight: 21 }}>{details.summary[language]}</Text>}
+    {details && <Text style={{ color: colors.foregroundMuted, lineHeight: 21 }}>{details.summary[contentLang]}</Text>}
     <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 8 }}>
       <Pressable accessibilityRole="button" testID="release-later" onPress={dismiss} style={{ padding: 8 }}><Text style={{ color: colors.foreground }}>{later}</Text></Pressable>
       {(details || settings) && <Pressable accessibilityRole="button" testID="release-action"

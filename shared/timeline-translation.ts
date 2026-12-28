@@ -1,5 +1,6 @@
 import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { SUPPORTED_LOCALES, type SupportedLocale } from "./i18n";
 import {
   FOLLOW_INTERFACE_LANGUAGE_CODE,
   isTranslationLanguageCode,
@@ -88,7 +89,7 @@ export const TIMELINE_TRANSLATION_SETTINGS = defineSettings({
 
 export function translationConfigSignature(
   settings: TimelineTranslationSettings,
-  interfaceLanguage: "en" | "zh",
+  interfaceLanguage: SupportedLocale,
 ): string {
   const target = resolveTranslationTarget(settings.targetLanguage, interfaceLanguage);
   if (settings.mode === "free") {
@@ -132,7 +133,7 @@ export const translateTimelineItemRpc = defineRpc({
       agentId: z.string().min(1),
       text: z.string().trim().min(1).max(200_000),
       sourceKind: z.enum(["assistant_message", "user_message", "reasoning", "tool_output"]),
-      interfaceLanguage: z.enum(["en", "zh"]).default("en"),
+      interfaceLanguage: z.enum(SUPPORTED_LOCALES).default("en"),
       configSignature: z.string().min(1),
     }),
     z.object({

@@ -28,6 +28,8 @@ import { externalHistoryRows } from "./client/external-history";
 import { embeddedFontsRpc } from "./shared/font-rpc";
 import { markBitmapsRpc } from "./shared/mark-rpc";
 import { setMarkLoader } from "./client/components/marks";
+import { setHostI18n } from "./client/i18n/host-language";
+import { setLocaleRpcClient } from "./client/i18n/loader";
 import { contributeTasks } from "./client/tasks/contribute";
 import { registerImageFilePanel } from "./client/details/image-file-panel";
 import { registerTextFilePanel } from "./client/details/text-file-panel";
@@ -52,6 +54,8 @@ function toJsonValue(value: unknown): JsonValue {
 export default function contribute(hostContext: PluginClientContext) {
   const { client, stop: stopLog } = startPerformanceLog(hostContext);
   loadMark("contribute.start");
+  setHostI18n(client.i18n ?? null);
+  setLocaleRpcClient((contract, input) => client.rpc(contract as never, input as never));
   // The daemon's preferences, asked for before anything else: iOS and Android
   // have no local copy, and a row's settings hook would ask only once rows
   // mount. A record that differs from the defaults reaches the transformers
@@ -334,6 +338,8 @@ export default function contribute(hostContext: PluginClientContext) {
 
   return () => {
     stopLog();
+    setHostI18n(null);
+    setLocaleRpcClient(null);
     stopLoadTrace();
     stopPreferenceRead();
     stopPreferenceWatch();

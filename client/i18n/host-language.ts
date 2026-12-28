@@ -1,29 +1,28 @@
 /**
- * Paseo's own UI language, as far as a plugin can see it, reduced to the two
- * languages Better Paseo draws: Chinese or English.
+ * Paseo's own UI language, resolved with two-step alignment:
  *
- * The plugin SDK does not say which language Paseo is set to, so this reads
- * what the host persists and what the device says, the way the host does
- * (`packages/app/src/i18n/provider.tsx`, `locales.ts`):
- *
- * - the setting: `language` in the host's app settings (`@paseo:app-settings`,
- *   else the legacy `@paseo:settings`), "system" or a locale such as "zh-CN".
- *   Web and desktop read it from `localStorage` synchronously; iOS and
- *   Android from the host's AsyncStorage module, which answers on a later
- *   turn, so the first look there sees the device locale only and a change
- *   is announced to `subscribeHostLanguage` when the read lands.
- * - the device locales, in order: web `navigator.languages`; native the host's
- *   own source, expo-localization's `getLocales()` through the Expo module
- *   registry, else iOS `AppleLanguages` / Android `localeIdentifier`, else
- *   `Intl`. `Intl` alone is wrong on native: an app bundle that declares no
- *   localisations resolves to "en-<region>" on a Chinese iPhone.
- *
- * "system" walks the device locales like the host: the first one Paseo
- * translates decides; any `zh` locale counts as Chinese.
- *
- * Reads are throttled to one look a second and never write anything.
+ * 1. Resolve Paseo's active locale (one of Paseo's 9 locales):
+ *    - Primary: Paseo v0.20.0+ plugin SDK (`client.i18n.locale` and React-side
+ *      `useTranslation` updates reported via `reportSdkLocale`).
+ *    - Fallback (tests or older runtimes): read `@paseo:app-settings` /
+ *      `@paseo:settings` and device locales using Paseo's exact
+ *      `resolveSupportedLocale` rules (unsupported variants like `zh-TW` or
+ *      `pt-PT` continue walking the device locale list).
+ * 2. Map Paseo's locale to Better Paseo's active locales (`ACTIVE_LOCALES`,
+ *    plus `PILOT_LOCALES` when the internal pilot flag is enabled), falling
+ *    back to English if that locale is not enabled yet.
  */
 import { useSyncExternalStore } from "react";
+import type { PluginI18n } from "@getpaseo/plugin/client";
+import {
+  ACTIVE_LOCALES,
+  DEFAULT_LOCALE,
+  PILOT_LOCALES,
+  normalizeHostLocale,
+  resolvePaseoHostLocale,
+  selectActiveLocale,
+  type SupportedLocale,
+} from "../../shared/i18n";
 import {
   APP_SETTINGS_KEY,
   LEGACY_SETTINGS_KEY,
@@ -32,30 +31,72 @@ import {
   type SettingsPair,
 } from "../ui/tokens/host-appearance-shim";
 
-export type HostLanguage = "en" | "zh";
+export type HostLanguage = SupportedLocale;
 
-/** Languages the host translates besides Chinese (`REGIONAL_LANGUAGE_LOCALES`, pt-BR). */
-const HOST_OTHER_LANGUAGES = new Set(["ar", "en", "es", "fr", "ja", "ko", "ru", "pt"]);
+const PILOT_STORAGE_KEY = "bp:i18n-pilot";
+let pilotOverride: boolean | null = null;
+
+export function isPilotI18nEnabled(): boolean {
+  if (pilotOverride !== null) return pilotOverride;
+  if ((globalThis as { __BP_I18N_PILOT__?: unknown }).__BP_I18N_PILOT__ === true) return true;
+  const storage = webStorage();
+  return storage ? readWeb(storage, PILOT_STORAGE_KEY) === "1" : false;
+}
+
+export function getActiveLocales(): readonly SupportedLocale[] {
+  if (!isPilotI18nEnabled()) return ACTIVE_LOCALES;
+  return [...ACTIVE_LOCALES, ...PILOT_LOCALES];
+}
 
 export function isChineseLocale(locale: string | null | undefined): boolean {
-  return typeof locale === "string" && /^zh(?:[-_]|$)/i.test(locale);
+  return normalizeHostLocale(locale) === "zh";
 }
 
 /**
- * The board's language for a host setting and the device locales. Pure, for
- * tests: an explicit host language decides (any `zh` is Chinese, every other
- * one English); "system" or no setting takes the first device locale the host
- * translates, else English.
+ * Resolves Better Paseo's language for a host setting and device locales.
+ * Step 1: resolve Paseo's own locale across all 9 Paseo locales.
+ * Step 2: select from Better Paseo's enabled locales, else English.
  */
-export function pickHostLanguage(setting: unknown, locales: readonly string[] | string | null | undefined): HostLanguage {
-  if (setting !== undefined && setting !== null && setting !== "system") return isChineseLocale(String(setting)) ? "zh" : "en";
-  const list = typeof locales === "string" ? [locales] : (locales ?? []);
-  for (const locale of list) {
-    if (typeof locale !== "string" || !locale) continue;
-    if (isChineseLocale(locale)) return "zh";
-    if (HOST_OTHER_LANGUAGES.has(locale.toLowerCase().split(/[-_]/, 1)[0] ?? "")) return "en";
+export function pickHostLanguage(
+  setting: unknown,
+  locales: readonly string[] | string | null | undefined,
+  activeLocales: readonly SupportedLocale[] = getActiveLocales(),
+): HostLanguage {
+  const hostLocale = resolvePaseoHostLocale(setting, locales);
+  return selectActiveLocale(hostLocale, activeLocales);
+}
+
+// --- Paseo SDK i18n bridge ------------------------------------------------
+
+let sdkI18n: Pick<PluginI18n, "locale"> | null = null;
+let sdkReportedLocale: SupportedLocale | null = null;
+
+/** Wires the Paseo v0.20.0+ plugin SDK i18n handle from `contribute(client)`. */
+export function setHostI18n(i18n: Pick<PluginI18n, "locale"> | null): void {
+  const previous = sdkLocaleNow();
+  sdkI18n = i18n;
+  sdkReportedLocale = i18n ? normalizeHostLocale(i18n.locale) : null;
+  if (sdkLocaleNow() !== previous) notify();
+}
+
+/**
+ * Called from a React component mounted inside Paseo's plugin context when
+ * `useTranslation` observes a `languageChanged` event (including same-window
+ * desktop language switches that fire no DOM `storage` event).
+ */
+export function reportSdkLocale(rawLocale: string | null | undefined): void {
+  const next = normalizeHostLocale(rawLocale);
+  if (next === sdkReportedLocale) return;
+  sdkReportedLocale = next;
+  notify();
+}
+
+function sdkLocaleNow(): SupportedLocale | null {
+  if (sdkI18n) {
+    const live = normalizeHostLocale(sdkI18n.locale);
+    if (live) return live;
   }
-  return "en";
+  return sdkReportedLocale;
 }
 
 // --- Device locales -------------------------------------------------------
@@ -66,8 +107,6 @@ interface ReactNativeLocaleModule {
   I18nManager?: { getConstants?: () => { localeIdentifier?: string | null } };
 }
 
-// The plugin bundle is CJS: `require` resolves to the host's React Native. A
-// static import would load the package in unit tests that never mock it.
 declare function require(id: string): unknown;
 
 function reactNative(): ReactNativeLocaleModule | null {
@@ -130,6 +169,8 @@ interface Sources {
   nativeRead?: NativeSettingsRead | null;
   /** Keep the last native read, as a bundle evaluated again in the same app does. */
   keepRemembered?: boolean;
+  pilot?: boolean | null;
+  sdkI18n?: Pick<PluginI18n, "locale"> | null;
 }
 let sources: Sources = {};
 
@@ -157,7 +198,7 @@ export function deviceLocales(now: number = Date.now()): readonly string[] {
   return locales;
 }
 
-// --- The host setting -----------------------------------------------------
+// --- The host setting (fallback when SDK locale is absent) ----------------
 
 let settingRaw: string | null | undefined = undefined;
 let setting: unknown = undefined;
@@ -176,7 +217,6 @@ function languageOf(raw: string | null): unknown {
   }
 }
 
-/** The host's read order: the current key, else (missing or unreadable) the legacy one. */
 function settingOf(pair: SettingsPair): unknown {
   return languageOf(pair.current) ?? languageOf(pair.legacy);
 }
@@ -196,11 +236,6 @@ function notify(): void {
   for (const listener of [...listeners]) listener();
 }
 
-// The last native read, kept on the JS runtime's global: a daemon restart
-// or a plugin reload evaluates this bundle again in the same app, and its
-// first look would otherwise see the device locale only until the new read
-// lands, so a title drawn then (the board's) could be English over a
-// Chinese body. Until the read lands the last one stands in.
 const REMEMBERED = "__betterPaseoHostLanguagePair";
 
 function rememberedPair(): SettingsPair | null {
@@ -233,11 +268,6 @@ function readWeb(storage: WebStorage, key: string): string | null {
   }
 }
 
-/**
- * Paseo's stored language setting: "zh-CN", "system", ...; undefined when
- * unreadable or, on native, not read yet. A native value that changes is
- * announced to `subscribeHostLanguage`.
- */
 export function hostLanguageSetting(now: number = Date.now()): unknown {
   if (now - settingAt < READ_EVERY_MS) return setting;
   settingAt = now;
@@ -267,14 +297,18 @@ export function hostLanguageSetting(now: number = Date.now()): unknown {
   return setting;
 }
 
-/** Paseo's UI language now, Chinese or English. */
-export function hostLanguage(): HostLanguage {
-  return pickHostLanguage(hostLanguageSetting(), deviceLocales());
+/** Paseo's own resolved locale across all 9 Paseo locales. */
+export function hostResolvedLocale(): SupportedLocale {
+  const fromSdk = sdkLocaleNow();
+  if (fromSdk) return fromSdk;
+  return resolvePaseoHostLocale(hostLanguageSetting(), deviceLocales());
 }
 
-// The host's language changed in another window (desktop has one per window):
-// the `storage` event. A change in this window fires none; the next look
-// picks it up.
+/** Better Paseo's host-derived UI language (filtered by active locales). */
+export function hostLanguage(): HostLanguage {
+  return selectActiveLocale(hostResolvedLocale(), getActiveLocales());
+}
+
 let detachStorage: (() => void) | null = null;
 
 function onStorage(event: { key?: string | null }): void {
@@ -284,7 +318,6 @@ function onStorage(event: { key?: string | null }): void {
   notify();
 }
 
-/** Called when the host's language may have changed: a native read landed, or another window wrote it. */
 export function subscribeHostLanguage(listener: () => void): () => void {
   listeners.add(listener);
   const target = globalThis as {
@@ -306,7 +339,6 @@ export function subscribeHostLanguage(listener: () => void): () => void {
 
 const readVersion = () => version;
 
-/** Re-renders the caller when the host's language may have changed; returns a change counter. */
 export function useHostLanguageVersion(): number {
   return useSyncExternalStore(subscribeHostLanguage, readVersion, readVersion);
 }
@@ -314,6 +346,9 @@ export function useHostLanguageVersion(): number {
 /** Tests only: forget every cached look and replace the sources (none = the real ones). */
 export function resetHostLanguageForTests(next: Sources = {}): void {
   sources = next;
+  pilotOverride = next.pilot ?? null;
+  sdkI18n = next.sdkI18n ?? null;
+  sdkReportedLocale = sdkI18n ? normalizeHostLocale(sdkI18n.locale) : null;
   locales = [];
   localesAt = -Infinity;
   settingRaw = undefined;
@@ -325,3 +360,5 @@ export function resetHostLanguageForTests(next: Sources = {}): void {
   detachStorage?.();
   detachStorage = null;
 }
+
+export { DEFAULT_LOCALE };

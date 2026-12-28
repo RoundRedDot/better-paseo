@@ -2,13 +2,14 @@ import React, { useRef, useState } from "react";
 import { Image, Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ReleaseDetails } from "../shared/update-check";
+import { resolveReleaseContentLanguage, type SupportedLocale } from "../shared/i18n";
 import { SafeInset } from "./ui/safe-inset";
 import { selectionColorProps } from "./components/text-selection";
 
 type Props = {
   version: string;
   details: ReleaseDetails;
-  language: "zh" | "en";
+  language: SupportedLocale;
   colors: Pick<PluginTheme["colors"], "foreground" | "foregroundMuted" | "surface0" | "surface2" | "border" | "accent">;
 };
 type Screenshot = ReleaseDetails["sections"][number]["images"][number];
@@ -27,11 +28,12 @@ export function ReleaseDetailsButton(props: Props) {
 
 function ScreenshotView({ image, language, expanded }: { image: Screenshot; language: Props["language"]; expanded?: boolean }) {
   const [failed, setFailed] = useState(false);
+  const contentLang = resolveReleaseContentLanguage(language);
   const uri = "https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/" + image.file;
   if (failed) return <Text style={{ color: "#555", backgroundColor: "white", padding: 12 }}>
-    {image.alt[language]} · {language === "zh" ? "图片加载失败" : "Image unavailable"}
+    {image.alt[contentLang]} · {language === "zh" ? "图片加载失败" : "Image unavailable"}
   </Text>;
-  return <Image source={{ uri }} accessibilityLabel={image.alt[language]} resizeMode="contain" onError={() => setFailed(true)}
+  return <Image source={{ uri }} accessibilityLabel={image.alt[contentLang]} resizeMode="contain" onError={() => setFailed(true)}
     style={expanded ? { width: image.width, height: image.height } : { width: "100%", aspectRatio: image.width / image.height }} />;
 }
 
@@ -39,6 +41,7 @@ export function ReleaseReader({ version, details, language, colors, onClose }: P
   const { width } = useWindowDimensions();
   const wide = width >= 900;
   const zh = language === "zh";
+  const contentLang = resolveReleaseContentLanguage(language);
   const scroll = useRef<ScrollView>(null);
   const positions = useRef<number[]>([]);
   const [active, setActive] = useState(0);
@@ -49,7 +52,7 @@ export function ReleaseReader({ version, details, language, colors, onClose }: P
   return <Modal visible presentationStyle="fullScreen" onRequestClose={close}>
     <SafeInset testID="release-reader" style={{ flex: 1, backgroundColor: colors.surface0 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 18, paddingRight: 8, height: 56, borderBottomWidth: 1, borderColor: colors.border }}>
-        <Text numberOfLines={1} style={{ ...text, flexShrink: 1, fontWeight: "600" }}>{zoom ? zoom.alt[language] : zh ? "Better Paseo 更新内容" : "Better Paseo updates"}</Text>
+        <Text numberOfLines={1} style={{ ...text, flexShrink: 1, fontWeight: "600" }}>{zoom ? zoom.alt[contentLang] : zh ? "Better Paseo 更新内容" : "Better Paseo updates"}</Text>
         <Pressable accessibilityRole="button" testID="release-close" accessibilityLabel={zh ? "关闭" : "Close"} onPress={close} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
           <Text style={{ color: colors.foreground, fontSize: 24 }}>×</Text>
         </Pressable>
@@ -59,7 +62,7 @@ export function ReleaseReader({ version, details, language, colors, onClose }: P
           {details.sections.map((section, index) => <Pressable key={index} accessibilityRole="button" accessibilityState={{ selected: active === index }}
             onPress={() => scroll.current?.scrollTo({ y: index ? positions.current[index]! : 0, animated: false })}
             style={{ padding: 10, borderRadius: 8, backgroundColor: active === index ? colors.surface2 : "transparent" }}>
-            <Text style={{ color: active === index ? colors.accent : colors.foreground, fontWeight: "500" }}>{section.title[language]}</Text>
+            <Text style={{ color: active === index ? colors.accent : colors.foreground, fontWeight: "500" }}>{section.title[contentLang]}</Text>
           </Pressable>)}
         </ScrollView>}
         <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: wide ? 40 : 18, paddingTop: 24, paddingBottom: 80 }}
@@ -68,18 +71,18 @@ export function ReleaseReader({ version, details, language, colors, onClose }: P
             setActive(end ? details.sections.length - 1 : Math.max(0, positions.current.findLastIndex(y => y <= contentOffset.y + 10)));
           }}>
           <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: wide ? 30 : 24, fontWeight: "600", marginBottom: 8 }}>Better Paseo {version}</Text>
-          <Text style={secondary}>{details.subtitle[language]}</Text>
+          <Text style={secondary}>{details.subtitle[contentLang]}</Text>
           {details.sections.map((section, index) => <View key={index} onLayout={event => { positions.current[index] = event.nativeEvent.layout.y; }}
             style={{ paddingTop: 26, gap: 12 }}>
-            <Text accessibilityRole="header" style={{ ...text, fontSize: 20, fontWeight: "600" }}>{section.title[language]}</Text>
-            <Text selectable {...selectionColorProps()} style={text}>{section.body[language]}</Text>
+            <Text accessibilityRole="header" style={{ ...text, fontSize: 20, fontWeight: "600" }}>{section.title[contentLang]}</Text>
+            <Text selectable {...selectionColorProps()} style={text}>{section.body[contentLang]}</Text>
             {section.images.length > 0 && <View style={{ flexDirection: "row", justifyContent: "center", gap: 12 }}>
-              {section.images.map((image, imageIndex) => <Pressable testID={`release-image-${index}-${imageIndex}`} key={image.file} accessibilityRole="button" accessibilityLabel={image.alt[language]}
+              {section.images.map((image, imageIndex) => <Pressable testID={`release-image-${index}-${imageIndex}`} key={image.file} accessibilityRole="button" accessibilityLabel={image.alt[contentLang]}
                 onPress={() => setZoom(image)} style={{ flex: 1, maxWidth: image.width, borderRadius: 10, overflow: "hidden", borderWidth: 1, borderColor: colors.border }}>
                 <ScreenshotView image={image} language={language} />
               </Pressable>)}
             </View>}
-            {section.caption && <Text style={secondary}>{section.caption[language]}</Text>}
+            {section.caption && <Text style={secondary}>{section.caption[contentLang]}</Text>}
           </View>)}
         </ScrollView>
       </View>

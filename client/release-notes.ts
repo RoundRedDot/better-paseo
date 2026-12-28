@@ -1,4 +1,5 @@
 import type { ReleaseDetails } from "../shared/update-check";
+import { resolveReleaseContentLanguage, type SupportedLocale } from "../shared/i18n";
 
 /** Group titles already published as plain labels. A `# ` prefix marks any later title. */
 const RELEASE_NOTE_GROUP_TITLES = new Set(["时间线", "Timeline", "任务面板", "Task panel"]);
@@ -31,16 +32,17 @@ export interface ReleaseNotes {
  * published Markdown is used as written; a snapshot without it turns its
  * plain lines into a bullet list with `###` group titles.
  */
-export function releaseNotesMarkdown(release: ReleaseNotes, language: "zh" | "en"): string {
+export function releaseNotesMarkdown(release: ReleaseNotes, language: SupportedLocale): string {
   return `## ${release.version}\n\n${releaseNotesBody(release, language)}`;
 }
 
-export function releaseNotesBody(release: ReleaseNotes, language: "zh" | "en"): string {
-  const body = release.markdown?.[language]?.trim();
+export function releaseNotesBody(release: ReleaseNotes, language: SupportedLocale): string {
+  const contentLang = resolveReleaseContentLanguage(language);
+  const body = release.markdown?.[contentLang]?.trim();
   if (body) return body;
   const blocks: string[] = [];
   let list: string[] = [];
-  for (const item of release[language]) {
+  for (const item of release[contentLang]) {
     const line = releaseNoteLine(item);
     if (line.kind === "bullet") {
       list.push(`- ${literal(line.text)}`);

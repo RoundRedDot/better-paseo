@@ -17,9 +17,11 @@ ci:
 
 typecheck:
   - "**/*.{ts,tsx}"
+  - "client/i18n/locales/**/*.json"
 
 test:
   - "**/*.{ts,tsx,mjs}"
+  - "client/i18n/locales/**/*.json"
   - "test/**"
   - "vitest.config.ts"
   - "vitest.markdown.config.ts"

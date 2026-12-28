@@ -5,7 +5,8 @@ import { ProviderLogo } from "./provider-logo";
 import type { ExtendedThemeTokens } from "./theme-tokens";
 import { useEnhancerPreferences } from "../preferences";
 import { toolbarLabel } from "../i18n/toolbar-strings";
-import { resolveLanguage } from "../i18n/settings-strings";
+import { BCP47_LOCALE } from "../../shared/i18n";
+import { resolveLanguage, resolveUiLocale } from "../i18n/settings-strings";
 import type { SettingsLanguagePreference } from "../i18n/settings-strings";
 import { CopyButton } from "../ui/copy-button";
 import { formatFullStamp, formatDuration } from "../ui/time";
@@ -58,7 +59,7 @@ export function FooterDetails({ agentName, modelId, modelName, thinkingLabel, st
     ["Output", "LogOut", usage?.outputTokens],
   ] as const) {
     if (typeof count !== "number" || !Number.isFinite(count) || count < 0) continue;
-    rows.push({ label, icon, value: count.toLocaleString(resolveLanguage(language) === "zh" ? "zh-CN" : "en-US") });
+    rows.push({ label, icon, value: count.toLocaleString(BCP47_LOCALE[resolveUiLocale(language)]) });
   }
   const textStyle = [styles.text, unselectable, { color: tokens.foregroundMuted, fontFamily: tokens.fontUi }];
   return (

@@ -18,7 +18,7 @@ import { cardApi, hostApi } from "../data/route-owner";
 import { cardOnHost } from "../data/all-hosts";
 import { useSearchFirstPrompts, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
-import { useTasksLanguage, type TasksLanguage } from "../i18n";
+import { tasksI18nRevision, useTasksLanguage, type TasksLanguage } from "../i18n";
 import { LANE_ORDER, boardLaneOrder, canFocusHost, hostKeyOf, opensInPaseo, openOnHost, readKey, remoteCard, remoteUnarchiveBlocked, searchMessageKey, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
 
 import { useDeviceTasksPreferences } from "../device-preferences";
@@ -188,15 +188,16 @@ export interface BoardLayoutHandlers {
 }
 
 const NO_BUTTONS: PermissionButton[] = [];
-// One array per request and language, so a memoized card sees the same buttons on every tick.
-const buttonCache = new WeakMap<TaskPermission, { language: TasksLanguage; buttons: PermissionButton[] }>();
+// One array per request, language, and i18n snapshot revision.
+const buttonCache = new WeakMap<TaskPermission, { language: TasksLanguage; revision: number; buttons: PermissionButton[] }>();
 
 function buttonsIn(card: TaskCard, language: TasksLanguage): PermissionButton[] {
   const permission = card.permission;
   if (!permission) return NO_BUTTONS;
+  const revision = tasksI18nRevision();
   let entry = buttonCache.get(permission);
-  if (entry?.language !== language) {
-    entry = { language, buttons: permissionButtons(permission, language, true) };
+  if (entry?.language !== language || entry.revision !== revision) {
+    entry = { language, revision, buttons: permissionButtons(permission, language, true) };
     buttonCache.set(permission, entry);
   }
   return entry.buttons;

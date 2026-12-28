@@ -4,6 +4,7 @@ export const TITLE_HELPER_PURPOSE = "title-generation";
 
 import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { SUPPORTED_LOCALES } from "./i18n";
 
 export const DEFAULT_TITLE_PROMPT = "Generate a concise, specific task title from the supplied conversation. Use the language of the first user message. Focus on the actual goal and preserve key module names, issue numbers, and technical identifiers. Limit the title to 60 characters including spaces. Return only the title, without quotes, explanations, or Markdown.";
 
@@ -32,7 +33,7 @@ export type TitleUpdateState = z.output<typeof titleUpdateStateSchema>;
 
 export const titleUpdateRpc = defineRpc({
   name: "tasks.title-update",
-  input: z.object({ agentId: z.string().min(1), action: z.enum(["start", "status"]), mode: z.enum(["apply", "preview"]).default("apply"), language: z.enum(["en", "zh"]).optional() }),
+  input: z.object({ agentId: z.string().min(1), action: z.enum(["start", "status"]), mode: z.enum(["apply", "preview"]).default("apply"), language: z.enum(SUPPORTED_LOCALES).optional() }),
   output: titleUpdateStateSchema,
 });
 
@@ -44,7 +45,7 @@ export const titleUndoRpc = defineRpc({
 
 export const titleLanguageRpc = defineRpc({
   name: "tasks.title-language",
-  input: z.object({ language: z.enum(["en", "zh"]) }),
+  input: z.object({ language: z.enum(SUPPORTED_LOCALES) }),
   output: z.object({ ok: z.literal(true) }),
 });
 

@@ -1,6 +1,7 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { FILE_OPEN_APPS } from "./file-open-apps";
+import { SUPPORTED_LOCALES } from "./i18n";
 
 export { FILE_OPEN_APPS, type FileOpenApp } from "./file-open-apps";
 
@@ -41,7 +42,7 @@ export const PATH_DISPLAYS = ["relative", "absolute"] as const;
 export const ROW_LABEL_STYLES = ["icon", "label", "both"] as const;
 export const PASS_THROUGH_TOOLS_MAX_LENGTH = 2000;
 export const MARKDOWN_VARIANTS_STORED = ["document", "compact", "terminal"] as const;
-export const SETTINGS_LANGUAGES = ["system", "en", "zh"] as const;
+export const SETTINGS_LANGUAGES = ["system", ...SUPPORTED_LOCALES] as const;
 /** The desktop hover preview's delay, in seconds, typed by the reader. */
 export const HOVER_DELAY_MIN = 0;
 export const HOVER_DELAY_MAX = 10;

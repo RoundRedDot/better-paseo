@@ -7,14 +7,16 @@ describe("settings language", () => {
   it("follows the system by default and keeps an explicit choice", () => {
     expect(DEFAULT_PREFERENCES.language).toBe("system");
     expect(parsePreferences({ language: "zh" }).language).toBe("zh");
-    expect(parsePreferences({ language: "fr" }).language).toBe("system");
+    expect(parsePreferences({ language: "fr" }).language).toBe("fr");
+    expect(parsePreferences({ language: "xx-UNKNOWN" }).language).toBe("system");
     expect(resolveLanguage("en", "zh-CN")).toBe("en");
     expect(resolveLanguage("zh", "en-US")).toBe("zh");
   });
 
-  it("reads any Chinese system locale as Chinese and anything else as English", () => {
+  it("reads Simplified Chinese system locales as Chinese and follows Paseo fallback rules", () => {
     expect(resolveLanguage("system", "zh-CN")).toBe("zh");
-    expect(resolveLanguage("system", "zh-Hant-TW")).toBe("zh");
+    expect(resolveLanguage("system", "zh-Hans-CN")).toBe("zh");
+    expect(resolveLanguage("system", "zh-Hant-TW")).toBe("en");
     expect(resolveLanguage("system", "zh")).toBe("zh");
     expect(resolveLanguage("system", "en-GB")).toBe("en");
     expect(resolveLanguage("system", "ja-JP")).toBe("en");

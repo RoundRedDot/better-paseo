@@ -7,6 +7,8 @@ export interface ClientBuild {
   chunkId: string;
   /** Each shared file and the names the chunk takes from it, or `"*"` for its whole namespace. */
   shared: Map<string, ReadonlySet<string> | "*">;
+  localeManifest: Record<string, { version: string; hash: string }>;
+  localePacks: Record<string, { locale: string; version: string; hash: string; messages: Record<string, unknown> }>;
 }
 export const HOST_EXTERNALS: string[];
 export function buildClient(options?: { root?: string }): Promise<ClientBuild>;

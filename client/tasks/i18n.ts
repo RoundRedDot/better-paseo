@@ -1,16 +1,12 @@
 import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
 import { type SettingsLanguage } from "../i18n/settings-strings";
 import { deviceLocales, hostLanguageSetting, pickHostLanguage, resetHostLanguageForTests, useHostLanguageVersion } from "../i18n/host-language";
+import { getI18nSnapshot, subscribeI18n, useI18nSnapshot, type I18nSnapshot } from "../i18n/loader";
+import type { SupportedLocale } from "../../shared/i18n";
 
 /**
- * The Tasks board's language, Chinese or English only. An explicit choice in
- * Better Paseo's settings wins; "Follow Paseo" (the "system" preference) follows the HOST's language
- * (`i18n/host-language.ts`): Paseo's stored `language` setting, read from
- * localStorage on web and desktop and from the host's AsyncStorage on iOS and
- * Android; `zh-CN` (any `zh`) is Chinese, `system` follows the device locales
- * the way the host does, any other language is English.
- *
- * Each module keeps its own `{ en, zh }` strings and picks with this.
+ * The Tasks board's built-in catalog language (`en` or `zh`), backed by the
+ * unified i18n snapshot (`client/i18n/loader.ts`) and Paseo's host language.
  */
 export type TasksLanguage = SettingsLanguage;
 
@@ -19,48 +15,73 @@ export function hostLanguage(
   setting: unknown = hostLanguageSetting(),
   locale: readonly string[] | string | null = deviceLocales(),
 ): TasksLanguage {
-  return pickHostLanguage(setting, locale);
+  return pickHostLanguage(setting, locale) === "zh" ? "zh" : "en";
 }
 
 let current: TasksLanguage | null = null;
+let currentRevision = 0;
 const changeListeners = new Set<() => void>();
 
+/** Full effective UI locale (e.g. `en`, `zh`, `ja`). */
+export function resolveTasksLocale(): SupportedLocale {
+  return getI18nSnapshot().resolvedLocale;
+}
+
+/** Monotonic snapshot revision for non-React registrants and memo caches. */
+export function tasksI18nRevision(): number {
+  return getI18nSnapshot().revision;
+}
+
 /**
- * The language now, outside React (registration titles). A change noticed
- * here is announced to `onTasksLanguageChange` on the next microtask, never
- * during a render.
+ * The built-in language now, outside React (registration titles). A change
+ * noticed here is announced to `onTasksLanguageChange` on the next microtask,
+ * never during a render.
  */
 export function resolveTasksLanguage(): TasksLanguage {
   const preference = getEnhancerPreferences().language;
-  const next = preference === "en" || preference === "zh" ? preference : hostLanguage();
-  if (current !== null && next !== current) {
+  const snapshot = getI18nSnapshot();
+  const next: TasksLanguage = preference === "en" || preference === "zh"
+    ? preference
+    : snapshot.resolvedLocale === "zh"
+      ? "zh"
+      : "en";
+  if ((current !== null && next !== current) || (currentRevision !== 0 && snapshot.revision !== currentRevision)) {
     void Promise.resolve().then(() => {
       for (const listener of [...changeListeners]) listener();
     });
   }
   current = next;
+  currentRevision = snapshot.revision;
   return next;
 }
 
-/** Called after the language changed; registers no DOM listener of its own. */
+/** Called after the language or active locale snapshot changed. */
 export function onTasksLanguageChange(listener: () => void): () => void {
   changeListeners.add(listener);
+  const unsub = subscribeI18n(listener);
   return () => {
     changeListeners.delete(listener);
+    unsub();
   };
 }
 
-export function useTasksLanguage(): TasksLanguage {
-  // Re-render on Better Paseo's preference and on the host's language changing
-  // (a native read landing, another window writing it).
+export function useTasksI18nSnapshot(): I18nSnapshot {
   useEnhancerPreferences();
   useHostLanguageVersion();
+  return useI18nSnapshot();
+}
+
+export function useTasksLanguage(): TasksLanguage {
+  useEnhancerPreferences();
+  useHostLanguageVersion();
+  useI18nSnapshot();
   return resolveTasksLanguage();
 }
 
 /** Tests only. */
 export function resetTasksLanguage(): void {
   current = null;
+  currentRevision = 0;
   changeListeners.clear();
   resetHostLanguageForTests();
 }

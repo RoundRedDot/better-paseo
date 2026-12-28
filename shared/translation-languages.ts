@@ -8,6 +8,8 @@
  * Keep comments and regexes strictly ASCII for Hermes bundle compilation.
  */
 
+import { LOCALE_TO_TRANSLATION_TARGET, type SupportedLocale } from "./i18n";
+
 export interface TranslationLanguageEntry {
   readonly code: string;
   readonly zhName: string;
@@ -151,7 +153,7 @@ export function findTranslationLanguage(code: string): TranslationLanguageEntry 
   return BY_CODE.get(code);
 }
 
-export function formatTranslationLanguageLabel(entry: TranslationLanguageEntry, uiLanguage: "en" | "zh"): string {
+export function formatTranslationLanguageLabel(entry: TranslationLanguageEntry, uiLanguage: SupportedLocale): string {
   if (entry.code === FOLLOW_INTERFACE_LANGUAGE_CODE) {
     return uiLanguage === "zh" ? entry.zhName : entry.enName;
   }
@@ -181,12 +183,13 @@ export interface ResolvedTranslationTarget {
 
 export function resolveTranslationTarget(
   configuredCode: string,
-  interfaceLanguage: "en" | "zh",
+  interfaceLanguage: SupportedLocale,
 ): ResolvedTranslationTarget {
+  const fallbackCode = LOCALE_TO_TRANSLATION_TARGET[interfaceLanguage] ?? "en";
   const effectiveCode = configuredCode === FOLLOW_INTERFACE_LANGUAGE_CODE
-    ? (interfaceLanguage === "zh" ? "zh-CN" : "en")
+    ? fallbackCode
     : configuredCode;
-  const entry = BY_CODE.get(effectiveCode) ?? BY_CODE.get(interfaceLanguage === "zh" ? "zh-CN" : "en")!;
+  const entry = BY_CODE.get(effectiveCode) ?? BY_CODE.get(fallbackCode) ?? BY_CODE.get("en")!;
   const promptTarget = entry.enName === entry.nativeName
     ? `${entry.enName} (${entry.code})`
     : `${entry.enName} / ${entry.nativeName} (${entry.code})`;

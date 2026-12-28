@@ -80,7 +80,7 @@ describe("install build", () => {
     const { installOutputs, coveredFiles } = await import("../../scripts/build-client.mjs");
     const install = await installOutputs(root, { staging: true, built: await clientBuild() });
     expect(install.remove).toContain("node_modules");
-    expect([...install.files.keys()].sort()).toEqual(["THIRD-PARTY-NOTICES.txt", "index.client.ts", "server/highlight-dependencies.ts", "server/highlight-worker-source.ts", "server/tasks-chunk.ts"]);
+    expect([...install.files.keys()].sort()).toEqual(["THIRD-PARTY-NOTICES.txt", "index.client.ts", "server/highlight-dependencies.ts", "server/highlight-worker-source.ts", "server/locale-packs.ts", "server/tasks-chunk.ts"]);
     const highlight = install.highlight!;
     // The client bundle's packages come from the real build inputs, not a list kept here.
     for (const name of ["@shikijs/core@", "@shikijs/langs@", "@shikijs/themes@", "remend@", "tm-grammars@", "tm-themes@"]) {
@@ -122,7 +122,7 @@ describe("install build", () => {
   it("keeps the checkout's highlighter source and node_modules when forced outside staging", async () => {
     const { installOutputs } = await import("../../scripts/build-client.mjs");
     const install = await installOutputs(root, { staging: false, built: await clientBuild() });
-    expect([...install.files.keys()].sort()).toEqual(["index.client.ts", "server/tasks-chunk.ts"]);
+    expect([...install.files.keys()].sort()).toEqual(["index.client.ts", "server/locale-packs.ts", "server/tasks-chunk.ts"]);
     expect(install.highlight).toBeNull();
     expect(install.remove).toEqual([]);
   }, 120_000);
@@ -409,4 +409,81 @@ describe("third-party notices", () => {
     expect(noticeSections(notice).map((section) => section.files)).toEqual([["a.json", "b.json"], ["c.json"]]);
     expect([...coveredFiles(notice)]).toEqual(["a.json", "b.json", "c.json"]);
   });
+});
+
+describe("managed-install locale packs", () => {
+  it("keeps JSON locale packs out of client bundles and serves verified packs via i18n.locale-pack RPC", async () => {
+    const built = await clientBuild();
+    const { clientEntry, installOutputs } = await import("../../scripts/build-client.mjs");
+    const { hashLocaleMessages } = await import("../../shared/i18n");
+
+    // Non-builtin JSON locale files must never be bundled into index.client.ts or tasks-chunk.ts.
+    expect([...built.mainInputs].some((file) => file.startsWith("client/i18n/locales/"))).toBe(false);
+    expect([...built.chunkInputs].some((file) => file.startsWith("client/i18n/locales/"))).toBe(false);
+    expect(built.localeManifest?.ja?.hash).toMatch(/^[0-9a-f]{64}$/);
+    // Phase 1 main bundle budget: <= +1% over the 1,458,423-byte baseline.
+    expect(Buffer.byteLength(clientEntry(built.main))).toBeLessThanOrEqual(1_473_007);
+
+    // Compile the server with generated server/locale-packs.ts and invoke i18n.locale-pack RPC.
+    const install = await installOutputs(root, { staging: false, built });
+    const localePacksSource = install.files.get("server/locale-packs.ts")!;
+    const compiled = await build({
+      absWorkingDir: root,
+      entryPoints: ["index.server.ts"],
+      bundle: true,
+      platform: "node",
+      format: "cjs",
+      write: false,
+      external: ["@getpaseo/plugin", "@getpaseo/plugin/*", "zod"],
+      plugins: [{
+        name: "installed-locale-packs",
+        setup(b) {
+          b.onLoad({ filter: /server\/locale-packs\.ts$/ }, () => ({ contents: localePacksSource, loader: "ts" }));
+        },
+      }],
+    });
+    const saved = process.env.PASEO_HOME;
+    const home = mkdtempSync(path.join(tmpdir(), "bp-installed-locale-"));
+    process.env.PASEO_HOME = home;
+    try {
+      const mod = { exports: {} as { default?: (server: unknown) => void } };
+      new Function("require", "module", "exports", compiled.outputFiles[0]!.text)(createRequire(path.join(root, "package.json")), mod, mod.exports);
+      const handlers = new Map<string, (input: unknown) => Promise<unknown>>();
+      mod.exports.default!({
+        registerSettings: () => ({ read: async () => ({ status: "invalid", revision: "test", error: "test" }), subscribe: () => () => {} }),
+        addHook: () => () => {},
+        handle: (contract: { name: string }, fn: (input: unknown) => Promise<unknown>) => handlers.set(contract.name, fn),
+      });
+      const handler = handlers.get("i18n.locale-pack")!;
+      expect(handler).toBeTypeOf("function");
+
+      const jaManifest = built.localeManifest.ja!;
+      const ok = await handler({
+        locale: "ja",
+        expectedVersion: jaManifest.version,
+        expectedHash: jaManifest.hash,
+      }) as { ok: boolean; locale?: string; hash?: string; messages?: unknown };
+      expect(ok.ok).toBe(true);
+      expect(ok.locale).toBe("ja");
+      expect(hashLocaleMessages(ok.messages)).toBe(jaManifest.hash);
+
+      const mismatch = await handler({
+        locale: "ja",
+        expectedVersion: jaManifest.version,
+        expectedHash: "0".repeat(64),
+      }) as { ok: boolean; error?: string };
+      expect(mismatch).toMatchObject({ ok: false, error: "version_mismatch" });
+
+      const missing = await handler({
+        locale: "ko",
+        expectedVersion: "1",
+        expectedHash: "0".repeat(64),
+      }) as { ok: boolean; error?: string };
+      expect(missing).toMatchObject({ ok: false, error: "unsupported_locale" });
+    } finally {
+      if (saved === undefined) delete process.env.PASEO_HOME;
+      else process.env.PASEO_HOME = saved;
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

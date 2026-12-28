@@ -15,7 +15,7 @@ import { encodeBoardParams, lastBoardParams } from "./board/params";
 import { BOARD_STRINGS } from "./board/strings";
 import { registerBoardNavigation } from "./board/navigation-shortcuts";
 import { subscribeHostLanguage } from "../i18n/host-language";
-import { onTasksLanguageChange, resolveTasksLanguage } from "./i18n";
+import { onTasksLanguageChange, resolveTasksLanguage, tasksI18nRevision } from "./i18n";
 import { SETTINGS_SCREEN_ID, setSettingsTab } from "../settings-tab";
 import {
   TasksBoardScreen,
@@ -159,10 +159,13 @@ export function contributeTasks(client: PluginClientContext): () => void {
       chunkNow()?.releaseBoardPrefetch();
     }
   };
+  let revision = tasksI18nRevision();
   const relabel = () => {
     const next = resolveTasksLanguage();
-    if (!live || next === language) return;
+    const nextRevision = tasksI18nRevision();
+    if (!live || (next === language && nextRevision === revision)) return;
     language = next;
+    revision = nextRevision;
     if (removeBoard) {
       removeBoard();
       removeBoard = registerBoard();

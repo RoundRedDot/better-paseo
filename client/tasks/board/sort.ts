@@ -1,4 +1,4 @@
-import type { TasksLanguage } from "../i18n";
+import { BCP47_LOCALE, type SupportedLocale } from "../../../shared/i18n";
 import { LANE_ORDER, turnRunning, type LaneId, type LaneModel, type TaskCard } from "../model";
 
 /**
@@ -58,11 +58,11 @@ type IntlLike = { Collator?: new (locales?: string | string[], options?: Intl.Co
  * order for Chinese where the runtime has it); without Intl.Collator,
  * `localeCompare` on lower-cased names, else code points.
  */
-export function nameCompare(language: TasksLanguage, intl: IntlLike | undefined = (globalThis as { Intl?: IntlLike }).Intl): Compare {
+export function nameCompare(language: SupportedLocale, intl: IntlLike | undefined = (globalThis as { Intl?: IntlLike }).Intl): Compare {
   const Collator = intl?.Collator;
   if (typeof Collator === "function") {
     try {
-      const locales = language === "zh" ? ["zh-Hans-u-co-pinyin", "zh"] : ["en"];
+      const locales = language === "zh" ? ["zh-Hans-u-co-pinyin", "zh"] : [BCP47_LOCALE[language] ?? "en"];
       return new Collator(locales, { numeric: true, sensitivity: "base" }).compare;
     } catch {
       // An unsupported locale or option: fall through.

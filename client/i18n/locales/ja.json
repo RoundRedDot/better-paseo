@@ -1,0 +1,32 @@
+{
+  "core": {
+    "settingsScreenTitle": "設定",
+    "systemApp": "システムアプリ",
+    "tasksTitle": "タスク",
+    "languageLoading": "{{language}} を読み込み中…",
+    "languageLoadFailed": "{{language}} の読み込みに失敗しました。現在の言語を維持しています。",
+    "languageRetry": "再試行"
+  },
+  "settings": {
+    "tabsLabel": "設定カテゴリ",
+    "tabDisplay": "チャット表示",
+    "tabTasks": "タスクボード",
+    "tabVersion": "バージョン",
+    "pageTitle": "チャット表示",
+    "followPaseo": "Paseo に合わせる",
+    "languageTitle": "言語",
+    "languageSystem": "Paseo に合わせる"
+  },
+  "tasks": {
+    "openBoard": "ボードを開く",
+    "waitingOn": {
+      "other": "{{count}} 件の待機中"
+    },
+    "more": {
+      "other": "ほか {{count}} 件"
+    },
+    "matches": {
+      "other": "{{count}} 件の一致"
+    }
+  }
+}

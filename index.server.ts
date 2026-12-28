@@ -17,6 +17,8 @@ import { openSystemTerminal } from "./server/open-terminal";
 import { PREFERENCES_SETTINGS, type FileOpenApp } from "./shared/preferences-settings";
 import { homeDirectoryRpc, isHtmlPath, installedEditorsRpc, MISSING_PREFIX, revealPathRpc, type FileOpenErrorKind } from "./shared/file-rpc";
 import { embeddedFontsRpc } from "./shared/font-rpc";
+import { localePackRpc } from "./shared/locale-rpc";
+import { LOCALE_PACKS } from "./server/locale-packs";
 import { highlightRpc } from "./shared/highlight-rpc";
 import { replyAttachment } from "./server/image-attachments";
 import { readUploadImage } from "./server/upload-images";
@@ -557,6 +559,22 @@ export default function contribute(hostContext: PluginServerContext) {
 
   // The embedded faces, asked for only by a web reader who picks Inter.
   server.handle(embeddedFontsRpc, async () => ({ faces: [...EMBEDDED_FONTS] }));
+
+  // Compiled JSON locale packs for non-builtin languages (fetched on demand).
+  server.handle(localePackRpc, async ({ locale, expectedVersion, expectedHash }) => {
+    const pack = LOCALE_PACKS[locale];
+    if (!pack) {
+      return { ok: false as const, error: "unsupported_locale" as const, message: `Locale "${locale}" is not bundled on this server.` };
+    }
+    if (pack.version !== expectedVersion || pack.hash !== expectedHash) {
+      return {
+        ok: false as const,
+        error: "version_mismatch" as const,
+        message: `Locale "${locale}" version/hash mismatch (server ${pack.version}:${pack.hash.slice(0, 8)}).`,
+      };
+    }
+    return { ok: true as const, locale: pack.locale, version: pack.version, hash: pack.hash, messages: pack.messages };
+  });
 
   // Brand marks by id, asked for by the rows that draw them.
   server.handle(markBitmapsRpc, async ({ ids }) => {

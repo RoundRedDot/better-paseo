@@ -19,7 +19,10 @@ import { ensureEmbeddedFonts } from "./components/embed-fonts";
 import { pluginRoot } from "./components/focus-ring";
 import { MarkdownView } from "./components/markdown/markdown-view";
 import { useHostAppearance } from "./ui/tokens/host-appearance-shim";
-import { useHostLanguageVersion } from "./i18n/host-language";
+import { getActiveLocales, useHostLanguageVersion } from "./i18n/host-language";
+import { HostLocaleSdkBridge } from "./i18n/sdk-bridge";
+import { clearLanguageSwitchError, getRemoteLocaleMessage, requestLanguageSwitch, useI18nSnapshot } from "./i18n/loader";
+import { BCP47_LOCALE, LOCALE_NATIVE_NAMES, formatLanguageOptionLabel, type SupportedLocale } from "../shared/i18n";
 import { surfaceProps } from "./components/view-props";
 import {
   ACCENT_PRESETS,
@@ -56,7 +59,7 @@ import { SettingsPreview } from "./settings-preview";
 import { selectionCodeText } from "./components/selection-actions";
 import { CommandBand } from "./ui/command-band";
 import { SelectableSpan, SelectableText } from "./ui/prose-text";
-import { Group, PHONE_PREVIEW_WIDTH, PlainButton, ResetRow, Section, SectionNote, Segmented, SettingsTips, SettingRow, Toggle, controlStyles, settingsTextStyle, type PageLook } from "./settings-controls";
+import { Group, PHONE_PREVIEW_WIDTH, PlainButton, ResetRow, RowNotice, Section, SectionNote, Segmented, SettingsTips, SettingRow, Toggle, controlStyles, settingsTextStyle, type PageLook } from "./settings-controls";
 import { FileOpenChoices } from "./settings-file-open";
 import { installedEditorsRpc } from "../shared/file-rpc";
 import { FILE_OPEN_APPS, type FileOpenApp } from "../shared/file-open-apps";
@@ -652,7 +655,7 @@ function useVersionCheck(hostId: string) {
 function VersionResult({ state, look, language, updateAvailable }: {
   state: Extract<ReturnType<typeof useVersionCheck>["state"], { state: "done" }>;
   look: PageLook;
-  language: "en" | "zh";
+  language: SupportedLocale;
   updateAvailable: boolean;
 }) {
   const { t, tokens } = look;
@@ -670,7 +673,7 @@ function VersionResult({ state, look, language, updateAvailable }: {
     </View>)}</View>
     <View style={{ gap: 2, marginTop: space.xs }}>
       <Text style={[labelStyle, { color: tokens.foreground, fontWeight: updateAvailable ? "500" : "400" }]}>{state.matches ? t.versionUpToDate : updateAvailable ? t.versionNewAvailable : t.versionAvailable}</Text>
-      <Text style={labelStyle}>{t.versionChecked(new Date(state.checkedAt).toLocaleString(language === "zh" ? "zh-CN" : "en-US", { year: new Date(state.checkedAt).getFullYear() === new Date().getFullYear() ? undefined : "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }))}</Text>
+      <Text style={labelStyle}>{t.versionChecked(new Date(state.checkedAt).toLocaleString(BCP47_LOCALE[language] ?? "en-US", { year: new Date(state.checkedAt).getFullYear() === new Date().getFullYear() ? undefined : "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }))}</Text>
       {state.versions.status === "unavailable" ? <Text style={labelStyle}>{t.versionMapUnavailable}</Text> : null}
       {state.versions.status === "available" && (state.versions.current === null || state.versions.latest === null || state.versions.currentBuild === null || state.versions.latestBuild === null) ? <Text style={labelStyle}>{t.versionUnmapped}</Text> : null}
     </View>
@@ -771,7 +774,7 @@ function AgentVersionSection({ look, agents, host }: { look: PageLook; agents: R
   </View>;
 }
 
-function VersionSection({ look, language, version, performanceLog, autoUpdateCheck, native, agents, host, knownUpdate }: { look: PageLook; language: "en" | "zh"; version: ReturnType<typeof useVersionCheck>; performanceLog: boolean; autoUpdateCheck: boolean; native: boolean; agents: ReturnType<typeof useAgentUpdates>; host: PluginSurfaceProps["host"]; knownUpdate: boolean }) {
+function VersionSection({ look, language, version, performanceLog, autoUpdateCheck, native, agents, host, knownUpdate }: { look: PageLook; language: SupportedLocale; version: ReturnType<typeof useVersionCheck>; performanceLog: boolean; autoUpdateCheck: boolean; native: boolean; agents: ReturnType<typeof useAgentUpdates>; host: PluginSurfaceProps["host"]; knownUpdate: boolean }) {
   const { state, run } = version;
   const { copied, copy } = useCopy();
   const openTerminal = useRpc(openTerminalRpc);
@@ -857,6 +860,11 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
   const installedEditors = useInstalledFileOpenApps();
   // "Follow Paseo" on iOS and Android learns the host's language a turn later.
   useHostLanguageVersion();
+  const i18nSnapshot = useI18nSnapshot();
+  const activeUiLocale = i18nSnapshot.resolvedLocale;
+  const activeLocales = getActiveLocales();
+  const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
+  const [failedLanguageTarget, setFailedLanguageTarget] = useState<SettingsLanguagePreference | null>(null);
   const t = SETTINGS_STRINGS[resolveLanguage(preferences.language)];
   const hint = storageHint(sync, t);
   const platform =
@@ -928,21 +936,130 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
           first
         />
         <SettingRow
-          title={t.languageTitle}
+          title={getRemoteLocaleMessage(activeUiLocale, "settings.languageTitle") ?? t.languageTitle}
           description={<SettingsTips items={t.languageTips} look={look} />}
-          control={
-            <Segmented<SettingsLanguagePreference>
-              label={t.languageTitle}
-              value={preferences.language}
-              options={[
-                { value: "system", label: t.languageSystem },
-                { value: "en", label: t.languageEnglish },
-                { value: "zh", label: t.languageChinese },
-              ]}
-              onChange={(language) => updateEnhancerPreferences({ language })}
-              look={look}
-            />
-          }
+          control={(() => {
+            const options: Array<{ value: SettingsLanguagePreference; label: string }> = [
+              { value: "system", label: getRemoteLocaleMessage(activeUiLocale, "settings.languageSystem") ?? t.languageSystem },
+              ...activeLocales.map((locale) => ({
+                value: locale as SettingsLanguagePreference,
+                label: formatLanguageOptionLabel(locale, activeUiLocale),
+              })),
+            ];
+            const handleSelect = (next: SettingsLanguagePreference) => {
+              setLanguageMenuOpen(false);
+              setFailedLanguageTarget(null);
+              void requestLanguageSwitch(next).then((ok) => {
+                if (!ok) setFailedLanguageTarget(next);
+              });
+            };
+            const selectedOption = options.find((opt) => opt.value === preferences.language) ?? options[0]!;
+            const pendingName = i18nSnapshot.pendingLocale ? LOCALE_NATIVE_NAMES[i18nSnapshot.pendingLocale] : null;
+            return (
+              <View style={{ gap: space.xs, width: look.compact ? "100%" : 320, maxWidth: "100%" }}>
+                {options.length <= 3 ? (
+                  <Segmented<SettingsLanguagePreference>
+                    label={t.languageTitle}
+                    value={preferences.language}
+                    options={options}
+                    onChange={handleSelect}
+                    look={look}
+                  />
+                ) : (
+                  <View style={{ gap: space.xs }}>
+                    <Pressable
+                      testID="language-picker-trigger"
+                      accessibilityRole="button"
+                      accessibilityLabel={t.languageTitle}
+                      accessibilityState={{ expanded: languageMenuOpen }}
+                      onPress={() => setLanguageMenuOpen((open) => !open)}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        paddingHorizontal: space.md,
+                        paddingVertical: space.sm,
+                        borderRadius: radiusV2.card,
+                        borderWidth: 1,
+                        borderColor: tokens.v2.border,
+                        backgroundColor: tokens.surface0,
+                      }}
+                    >
+                      <Text style={[settingsTextStyle(tokens), { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
+                        {selectedOption.label}
+                      </Text>
+                      <Text style={[settingsTextStyle(tokens, -1), { color: tokens.foregroundMuted, fontFamily: tokens.fontUi }]}>
+                        {languageMenuOpen ? "▴" : "▾"}
+                      </Text>
+                    </Pressable>
+                    {languageMenuOpen ? (
+                      <View
+                        testID="language-picker-list"
+                        accessibilityRole="radiogroup"
+                        accessibilityLabel={t.languageTitle}
+                        style={{
+                          borderRadius: radiusV2.card,
+                          borderWidth: 1,
+                          borderColor: tokens.v2.border,
+                          backgroundColor: tokens.surface0,
+                          overflow: "hidden",
+                        }}
+                      >
+                        {options.map((opt, idx) => {
+                          const checked = opt.value === preferences.language;
+                          return (
+                            <Pressable
+                              key={opt.value}
+                              testID={`language-option-${opt.value}`}
+                              accessibilityRole="radio"
+                              accessibilityState={{ checked }}
+                              onPress={() => handleSelect(opt.value)}
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                paddingHorizontal: space.md,
+                                paddingVertical: space.sm,
+                                borderTopWidth: idx === 0 ? 0 : 1,
+                                borderTopColor: tokens.v2.borderSubtle,
+                                backgroundColor: checked ? tokens.v2.surface2 : "transparent",
+                              }}
+                            >
+                              <Text style={[settingsTextStyle(tokens), { color: checked ? tokens.accent : tokens.foreground, fontWeight: checked ? "500" : "400", fontFamily: tokens.fontUi }]}>
+                                {opt.label}
+                              </Text>
+                              {checked ? <Text style={[settingsTextStyle(tokens, -1), { color: tokens.accent }]}>✓</Text> : null}
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    ) : null}
+                  </View>
+                )}
+                {pendingName ? (
+                  <RowNotice
+                    look={look}
+                    text={getRemoteLocaleMessage(activeUiLocale, "core.languageLoading", { language: pendingName }) ?? (activeUiLocale === "zh" ? `正在加载 ${pendingName}…` : `Loading ${pendingName}…`)}
+                  />
+                ) : null}
+                {i18nSnapshot.pendingError ? (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+                    <RowNotice look={look} tone="warning" alert text={i18nSnapshot.pendingError} />
+                    {failedLanguageTarget ? (
+                      <PlainButton
+                        label={getRemoteLocaleMessage(activeUiLocale, "core.languageRetry") ?? (activeUiLocale === "zh" ? "重试" : "Retry")}
+                        onPress={() => {
+                          clearLanguageSwitchError();
+                          handleSelect(failedLanguageTarget);
+                        }}
+                        look={look}
+                      />
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            );
+          })()}
           look={look}
           stacked
         />
@@ -1413,6 +1530,7 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       style={[styles.container, compact ? styles.pageInset : null, { backgroundColor: tokens.v2.surface0 }]}
     >
+      <HostLocaleSdkBridge />
       <View style={compact ? null : styles.introDesktop}>
         <View style={tab === "display" ? styles.tabs : null}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -1460,7 +1578,7 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
 
       {tab === "display" && translationTarget ? <TimelineTranslationSettings look={look} /> : null}
       {tab === "version" ? (
-        <VersionSection key={host.id} look={look} language={resolveLanguage(preferences.language)} version={version} performanceLog={preferences.performanceLog} autoUpdateCheck={preferences.autoUpdateCheck} native={native} agents={agents} host={host} knownUpdate={knownUpdate} />
+        <VersionSection key={host.id} look={look} language={activeUiLocale} version={version} performanceLog={preferences.performanceLog} autoUpdateCheck={preferences.autoUpdateCheck} native={native} agents={agents} host={host} knownUpdate={knownUpdate} />
       ) : tab === "tasks" ? (
         <TasksSettingsPanel look={look} theme={theme} side={side} hostId={host?.id} layout={{ compact, platform }} />
       ) : side ? (
