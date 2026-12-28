@@ -11733,4 +11733,218 @@ describe("Tasks data store, archived lane", () => {
       setParentOriginsLoader(null);
     }
   });
+
+  it("skips gone checks for running-agent streaming updates, turn completions, and read transitions while preserving closed-agent double confirmation", async () => {
+    const done = Array.from({ length: 60 }, (_, index) =>
+      activeAgent(`done-${index}`, { status: "idle", updatedAt: recentIso(60_000 + index * 1_000) }));
+    const runner = activeAgent("runner", { status: "running", updatedAt: recentIso(10_000) });
+    const fake = createFakePaseo({ agents: [runner, ...done], workspaces: [workspace()] });
+    const mounted = await mountArchived(fake, false, "24h");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    performanceLog.setEnabled(true);
+    try {
+      const metricCount = (name: string) =>
+        performanceLog.drain().find((entry) => entry.name === name)?.count ?? 0;
+      let goneCount = 0;
+      const collectGone = () => { goneCount += metricCount("agents.refresh.gone"); return goneCount; };
+
+      // Paged done subscription sends a remove on every streaming update of a running agent.
+      for (let step = 1; step <= 3; step += 1) {
+        await act(async () => {
+          fake.upsertAgent(activeAgent("runner", { status: "running", title: `Step ${step}`, updatedAt: recentIso(9_000 - step * 1_000) }));
+          await vi.advanceTimersByTimeAsync(1_100);
+        });
+      }
+      expect(collectGone()).toBe(0);
+      expect(mounted.current.byId.get("runner")?.lane).toBe("running");
+
+      // Turn completion: status subscription removes, attention and done subscriptions upsert idle.
+      const finishedAt = recentIso(5_000);
+      await act(async () => {
+        fake.upsertAgent(activeAgent("runner", { status: "idle", requiresAttention: true, attentionReason: "finished", updatedAt: finishedAt }));
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(collectGone()).toBe(0);
+      expect(mounted.current.byId.get("runner")?.lane).toBe("review");
+
+      // Marked read: attention subscription removes while done subscription still holds the agent.
+      await act(async () => {
+        fake.upsertAgent(activeAgent("runner", { status: "idle", requiresAttention: false, attentionReason: null, updatedAt: finishedAt }));
+        await vi.advanceTimersByTimeAsync(ATTENTION_CLEAR_HOLD_MS + 5_000);
+      });
+      expect(collectGone()).toBe(0);
+      expect(mounted.current.byId.get("runner")?.lane).toBe("done");
+
+      // Prompted again: done subscription removes while status subscription holds the running agent.
+      await act(async () => {
+        fake.upsertAgent(activeAgent("runner", { status: "running", updatedAt: recentIso(2_000) }));
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(collectGone()).toBe(0);
+      expect(mounted.current.byId.get("runner")?.lane).toBe("running");
+
+      // Closing still triggers the two-step deletion confirmation (1s then 3s).
+      const closed = activeAgent("runner", { status: "closed", requiresAttention: true, attentionReason: "finished", updatedAt: recentIso(1_000) });
+      await act(async () => {
+        fake.upsertAgent(closed);
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(collectGone()).toBe(2);
+      expect(mounted.current.byId.get("runner")?.lane).toBe("review");
+
+      // A silent deletion on another client is still detected and removed.
+      fake.forgetAgent("runner");
+      await act(async () => {
+        fake.pushAgentSnapshot(closed);
+        await vi.advanceTimersByTimeAsync(1_100);
+      });
+      expect(collectGone()).toBe(3);
+      expect(mounted.current.byId.has("runner")).toBe(false);
+    } finally {
+      performanceLog.setEnabled(false);
+      vi.useRealTimers();
+      mounted.unmount();
+    }
+  });
+
+  it("ignores non-member removes on paged-in done cards while still dropping archived paged-in cards", async () => {
+    const done = Array.from({ length: 60 }, (_, index) =>
+      activeAgent(`paged-${index}`, { status: "idle", updatedAt: recentIso(10_000 + index * 1_000) }));
+    const fake = createFakePaseo({ agents: done, workspaces: [workspace()] });
+    const mounted = await mountArchived(fake, false, "24h");
+    try {
+      await act(async () => {
+        mounted.current.loadMoreDone();
+        for (let index = 0; index < 16; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current.byId.has("paged-55")).toBe(true);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      performanceLog.setEnabled(true);
+      // A spurious remove from a subscription that never held paged-55 does not trigger checkGone.
+      await act(async () => {
+        fake.pushRemoveTo("paged-55", isStatusList);
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(performanceLog.drain().find((entry) => entry.name === "agents.refresh.gone")?.count ?? 0).toBe(0);
+      expect(mounted.current.byId.has("paged-55")).toBe(true);
+
+      // Archiving paged-55 removes it from the done subscription and checkGone still drops it.
+      const target = fake.paseo.agents.ref("paged-55").current()!;
+      await act(async () => {
+        fake.upsertAgent({ ...target, archivedAt: recentIso(0), updatedAt: recentIso(0) } as never);
+        await vi.advanceTimersByTimeAsync(1_100);
+      });
+      expect(performanceLog.drain().find((entry) => entry.name === "agents.refresh.gone")?.count ?? 0).toBe(1);
+      expect(mounted.current.byId.has("paged-55")).toBe(false);
+    } finally {
+      performanceLog.setEnabled(false);
+      vi.useRealTimers();
+      mounted.unmount();
+    }
+  });
+
+  it("does not rescan history on done-window changes when the archived lane is off, the scan landed cleanly, and no historical members are retained", async () => {
+    const old = 3 * 86_400_000;
+    const fake = createFakePaseo({
+      agents: Array.from({ length: 205 }, (_, index) =>
+        activeAgent(`done-${index}`, { status: "idle", updatedAt: recentIso(old + index * 1_000) })),
+      workspaces: [workspace()],
+    });
+    let current!: TasksHandle;
+    let setWindow!: (window: "24h" | "7d" | "all") => void;
+    function Probe() {
+      const [window, set] = React.useState<"24h" | "7d" | "all">("7d");
+      setWindow = set;
+      current = useTasks(fake.paseo, React.useMemo(() => ({ doneWindow: window, includeDone: true, includeArchived: false }), [window]));
+      return null;
+    }
+    performanceLog.setEnabled(true);
+    let renderer!: Renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(Probe));
+      for (let index = 0; index < 32; index += 1) await Promise.resolve();
+    });
+    try {
+      const totals = { history: 0, page: 0 };
+      const collect = () => {
+        for (const row of performanceLog.drain()) {
+          if (row.name === "agents.list.history") totals.history += row.count;
+          if (row.name === "agents.list.historyPage") totals.page += row.count;
+        }
+        return { ...totals };
+      };
+      expect(collect()).toEqual({ history: 1, page: 1 });
+
+      for (const next of ["24h", "all", "7d"] as const) {
+        await act(async () => {
+          setWindow(next);
+          for (let index = 0; index < 32; index += 1) await Promise.resolve();
+        });
+      }
+      expect(collect()).toEqual({ history: 1, page: 1 });
+
+      await act(async () => { await current.refresh(); });
+      expect(collect()).toEqual({ history: 2, page: 2 });
+
+      await act(async () => {
+        fake.reconnectAgentSubscriptionWhere(isDoneList);
+        for (let index = 0; index < 32; index += 1) await Promise.resolve();
+      });
+      expect(collect()).toEqual({ history: 3, page: 3 });
+    } finally {
+      performanceLog.setEnabled(false);
+      act(() => renderer.unmount());
+    }
+  });
+
+  it("still rescans on done-window changes when a historical failure member is retained or the previous scan failed", async () => {
+    const old = 3 * 86_400_000;
+    const runCase = async (withFailure: boolean) => {
+      const fake = createFakePaseo({
+        agents: [
+          ...Array.from({ length: 205 }, (_, index) => activeAgent(`done-${index}`, { status: "idle", updatedAt: recentIso(old + index * 1_000) })),
+          ...(withFailure ? [activeAgent("old-failure", { status: "closed", lastError: "failed", updatedAt: recentIso(old + 300_000) })] : []),
+        ],
+        workspaces: [workspace()],
+      });
+      if (!withFailure) fake.failNextAgentList((options) => !options.subscribe && options.page?.limit === 200, "history scan failed");
+      let current!: TasksHandle;
+      let setWindow!: (window: "24h" | "7d") => void;
+      function Probe() {
+        const [window, set] = React.useState<"24h" | "7d">("24h");
+        setWindow = set;
+        current = useTasks(fake.paseo, React.useMemo(() => ({ doneWindow: window, includeDone: true, includeArchived: false }), [window]));
+        return null;
+      }
+      performanceLog.setEnabled(true);
+      let renderer!: Renderer;
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(Probe));
+        for (let index = 0; index < 32; index += 1) await Promise.resolve();
+      });
+      try {
+        const totals = { history: 0, page: 0 };
+        const collect = () => {
+          for (const row of performanceLog.drain()) {
+            if (row.name === "agents.list.history") totals.history += row.count;
+            if (row.name === "agents.list.historyPage") totals.page += row.count;
+          }
+          return { ...totals };
+        };
+        expect(collect()).toEqual({ history: 1, page: withFailure ? 1 : 0 });
+        if (!withFailure) expect(current.error).toContain("history scan failed");
+        await act(async () => {
+          setWindow("7d");
+          for (let index = 0; index < 32; index += 1) await Promise.resolve();
+        });
+        expect(collect()).toEqual({ history: 2, page: withFailure ? 2 : 1 });
+        expect(current.error).toBeNull();
+      } finally {
+        performanceLog.setEnabled(false);
+        act(() => renderer.unmount());
+      }
+    };
+    await runCase(true);
+    await runCase(false);
+  });
 });

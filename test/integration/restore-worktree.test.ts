@@ -22,8 +22,7 @@ function registerHandlers(host: HostDaemonAccess): Map<string, Handler> {
   const handlers = new Map<string, Handler>();
   const server = {
     registerSettings: () => settings,
-    on: () => () => {},
-    before: () => () => {},
+    addHook: () => () => {},
     handle(contract: { name: string }, handler: Handler) {
       handlers.set(contract.name, handler);
     },

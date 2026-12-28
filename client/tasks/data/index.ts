@@ -2417,6 +2417,21 @@ function createStore(api: PaseoApi): TaskStore {
     return shown !== undefined && Boolean(belongsToActiveList(WAITING_KEY, shown));
   }
 
+  /** Whether a live subscription currently serving this store holds `id`. */
+  function heldByLiveList(id: string): boolean {
+    return (servingList(STATUS_KEY) && Boolean(sourceMembers.get(STATUS_KEY)?.has(id)))
+      || (servingList(ATTENTION_KEY) && Boolean(sourceMembers.get(ATTENTION_KEY)?.has(id)))
+      || (servingList(WAITING_KEY) && Boolean(sourceMembers.get(WAITING_KEY)?.has(id)))
+      || (servingList(DONE_SUBSCRIPTION) && Boolean(sourceMembers.get(DONE_SUBSCRIPTION)?.has(id)));
+  }
+
+  function hasDonePageMember(id: string): boolean {
+    for (const [key, members] of sourceMembers) {
+      if (key.startsWith("done-page-") && members.has(id)) return true;
+    }
+    return false;
+  }
+
   function reconcileMember(key: string, agent: PaseoAgent) {
     const members = sourceMembers.get(key);
     if (!members) return;
@@ -2550,6 +2565,10 @@ function createStore(api: PaseoApi): TaskStore {
         });
         return;
       }
+      if (agent.status !== "closed" && !isArchived(agent)) {
+        clearGoneCheck(agent.id);
+        clearPageError(`gone:${agent.id}`);
+      }
       if (sourceKey === DONE_SUBSCRIPTION) {
         if (isDone(agent) && (!isArchived(agent) || keepsArchived(agent))) {
           sourceMembers.get(DONE_SUBSCRIPTION)?.add(agent.id);
@@ -2630,7 +2649,11 @@ function createStore(api: PaseoApi): TaskStore {
           requireConfirm(id);
         }
       }
-      if (entries.has(payload.agentId)) checkGone(payload.agentId);
+      const removeAffectsHeld = wasMember
+        || (sourceKey === DONE_SUBSCRIPTION && (hasDonePageMember(payload.agentId) || hasActiveBackgroundChildren(payload.agentId)));
+      if (entries.has(payload.agentId) && removeAffectsHeld && !heldByLiveList(payload.agentId)) {
+        checkGone(payload.agentId);
+      }
     }
   }
 
@@ -2691,9 +2714,10 @@ function createStore(api: PaseoApi): TaskStore {
     goneChecks.set(id, check);
     check.timer = setTimeout(() => {
       if (goneChecks.get(id) !== check) return;
-      if (!entries.has(id)) {
+      const current = entries.get(id)?.agent;
+      if (!current || (current.status !== "closed" && !isArchived(current) && heldByLiveList(id))) {
         goneChecks.delete(id);
-        // Already taken off (a snapshot no longer had it): nothing is left to check.
+        // Already taken off or held live in a non-closed state: nothing is left to check.
         clearPageError(`gone:${id}`);
         return;
       }
@@ -4896,13 +4920,22 @@ function createStore(api: PaseoApi): TaskStore {
     });
   }
 
+  function canSkipWindowRescan(): boolean {
+    return !archivedAsked
+      && currentHistoryScan !== null
+      && historyScanResult === "landed"
+      && refreshing === null
+      && (sourceMembers.get(historyScanKey)?.size ?? 0) === 0
+      && !pageErrors.has(historyScanKey);
+  }
+
   function setHistoryWindow(owner: object, window: DoneWindow | undefined) {
     const before = historyWindowSet().join(",");
     if (window === undefined) historyWindows.delete(owner);
     else historyWindows.set(owner, window);
     if (historyWindows.size > 0) retainedHistoryWindows = [...new Set(historyWindows.values())].sort();
     retainKnownHistory();
-    if (before !== historyWindowSet().join(",") && doneConsumers > 0) {
+    if (before !== historyWindowSet().join(",") && doneConsumers > 0 && !canSkipWindowRescan()) {
       const sequence = ++historyScanSequence;
       queueMicrotask(() => {
         if (sequence === historyScanSequence && historyConsumers > 0) startHistoryScan(undefined, true);
