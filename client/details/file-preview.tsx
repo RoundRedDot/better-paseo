@@ -559,7 +559,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       );
       return true;
     }
-    if (!placement) return false;
+    if (!placement || !blockDetails) return false;
     const { agentId, at } = placement;
     const claim = beginDetailsOpen(agentId);
     const entry = { claim, surviveUnmount: options?.surviveUnmount === true };
