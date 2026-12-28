@@ -162,12 +162,13 @@ async function resolveSelector(
   const whole = expandHome(trimmed);
   if (!whole) return { error: "No path" };
   if (isNetworkOrDevicePath(whole)) return { error: "Not a local path" };
-  const wholeTarget = isAbsolute(whole) ? whole : resolve(cwd, whole);
+  const baseCwd = cwd ? expandHome(cwd) : cwd;
+  const wholeTarget = isAbsolute(whole) ? whole : resolve(baseCwd, whole);
   if (await exists(wholeTarget)) return { path: wholeTarget };
   const stripped = expandHome(stripSelector(trimmed));
   if (!stripped) return { error: "No path" };
   if (isNetworkOrDevicePath(stripped)) return { error: "Not a local path" };
-  const strippedTarget = isAbsolute(stripped) ? stripped : resolve(cwd, stripped);
+  const strippedTarget = isAbsolute(stripped) ? stripped : resolve(baseCwd, stripped);
   if (strippedTarget !== wholeTarget && await exists(strippedTarget)) return { path: strippedTarget };
   if (options?.allowWorkspaceSearch && options.workspaceRoot) {
     const first = await findInWorkspace(wholeTarget, cwd, homedir(), options.workspaceRoot);
@@ -239,7 +240,7 @@ async function resolveMaterializedProviderImage(target: string): Promise<string 
 async function resolveInsideWorkspace(target: string, cwd: string): Promise<string | null> {
   if (!cwd) return null;
   try {
-    const [realCwd, realTarget] = await Promise.all([realpath(cwd), realpath(target)]);
+    const [realCwd, realTarget] = await Promise.all([realpath(expandHome(cwd)), realpath(target)]);
     return isWithinDir(realCwd, realTarget) ? realTarget : null;
   } catch {
     return null;

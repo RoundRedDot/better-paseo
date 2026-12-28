@@ -653,11 +653,13 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
         return true;
       }
     };
-    // An explicit image press belongs to the client file panel, which can read
-    // absolute paths outside the workspace and shows its own missing-file errors.
-    // file.text deliberately refuses those images; do not turn that refusal into
-    // a shell open on the daemon host. Keep sidebar/touch/older-host fallbacks.
-    if (canOpenInWorkspace && fileTarget.panelOnly && isImagePath(absolutePath)) {
+    // An explicit image press outside the workspace belongs directly to the
+    // client file panel (file.text refuses outside-workspace images). Paths
+    // inside the workspace still use `skipContentInWorkspace: true` so unique
+    // workspace filename resolution (e.g. `preview.png` -> `assets/preview.png`)
+    // keeps working without reading image bytes as text.
+    if (canOpenInWorkspace && fileTarget.panelOnly && isImagePath(absolutePath) &&
+        (!workspace?.directory || !isUnderDirectory(absolutePath, workspace.directory))) {
       clearPending();
       if (claim()) openInWorkspace(absolutePath);
       return true;
@@ -711,7 +713,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
           // Paseo's file panel opens absolute and home-relative paths outside the
           // workspace too, so videos there still reach the video panel instead of
           // the host opener or touch copy fallback.
-          if (isVideoPath(fileTarget.path) && reply.errorKind !== "not_file" && openInWorkspace(reply.path || absolutePath, lines)) return;
+          if ((isVideoPath(fileTarget.path) || isImagePath(fileTarget.path)) && reply.errorKind !== "not_file" && openInWorkspace(reply.path || absolutePath, lines)) return;
           if (onUnreadable) return onUnreadable();
           if (touchOnly) return onMissing?.();
           if (reveal) return reveal(absolutePath, onMissing);
@@ -768,6 +770,13 @@ export function folderOf(path: string): string {
   const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   if (cut === 2 && /^[A-Za-z]:[\\/]/.test(path)) return path.slice(0, 3);
   return cut > 0 ? path.slice(0, cut) : cut === 0 ? path.slice(0, 1) : "";
+}
+
+function isUnderDirectory(path: string, directory: string): boolean {
+  const normPath = path.replace(/\\/g, "/");
+  const normDir = directory.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!normDir) return false;
+  return normPath === normDir || normPath.startsWith(`${normDir}/`);
 }
 
 // Key events inside the sandbox do not bubble to the board. Only the sidebar

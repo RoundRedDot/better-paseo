@@ -52,7 +52,7 @@ const WORKSPACE_TEXT_EXTENSIONS = [
 ];
 const VIDEO_EXTENSIONS = new Set(["mp4", "m4v", "webm", "mov", "ogv"]);
 const WORKSPACE_PANEL_EXTENSIONS = new Set([
-  ...WORKSPACE_TEXT_EXTENSIONS, "png", "jpg", "jpeg", "gif", "webp", "icns", "usdz",
+  ...WORKSPACE_TEXT_EXTENSIONS, "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "icns", "usdz",
   ...VIDEO_EXTENSIONS,
 ]);
 const WORKSPACE_PANEL_NAMES = new Set([

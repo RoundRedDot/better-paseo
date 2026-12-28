@@ -1051,15 +1051,50 @@ describe("file links in the timeline", () => {
     expect(state.error).not.toHaveBeenCalled();
   });
 
-  it("opens an inline workspace image by path without reading it as text", async () => {
+  it("opens an inline workspace image using skipContentInWorkspace so unique workspace paths still resolve (M2)", async () => {
     const path = "/repo/docs/assets/avatar.png";
     renderChat("docs/assets/avatar.png", true, true, "See `docs/assets/avatar.png`");
+    await pressLink(path);
+    expect(state.read).toHaveBeenCalledExactlyOnceWith({
+      cwd: "/repo", path, workspaceDirectory: "/repo", skipContentInWorkspace: true,
+    });
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      "chat-workspace", { panelId: "paseo/file", params: { path } }, { placement: { type: "beside" } },
+    );
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it("resolves a bare workspace image filename to its unique match in the workspace (M2)", async () => {
+    state.read.mockResolvedValueOnce({
+      path: "/repo/assets/preview.png", text: null, bytes: 0, error: null, inWorkspace: true,
+    });
+    renderChat("preview.png", true, true, "[Preview](preview.png)");
+    await pressLink("/repo/preview.png");
+    expect(state.read).toHaveBeenCalledExactlyOnceWith({
+      cwd: "/repo", path: "/repo/preview.png", workspaceDirectory: "/repo", skipContentInWorkspace: true,
+    });
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      "chat-workspace", { panelId: "paseo/file", params: { path: "/repo/assets/preview.png" } }, { placement: { type: "beside" } },
+    );
+  });
+
+  it("surfaces ambiguous workspace image matches instead of opening a wrong path (M2)", async () => {
+    state.read.mockResolvedValueOnce({
+      path: "/repo/preview.png", text: null, bytes: 0, error: "Multiple matching files in workspace", errorKind: "ambiguous", inWorkspace: false,
+    });
+    renderChat("preview.png", true, true, "[Preview](preview.png)");
+    await pressLink("/repo/preview.png");
+    expect(state.open).not.toHaveBeenCalled();
+    expect(state.error).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["avif", "bmp", "ico"])("allows %s images in the workspace file panel (N2)", async (ext) => {
+    const path = `/tmp/sample.${ext}`;
+    renderChat(path);
     await pressLink(path);
     expect(state.open).toHaveBeenCalledExactlyOnceWith(
       "chat-workspace", { panelId: "paseo/file", params: { path } }, { placement: { type: "beside" } },
     );
-    expect(state.read).not.toHaveBeenCalled();
-    expect(reveal).not.toHaveBeenCalled();
   });
 
   it.each([
