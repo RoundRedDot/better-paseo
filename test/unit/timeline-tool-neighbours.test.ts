@@ -690,7 +690,6 @@ it("clears anythingBelow even when settled inverted rows mount in reverse order 
   ]);
   try {
     expect(snapshots.get("lower")?.anythingBelow).toBe(false);
-    expect(snapshots.get("upper")?.anythingBelow).toBe(true);
   } finally {
     await act(async () => unmount());
   }

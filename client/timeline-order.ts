@@ -274,7 +274,10 @@ function pairedQuestion(list: Entry[]): ToolCallView | undefined {
  * same row drawn twice and carries the same call, so it is never behind; a
  * row behind another of its id is the one left over, and is not drawn.
  */
-function leftBehind(entries: Iterable<Entry>): { superseded: Set<Entry>; repeated: Set<string> } {
+function leftBehind(
+  entries: Iterable<Entry>,
+  measured?: Map<Entry, ViewBox | null>,
+): { superseded: Set<Entry>; repeated: Set<string> } {
   const byId = new Map<string, Entry[]>();
   for (const entry of entries) {
     entry.copiesBelow = undefined;
@@ -311,7 +314,7 @@ function leftBehind(entries: Iterable<Entry>): { superseded: Set<Entry>; repeate
     for (const entry of copies) superseded.add(entry);
     if (copies.length > 0) splitCalls.add(id);
   }
-  if (splitCalls.size > 0) countCopiesBelow(splitCalls, entries);
+  if (splitCalls.size > 0) countCopiesBelow(splitCalls, entries, measured);
   return { superseded, repeated };
 }
 
@@ -379,10 +382,11 @@ function columnCell(coordinate: number): number {
  * hidden copies right under it, before any other item of its column; a copy
  * with something between them is not beside it.
  */
-function countCopiesBelow(splitCalls: Set<string>, entries: Iterable<Entry>): void {
+function countCopiesBelow(splitCalls: Set<string>, entries: Iterable<Entry>, measured?: Map<Entry, ViewBox | null>): void {
   const placed: { entry: Entry; box: ViewBox }[] = [];
   for (const entry of entries) {
     const box = entry.measure?.() ?? null;
+    measured?.set(entry, box);
     if (box) placed.push({ entry, box });
   }
   placed.sort((a, b) => a.box.top - b.box.top || a.box.height - b.box.height);
@@ -813,7 +817,8 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
   // until all its layout effects have finished, then rebuild once.
   if (pendingTimelines.has(timeline)) return timeline.slots;
   if (!timeline.stale) return timeline.slots;
-  const { superseded, repeated } = leftBehind(timeline.entries);
+  const measuredBoxes = new Map<Entry, ViewBox | null>();
+  const { superseded, repeated } = leftBehind(timeline.entries, measuredBoxes);
   if (superseded.size > 0 || timeline.superseded.size > 0) {
     timeline.lookup = undefined;
     timeline.unplacedTie = undefined;
@@ -894,7 +899,7 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
     for (const entry of ordered) {
       if (entry.callId !== undefined) mountedKeys.add(entry.callId);
       if (entry.settledKey !== undefined) mountedKeys.add(entry.settledKey);
-      const box = entry.measure?.() ?? null;
+      const box = measuredBoxes.has(entry) ? measuredBoxes.get(entry)! : (entry.measure?.() ?? null);
       if (box && box.height > 0) {
         boxes.set(entry, box);
         const bottom = box.top + box.height;
