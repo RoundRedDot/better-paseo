@@ -2417,8 +2417,10 @@ function createStore(api: PaseoApi): TaskStore {
     return shown !== undefined && Boolean(belongsToActiveList(WAITING_KEY, shown));
   }
 
-  /** Whether a live subscription currently serving this store holds `id`. */
+  // After an out-of-order update a by-id read repairs local membership, but
+  // the daemon may only send the next remove on a different subscription.
   function heldByLiveList(id: string): boolean {
+    if (staleChecked.has(id)) return false;
     return (servingList(STATUS_KEY) && Boolean(sourceMembers.get(STATUS_KEY)?.has(id)))
       || (servingList(ATTENTION_KEY) && Boolean(sourceMembers.get(ATTENTION_KEY)?.has(id)))
       || (servingList(WAITING_KEY) && Boolean(sourceMembers.get(WAITING_KEY)?.has(id)))
@@ -2649,7 +2651,7 @@ function createStore(api: PaseoApi): TaskStore {
           requireConfirm(id);
         }
       }
-      const removeAffectsHeld = wasMember
+      const removeAffectsHeld = wasMember || staleChecked.has(payload.agentId)
         || (sourceKey === DONE_SUBSCRIPTION && (hasDonePageMember(payload.agentId) || hasActiveBackgroundChildren(payload.agentId)));
       if (entries.has(payload.agentId) && removeAffectsHeld && !heldByLiveList(payload.agentId)) {
         checkGone(payload.agentId);
