@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Platform } from "react-native";
+import {
+  hostFooterGap,
+  hostFooterPresence,
+  isImmediatelyBeforeHostFooter,
+  type DomFooterElement,
+  type DomQueryRoot,
+} from "./host-footer-dom";
+
+export { hostFooterGap, hostFooterPresence, isImmediatelyBeforeHostFooter };
 
 /**
  * The reply footer's distance to Paseo 0.17.5's turn footer, read off the
@@ -29,63 +38,6 @@ export const MAX_CORRECTION = 40;
 /** Frames to wait for the host's footer to mount before giving up. */
 const MAX_TRIES = 30;
 
-interface Rect { top: number; bottom: number; height: number }
-type Element = { getAttribute(name: string): string | null; getBoundingClientRect(): Rect; closest?(selector: string): Element | null;
-  compareDocumentPosition?(other: unknown): number; contains?(other: unknown): boolean };
-
-const FOLLOWING = 4;
-
-/**
- * What sits right under the newest reply: other plugins' chat footer items
- * (`addChatFooterItem`, drawn before the host's footer) or the host's footer.
- * Measured to the footer alone, an item between counts as extra gap and the
- * row pulls the item up over the reply.
- */
-const BELOW = '[data-testid="turn-footer"], [data-testid="plugin-chat-footer-items"]';
-
-/**
- * The gap from `node`'s bottom to the host turn footer right under it, or to
- * other plugins' chat footer items when they come first, or null when there
- * is none: no host footer follows yet, or a row with content sits between,
- * which then carries the footer (a later row of the turn).
- */
-export function hostFooterGap(node: Element, doc: { querySelectorAll(selector: string): ArrayLike<Element> }) {
-  const own = node.getBoundingClientRect();
-  if (own.height <= 0) return null;
-  const after = (element: Element) => node !== element && !node.contains?.(element) &&
-    ((node.compareDocumentPosition?.(element) ?? 0) & FOLLOWING) !== 0;
-  const footer = Array.from(doc.querySelectorAll(BELOW))
-    .find((element) => after(element) && element.getBoundingClientRect().height > 0);
-  if (!footer) return null;
-  const row = node.closest?.("[data-history-row-id]") ?? null;
-  const between = Array.from(doc.querySelectorAll("[data-history-row-id]")).some((element) =>
-    element !== row && after(element) && ((element.compareDocumentPosition?.(footer) ?? 0) & FOLLOWING) !== 0 &&
-    element.getBoundingClientRect().height > 1);
-  if (between) return null;
-  return {
-    distance: footer.getBoundingClientRect().top - own.bottom,
-    itemsFirst: footer.getAttribute("data-testid") === "plugin-chat-footer-items",
-  };
-}
-
-/**
- * True on web when `view` is a visible DOM element with no visible
- * `[data-history-row-id]` between it and the chat footer (`turn-footer` or
- * `plugin-chat-footer-items`). Such a row is physically last in Paseo's
- * stream, so Paseo applies `gapBelow = 0` and `-12px` compensation must not
- * pull the footer up into the card.
- */
-export function isImmediatelyBeforeHostFooter(
-  view: unknown,
-  doc?: { querySelectorAll(selector: string): ArrayLike<Element> },
-): boolean {
-  const targetDoc = doc ?? (Platform.OS === "web" && typeof document !== "undefined" ? (document as unknown as { querySelectorAll(selector: string): ArrayLike<Element> }) : null);
-  if (!targetDoc || !view || typeof view !== "object") return false;
-  const node = view as Partial<Element>;
-  if (typeof node.getBoundingClientRect !== "function" || typeof node.compareDocumentPosition !== "function") return false;
-  return hostFooterGap(node as Element, targetDoc) !== null;
-}
-
 /**
  * The extra bottom margin that brings the host's footer to `target` under the
  * row at `ref`, kept current as the row lays out (`check` from its
@@ -102,8 +54,8 @@ export function useHostFooterGapCorrection(ref: RefObject<unknown>, active: bool
     let tries = 0;
     const read = () => {
       frame.current = null;
-      const node = ref.current as Element | null;
-      const gap = node?.getBoundingClientRect ? hostFooterGap(node, document) : null;
+      const node = ref.current as DomFooterElement | null;
+      const gap = node?.getBoundingClientRect ? hostFooterGap(node, document as unknown as DomQueryRoot) : null;
       if (gap === null) {
         if (++tries < MAX_TRIES) frame.current = requestAnimationFrame(read);
         return;
@@ -127,4 +79,52 @@ export function useHostFooterGapCorrection(ref: RefObject<unknown>, active: bool
   useEffect(() => { check(); }, [check, correction]);
   useEffect(() => () => { if (frame.current !== null) cancelAnimationFrame(frame.current); }, []);
   return { itemsFirst: web && active && itemsFirst, correction: web && active ? correction : 0, check };
+}
+
+/**
+ * Post-layout web check for Issue #159 (I2): when a tool row currently thinks
+ * it should apply `-12px` compensation (`active`), verify in the DOM whether
+ * it actually sits immediately before the host chat footer with no visible
+ * stream row between. Stops on frame 1 when another row sits below; retries
+ * up to `MAX_TRIES` frames while the footer or row layout is still pending.
+ */
+export function useIsImmediatelyBeforeHostFooter(ref: RefObject<unknown>, active: boolean, revision?: unknown): boolean {
+  const [immediate, setImmediate] = useState(false);
+  const frame = useRef<number | null>(null);
+  const web = Platform.OS === "web" && typeof document !== "undefined" && typeof requestAnimationFrame === "function";
+  useEffect(() => {
+    if (!web || !active) {
+      setImmediate(false);
+      return;
+    }
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    let tries = 0;
+    const read = () => {
+      frame.current = null;
+      const node = ref.current as Partial<DomFooterElement> | null;
+      if (!node || typeof node.getBoundingClientRect !== "function" || typeof node.compareDocumentPosition !== "function") {
+        if (++tries < MAX_TRIES) frame.current = requestAnimationFrame(read);
+        return;
+      }
+      const status = hostFooterPresence(node as DomFooterElement, document as unknown as DomQueryRoot);
+      if (status.kind === "immediate") {
+        setImmediate(true);
+        return;
+      }
+      if (status.kind === "row-below") {
+        setImmediate(false);
+        return;
+      }
+      if (++tries < MAX_TRIES) frame.current = requestAnimationFrame(read);
+      else setImmediate(false);
+    };
+    frame.current = requestAnimationFrame(read);
+    return () => {
+      if (frame.current !== null) {
+        cancelAnimationFrame(frame.current);
+        frame.current = null;
+      }
+    };
+  }, [web, active, ref, revision]);
+  return web && active && immediate;
 }

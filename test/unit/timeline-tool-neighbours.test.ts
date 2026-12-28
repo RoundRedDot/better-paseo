@@ -654,3 +654,36 @@ it("clears anythingBelow when a newer-timestamped parallel tool row sits physica
     await act(async () => unmount());
   }
 });
+
+it("still clears anythingBelow when both inverted rows are settled, while keeping true for an unmounted newer settled row (I1)", async () => {
+  const { snapshots, update, unmount } = await mountTools("settled-timestamp-inversion", [
+    { key: "upper", callId: "call-upper", settled: true, at: 300, box: { left: 0, top: 100, width: 500, height: 40 } },
+    { key: "lower", callId: "call-lower", settled: true, at: 200, box: { left: 0, top: 200, width: 500, height: 40 } },
+  ]);
+  try {
+    expect(snapshots.get("lower")?.anythingBelow).toBe(false);
+    // When the newer settled row unmounts (virtualized scroll), newestSettled still preserves anythingBelow.
+    await act(async () => update([
+      { key: "lower", callId: "call-lower", settled: true, at: 200, box: { left: 0, top: 200, width: 500, height: 40 } },
+    ]));
+    expect(snapshots.get("lower")?.anythingBelow).toBe(true);
+  } finally {
+    await act(async () => unmount());
+  }
+});
+
+it("stays linear when rebuilding 128 measured tool rows (I3)", async () => {
+  const items = Array.from({ length: 128 }, (_, index) => ({
+    key: `perf-${index}`, callId: `perf-${index}`, at: 100 + index,
+    box: { left: 0, top: index * 48, width: 500, height: 40 },
+  }));
+  const t0 = performance.now();
+  const { snapshots, unmount } = await mountTools("measured-128-linear", items);
+  try {
+    expect(performance.now() - t0).toBeLessThan(1500);
+    expect(snapshots.get("perf-0")?.anythingBelow).toBe(true);
+    expect(snapshots.get("perf-127")?.anythingBelow).toBe(false);
+  } finally {
+    await act(async () => unmount());
+  }
+});

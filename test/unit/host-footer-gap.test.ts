@@ -5,7 +5,7 @@ import "./helpers/quiet-renderer";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 
-import { MAX_CORRECTION, hostFooterGap, isImmediatelyBeforeHostFooter, useHostFooterGapCorrection } from "../../client/components/host-footer-gap";
+import { MAX_CORRECTION, hostFooterGap, isImmediatelyBeforeHostFooter, useHostFooterGapCorrection, useIsImmediatelyBeforeHostFooter } from "../../client/components/host-footer-gap";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -142,5 +142,35 @@ describe("useHostFooterGapCorrection", () => {
     function Probe() { value = useHostFooterGapCorrection({ current: null }, true, 4).correction; return null; }
     act(() => { TestRenderer.create(React.createElement(Probe)); });
     expect(value).toBe(0);
+  });
+
+  it("re-checks on subsequent frames when the host footer mounts after the last tool row (I2)", () => {
+    globals.__rnMockOS = "web";
+    const frames: Array<() => void> = [];
+    globals.requestAnimationFrame = (callback: () => void) => frames.push(callback);
+    globals.cancelAnimationFrame = () => {};
+    const row: Fake = { id: "row", top: 0, height: 40, isRow: true };
+    const card: Fake = { id: "card", top: 0, height: 40, row };
+    const host: Fake = { id: "host", top: 44, height: 32, testId: "turn-footer" };
+    // Frame 1: footer not mounted yet.
+    const before = page([row, card]);
+    globals.document = before.doc;
+    const ref = { current: before.node(card) };
+    let immediate = false;
+    function Probe() { immediate = useIsImmediatelyBeforeHostFooter(ref, true); return null; }
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(React.createElement(Probe)); });
+    expect(immediate).toBe(false);
+    act(() => { frames.splice(0).forEach((frame) => frame()); });
+    expect(immediate).toBe(false);
+    expect(frames.length).toBe(1);
+    // Frame 2: host footer mounts below the card with no stream row between.
+    const after = page([row, card, host]);
+    globals.document = after.doc;
+    ref.current = after.node(card);
+    act(() => { frames.splice(0).forEach((frame) => frame()); });
+    expect(immediate).toBe(true);
+    expect(frames.length).toBe(0);
+    act(() => renderer.unmount());
   });
 });

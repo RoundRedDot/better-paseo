@@ -3,37 +3,7 @@ import type { ToolCallView } from "./tools/classify";
 import { pairCodexQuestions } from "./tools/codex-questions";
 import { groupAdjacentTools, toolGroupKey } from "./tools/group";
 import { hostStacksRows, noteRowGap } from "./host-row-gap";
-
-/**
- * Pure DOM check (no react-native import so timeline-order stays runnable in
- * pure Node unit tests): true on web when `view` is a visible DOM node with
- * no visible `[data-history-row-id]` between it and the chat footer.
- */
-const FOOTER_SELECTOR = '[data-testid="turn-footer"], [data-testid="plugin-chat-footer-items"]';
-const DOM_FOLLOWING = 4;
-type DomElement = {
-  getBoundingClientRect(): { top: number; bottom: number; height: number };
-  closest?(selector: string): DomElement | null;
-  compareDocumentPosition?(other: unknown): number;
-  contains?(other: unknown): boolean;
-};
-
-function isImmediatelyBeforeHostFooter(view: unknown): boolean {
-  if (typeof document === "undefined" || !view || typeof view !== "object") return false;
-  const node = view as Partial<DomElement>;
-  if (typeof node.getBoundingClientRect !== "function" || typeof node.compareDocumentPosition !== "function") return false;
-  if (node.getBoundingClientRect().height <= 0) return false;
-  const after = (element: DomElement) => node !== element && !node.contains?.(element) &&
-    ((node.compareDocumentPosition?.(element) ?? 0) & DOM_FOLLOWING) !== 0;
-  const doc = document as unknown as { querySelectorAll(selector: string): ArrayLike<DomElement> };
-  const footer = Array.from(doc.querySelectorAll(FOOTER_SELECTOR))
-    .find((element) => after(element) && element.getBoundingClientRect().height > 0);
-  if (!footer) return false;
-  const row = node.closest?.("[data-history-row-id]") ?? null;
-  return !Array.from(doc.querySelectorAll("[data-history-row-id]")).some((element) =>
-    element !== row && after(element) && ((element.compareDocumentPosition?.(footer) ?? 0) & DOM_FOLLOWING) !== 0 &&
-    element.getBoundingClientRect().height > 1);
-}
+import { isImmediatelyBeforeHostFooter } from "./components/host-footer-dom";
 
 /**
  * What kind of plugin item sits where in the timeline.
@@ -538,6 +508,24 @@ function settledAfter(agentId: string, at: number, own: ReadonlySet<string>): bo
   }
   return false;
 }
+
+/**
+ * Like `settledAfter`, but ignores items that are still mounted right now:
+ * mounted items have live geometry in `ordered`, whereas only unmounted items
+ * (scrolled out of a virtualized window) must rely on `newestSettled`.
+ */
+function unmountedSettledAfter(
+  agentId: string,
+  at: number,
+  own: ReadonlySet<string>,
+  mountedKeys: ReadonlySet<string>,
+): boolean {
+  for (const item of newestSettled.get(agentId) ?? []) {
+    if (own.has(item.key) || mountedKeys.has(item.key)) continue;
+    return at < item.at;
+  }
+  return false;
+}
 const listeners = new Map<string, Set<() => void>>();
 const pendingTimelines = new Set<AgentTimeline>();
 const pendingAgents = new Set<string>();
@@ -871,6 +859,32 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
     countTie(callTies, entry.callId === undefined ? undefined : key, index);
     countTie(settledTies, key, index);
   }
+  // Single O(N) pass to collect mounted keys, per-entry boxes, unmeasured
+  // timestamp high-water mark, and the physically lowest entry per column.
+  // Keeps Issue #159 physical/DOM checks O(1) per run instead of O(N^2).
+  const mountedKeys = new Set<string>();
+  const boxes = new Map<Entry, ViewBox>();
+  let unmeasuredMaxAt = -Infinity;
+  const columnLowest: Array<{ box: ViewBox; entry: Entry; bottom: number }> = [];
+  for (const entry of ordered) {
+    if (entry.callId !== undefined) mountedKeys.add(entry.callId);
+    if (entry.settledKey !== undefined) mountedKeys.add(entry.settledKey);
+    const box = entry.measure?.() ?? null;
+    if (box && box.height > 0) {
+      boxes.set(entry, box);
+      const bottom = box.top + box.height;
+      const column = columnLowest.find((col) => sharesColumn(col.box, box));
+      if (!column) {
+        columnLowest.push({ box, entry, bottom });
+      } else if (bottom > column.bottom) {
+        column.box = box;
+        column.entry = entry;
+        column.bottom = bottom;
+      }
+    } else if (entry.at > unmeasuredMaxAt) {
+      unmeasuredMaxAt = entry.at;
+    }
+  }
   let lowestKey: string | null | undefined;
   let run: ToolRun | null = null;
   const close = () => {
@@ -909,31 +923,24 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
     }
     // Issue #159: parallel/overlapping tool updates can give an earlier row a
     // newer timestamp than the physically last tool row, or a stale settled
-    // high-water mark can outlive an unmounted row. When this run sits directly
-    // above the host chat footer in the DOM (no visible stream row between), or
-    // every mounted entry with a newer timestamp sits physically above this row
-    // in the same column, do not apply -12px compensation.
+    // high-water mark can outlive an unmounted row. Only check candidate tail
+    // rows (physically lowest in their column, or last in order when unmeasured)
+    // so the check stays O(1) per rebuild.
     if (run.anythingBelow) {
       const head = run.members[0]!;
-      if (isImmediatelyBeforeHostFooter(head.view?.())) {
-        run.anythingBelow = false;
-      } else if (!hasSettledAfter) {
-        const headBox = head.measure?.();
-        if (headBox && headBox.height > 0) {
-          const ownEntries = new Set<Entry>(run.members.flatMap((member) => [member, ...(copies.get(member) ?? [])]));
-          let newerCount = 0;
-          let allPhysicallyAbove = true;
-          for (const entry of ordered) {
-            if (ownEntries.has(entry) || entry.at <= lowest.at) continue;
-            newerCount++;
-            const box = entry.measure?.();
-            if (!box || box.height <= 0 || !sharesColumn(box, headBox) || box.top + box.height > headBox.top + 1) {
-              allPhysicallyAbove = false;
-              break;
-            }
+      const headBox = boxes.get(head);
+      if (headBox) {
+        const isLowestInColumn = columnLowest.every((col) =>
+          !sharesColumn(col.box, headBox) || col.entry === head || col.bottom <= headBox.top + 1);
+        if (isLowestInColumn) {
+          if (isImmediatelyBeforeHostFooter(head.view?.())) {
+            run.anythingBelow = false;
+          } else if (unmeasuredMaxAt <= lowest.at && !unmountedSettledAfter(timeline.agentId, lowest.at, own, mountedKeys)) {
+            run.anythingBelow = false;
           }
-          if (newerCount > 0 && allPhysicallyAbove) run.anythingBelow = false;
         }
+      } else if (last === ordered.length - 1 && isImmediatelyBeforeHostFooter(head.view?.())) {
+        run.anythingBelow = false;
       }
     }
     run.rowBelow = rowBelow[last]!;
