@@ -188,9 +188,9 @@ describe("useHostFooterGapCorrection", () => {
       items.push(r, c);
       cards.push(c);
     }
-    // M5: footer hosted inside a hidden merged-run member's row container (height == footer height).
-    const wrapperRow: Fake = { id: "wrapper", top: 64 * 48, height: 32, isRow: true };
-    const host: Fake = { id: "host", top: 64 * 48, height: 32, row: wrapperRow, testId: "turn-footer" };
+    // M5: footer with 20px marginTop hosted inside a hidden merged-run member's row container (wrapper=52px, footer=32px).
+    const wrapperRow: Fake = { id: "wrapper", top: 64 * 48, height: 52, isRow: true };
+    const host: Fake = { id: "host", top: 64 * 48 + 20, height: 32, row: wrapperRow, testId: "turn-footer" };
     items.push(wrapperRow, host);
     const built = page(items);
     let queryCount = 0;
@@ -219,5 +219,14 @@ describe("useHostFooterGapCorrection", () => {
     expect(states[0]).toBe(false);
     expect(states[63]).toBe(true);
     act(() => renderer.unmount());
+
+    // Counterexample for M5: when the row containing the footer ALSO has real content above it (60px > 22px),
+    // the previous card must NOT be treated as immediately before the footer.
+    const prevRow: Fake = { id: "prev", top: 0, height: 40, isRow: true };
+    const prevCard: Fake = { id: "prev-card", top: 0, height: 40, row: prevRow };
+    const contentRow: Fake = { id: "content", top: 56, height: 92, isRow: true };
+    const footerInContent: Fake = { id: "footer-in-content", top: 116, height: 32, row: contentRow, testId: "turn-footer" };
+    const withRealContent = page([prevRow, prevCard, contentRow, footerInContent]);
+    expect(isImmediatelyBeforeHostFooter(withRealContent.node(prevCard), withRealContent.doc)).toBe(false);
   });
 });

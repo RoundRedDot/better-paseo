@@ -681,6 +681,21 @@ it("still clears anythingBelow when both inverted rows are settled and a histori
   }
 });
 
+it("clears anythingBelow even when settled inverted rows mount in reverse order (lower before upper, no DOM) (I1)", async () => {
+  const { snapshots, unmount } = await mountTools("settled-reverse-mount-inversion", [
+    // Mounts first (seq 1) with older timestamp (200) at physical bottom (top 200).
+    { key: "lower", callId: "call-lower", settled: true, at: 200, box: { left: 0, top: 200, width: 500, height: 40 } },
+    // Mounts second (seq 2) with newer timestamp (300) physically above (top 100).
+    { key: "upper", callId: "call-upper", settled: true, at: 300, box: { left: 0, top: 100, width: 500, height: 40 } },
+  ]);
+  try {
+    expect(snapshots.get("lower")?.anythingBelow).toBe(false);
+    expect(snapshots.get("upper")?.anythingBelow).toBe(true);
+  } finally {
+    await act(async () => unmount());
+  }
+});
+
 it("stays linear when rebuilding 128 measured tool rows (I3)", async () => {
   const items = Array.from({ length: 128 }, (_, index) => ({
     key: `perf-${index}`, callId: `perf-${index}`, at: 100 + index,

@@ -860,20 +860,25 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
     countTie(settledTies, key, index);
   }
   // Lazily collect per-entry boxes and column lowest entries at most once per
-  // rebuild, and ONLY when mount order (`sequence`) is non-monotonic relative
-  // to timestamp order (`ordered`). Normal chronological timelines incur zero
-  // extra `measure()` calls or DOM queries, while parallel updates, prepended
-  // history rows, reverse mounts, and multi-pane copies are all caught without
-  // relying on `maxSequence` being the tail (I1).
+  // rebuild when either:
+  // 1. mount order (`sequence`) is non-monotonic relative to timestamp order
+  //    (parallel updates, prepended history rows, multi-pane copies), OR
+  // 2. settled history rows span multiple timestamps (covers reverse-mounted
+  //    history where inverted timestamps and reverse mount order cancel out in
+  //    `sequence`, e.g. lower(at:200, seq:1) then upper(at:300, seq:2)).
+  // Normal chronological live-streaming timelines incur zero extra `measure()`
+  // calls or DOM queries.
   let nonMonotonicSequence = false;
+  let hasAnySettled = false;
   let prevSequence = -1;
+  const firstAt = ordered[0]?.at;
+  const hasMultipleTimestamps = firstAt !== undefined && newestAt !== undefined && firstAt < newestAt;
   for (const entry of ordered) {
-    if (entry.sequence < prevSequence) {
-      nonMonotonicSequence = true;
-      break;
-    }
+    if (entry.sequence < prevSequence) nonMonotonicSequence = true;
     prevSequence = entry.sequence;
+    if (entry.settledKey !== undefined) hasAnySettled = true;
   }
+  const needsGeometry = nonMonotonicSequence || (hasMultipleTimestamps && hasAnySettled);
   let geometry: {
     mountedKeys: Set<string>;
     boxes: Map<Entry, ViewBox>;
@@ -949,7 +954,7 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
     // high-water mark can outlive an unmounted row.
     if (run.anythingBelow && (lowest.at < newestAt! || hasSettledAfter)) {
       const head = run.members[0]!;
-      if (nonMonotonicSequence) {
+      if (needsGeometry) {
         const { mountedKeys, boxes, unmeasuredMaxAt, columnLowest } = ensureGeometry();
         const viewers = [head, ...(copies.get(head) ?? [])];
         const placed = viewers.find((viewer) => boxes.has(viewer));

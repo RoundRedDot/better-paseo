@@ -13,6 +13,7 @@ export type DomFooterElement = {
   compareDocumentPosition?(other: unknown): number;
   contains?(other: unknown): boolean;
   querySelectorAll?(selector: string): ArrayLike<DomFooterElement>;
+  children?: ArrayLike<DomFooterElement>;
 };
 
 export type DomQueryRoot = { querySelectorAll(selector: string): ArrayLike<DomFooterElement> };
@@ -32,13 +33,26 @@ export type HostFooterPresence =
   | { kind: "pending" };
 
 /**
+ * Paseo's `turn-footer` carries a 20pt `marginTop` (`HOST_FOOTER_SPACE`), which
+ * expands its parent flex `[data-history-row-id]` container even when the row's
+ * own plugin content is hidden (height 0).
+ */
+const FOOTER_MARGIN_TOLERANCE = 22;
+
+/**
  * True when `row` is only a host wrapper around `footer` itself (e.g. a
  * completed historical turn footer hosted inside a hidden merged-run member's
  * row container) rather than a separate visible stream row with its own content.
  */
-function isFooterOnlyWrapper(row: DomFooterElement, footer: DomFooterElement, footerHeight: number): boolean {
+function isFooterOnlyWrapper(row: DomFooterElement, footer: DomFooterElement, footerRect: Rect): boolean {
   if (!row.contains?.(footer)) return false;
-  return row.getBoundingClientRect().height <= footerHeight + 2;
+  if (row.children && row.children.length > 0) {
+    const hasOtherVisibleChild = Array.from(row.children).some((child) =>
+      child !== footer && !child.contains?.(footer) && child.getBoundingClientRect().height > 1);
+    return !hasOtherVisibleChild;
+  }
+  const rowRect = row.getBoundingClientRect();
+  return footerRect.top - rowRect.top <= FOOTER_MARGIN_TOLERANCE && rowRect.bottom - footerRect.bottom <= 2;
 }
 
 /**
@@ -64,10 +78,10 @@ export function hostFooterPresence(node: DomFooterElement, doc: DomQueryRoot): H
       element !== row && after(element) && element.getBoundingClientRect().height > 1);
     return hasRowAfter ? { kind: "row-below" } : { kind: "pending" };
   }
-  const footerHeight = footer.getBoundingClientRect().height;
+  const footerRect = footer.getBoundingClientRect();
   const between = Array.from(scope.querySelectorAll("[data-history-row-id]")).some((element) =>
     element !== row && after(element) &&
-    !isFooterOnlyWrapper(element, footer, footerHeight) &&
+    !isFooterOnlyWrapper(element, footer, footerRect) &&
     ((element.compareDocumentPosition?.(footer) ?? 0) & FOLLOWING) !== 0 &&
     element.getBoundingClientRect().height > 1);
   if (between) return { kind: "row-below" };
@@ -90,8 +104,8 @@ export function scanImmediateBeforeFooter(scope: DomQueryRoot): {
   lastVisibleRow: DomFooterElement | null;
 } {
   const footers = Array.from(scope.querySelectorAll(BELOW))
-    .map((el) => ({ el, height: el.getBoundingClientRect().height }))
-    .filter((item) => item.height > 0);
+    .map((el) => ({ el, rect: el.getBoundingClientRect() }))
+    .filter((item) => item.rect.height > 0);
   const rows = Array.from(scope.querySelectorAll("[data-history-row-id]"))
     .filter((el) => el.getBoundingClientRect().height > 1);
   const immediateRows = new Set<DomFooterElement>();
@@ -102,10 +116,10 @@ export function scanImmediateBeforeFooter(scope: DomQueryRoot): {
   // Walk rows and footers together in document order (O(rows + footers)).
   let r = 0;
   let lastContentRow: DomFooterElement | null = null;
-  for (const { el: footer, height: footerHeight } of footers) {
+  for (const { el: footer, rect: footerRect } of footers) {
     while (r < rows.length) {
       const candidate = rows[r]!;
-      if (isFooterOnlyWrapper(candidate, footer, footerHeight)) {
+      if (isFooterOnlyWrapper(candidate, footer, footerRect)) {
         r++;
         continue;
       }
