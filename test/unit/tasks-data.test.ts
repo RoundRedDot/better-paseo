@@ -6128,7 +6128,14 @@ describe("Tasks data store", () => {
         await settle();
         expect(counts.current).toMatchObject({ ready: true, running: 1 });
         expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toHaveLength(1);
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        await act(async () => {
+          fake.upsertAgent({ ...runner, status: "idle", archivedAt: recentIso(0), updatedAt: recentIso(0) });
+          await vi.advanceTimersByTimeAsync(5_000);
+        });
+        expect(counts.current.running).toBe(0);
       } finally {
+        vi.useRealTimers();
         release();
         counts.unmount();
       }

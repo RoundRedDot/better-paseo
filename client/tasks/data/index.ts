@@ -2418,12 +2418,13 @@ function createStore(api: PaseoApi): TaskStore {
     return shown !== undefined && Boolean(belongsToActiveList(WAITING_KEY, shown));
   }
 
-  // After an out-of-order update a by-id read repairs local membership, but
-  // the daemon may only send the next remove on a different subscription.
+  // By-id reads can restore local membership without restoring the daemon's.
+  // Only a live upsert for this exact entry proves its subscription holds it.
+  const liveSources = new WeakMap<AgentEntry, string>();
   function heldByLiveList(id: string): boolean {
-    if (staleChecked.has(id)) return false;
-    return [STATUS_KEY, ATTENTION_KEY, WAITING_KEY, DONE_SUBSCRIPTION].some((key) =>
-      subscriptions.has(key) && sourceMembers.get(key)?.has(id));
+    const entry = entries.get(id);
+    const key = entry && liveSources.get(entry);
+    return key !== undefined && subscriptions.has(key) && Boolean(sourceMembers.get(key)?.has(id));
   }
 
   function hasDonePageMember(id: string): boolean {
@@ -2567,8 +2568,6 @@ function createStore(api: PaseoApi): TaskStore {
         return;
       }
       if (agent.status !== "closed" && !isArchived(agent)) {
-        // A live status upsert proves the daemon holds this task again.
-        if (sourceKey === STATUS_KEY) staleChecked.delete(agent.id);
         clearGoneCheck(agent.id);
         clearPageError(`gone:${agent.id}`);
       }
@@ -2586,6 +2585,8 @@ function createStore(api: PaseoApi): TaskStore {
         }
       }
       updateRecord(agent, payload.project ?? null);
+      const entry = entries.get(agent.id);
+      if (entry?.agent === agent) liveSources.set(entry, sourceKey);
       // Held by no other list, it goes; a done list that serves (landed or
       // still to answer) carries the same update and takes the task (it goes
       // there, not off the board and back). One that fails or is lost lets
