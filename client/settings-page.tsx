@@ -68,7 +68,8 @@ import { SETTINGS_STRINGS, type SettingsStrings } from "./i18n/settings-page-str
 import { describeMonoSource } from "./settings-mono-source";
 import { ProviderLogo, providerBrand } from "./components/provider-logo";
 import { tildePath } from "./tasks/cards/format";
-import { releaseNotesMarkdown } from "./release-notes";
+import { ReleaseDetailsButton } from "./release-details";
+import { releaseNotesBody, releaseNotesMarkdown } from "./release-notes";
 import { selectionColorProps } from "./components/text-selection";
 
 /** What the settings page says about the daemon store, or null when all is well. */
@@ -798,7 +799,7 @@ function VersionSection({ look, language, version, performanceLog, autoUpdateChe
     <SettingRow title={t.versionAutoCheck} description={t.versionAutoCheckDescription} first look={look}
       control={<Toggle value={autoUpdateCheck} onChange={(autoUpdateCheck) => updateEnhancerPreferences({ autoUpdateCheck })} label={t.versionAutoCheck} look={look} />} />
     <SettingRow title={t.versionInfo} description={description} look={look}
-      control={<PlainButton label={state.state === "checking" || state.state === "starting" ? t.versionChecking : t.versionCheck} updateBadge={updateAvailable} disabled={state.state === "checking" || state.state === "starting"} loading={state.state === "checking" || state.state === "starting"} onPress={() => { void run(); }} look={look} />} />
+      control={<PlainButton label={state.state === "checking" || state.state === "starting" ? t.versionChecking : t.versionCheck} disabled={state.state === "checking" || state.state === "starting"} loading={state.state === "checking" || state.state === "starting"} onPress={() => { void run(); }} look={look} />} />
     <SettingRow title={t.performanceLog} description={t.performanceLogDescription} look={look}
       control={<Toggle value={performanceLog} onChange={(performanceLog) => updateEnhancerPreferences({ performanceLog })} label={t.performanceLog} look={look} />} />
   </Section>
@@ -826,7 +827,8 @@ function VersionSection({ look, language, version, performanceLog, autoUpdateChe
       {state.notes.status === "available"
         ? <View style={{ gap: space.lg }}>
             {state.notes.releases.map((release) => <View key={release.version} testID={`release-notes-${release.version}`}>
-              <MarkdownView text={releaseNotesMarkdown(release, language)} tokens={look.tokens} variant="document" compact={look.compact} blockSelection={false} />
+              {release.details ? <ReleaseDetailsButton version={release.version} details={release.details} language={language} colors={look.tokens} /> : null}
+              <MarkdownView text={release.details ? releaseNotesBody(release, language) : releaseNotesMarkdown(release, language)} tokens={look.tokens} variant="document" compact={look.compact} blockSelection={false} />
             </View>)}
           </View>
         : <Text style={[styles.rowNote, settingsTextStyle(look.tokens, -1), { color: look.tokens.foregroundMuted, fontFamily: look.tokens.fontUi }]}>
@@ -848,7 +850,7 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
   const version = useVersionCheck(host.id);
   const knownUpdate = useKnownPluginUpdate(host.id);
   const agents = useAgentUpdates(host.id);
-  const updateAvailable = knownUpdate || hasAgentUpdate(agents.state);
+  const updateAvailable = hasAgentUpdate(agents.state);
   // The settings screen reads (and, through the store, saves) the daemon
   // record itself, so it works with no chat open.
   const sync = usePreferenceSettings();

@@ -845,7 +845,7 @@ it("shows the latest release notes even when the installation is up to date", as
 
 const markdownNotes = {
   status: "available" as const, releases: [
-    { version: "1.7.0", zh: ["纯文本说明"], en: ["Plain note"], markdown: {
+    { version: "1.7.0", details: { summary: { zh: "摘要", en: "Summary" }, subtitle: { zh: "要求", en: "Requirements" }, sections: [{ title: { zh: "对话", en: "Chat" }, body: { zh: "回复", en: "Reply" }, images: [] }] }, zh: ["纯文本说明"], en: ["Plain note"], markdown: {
       zh: "- 新增翻译。\n\n### 补充致谢\n\n感谢此前的贡献：\n\n- 渲染 `ui` 代码块 ([#19](https://github.com/RoundRedDot/better-paseo/pull/19) BY [@HybridRbt](https://github.com/HybridRbt))。",
       en: "- Adds translation.\n\n### Contributor acknowledgments\n\nThanks for earlier work:\n\n- Render `ui` code blocks ([#19](https://github.com/RoundRedDot/better-paseo/pull/19) BY [@HybridRbt](https://github.com/HybridRbt))." } },
     { version: "1.6.0", zh: ["时间线", "简洁：只保留对话和结果。"], en: ["Timeline", "Simple: keeps only conversation and results."] },
@@ -869,6 +869,11 @@ it.each(["en", "zh"] as const)("renders %s release notes as Markdown grouped by 
   const zh = language === "zh";
   const latest = r.root.findByProps({ testID: "release-notes-1.7.0" });
   const older = r.root.findByProps({ testID: "release-notes-1.6.0" });
+  expect(byTestID(r, "release-details-1.6.0")).toHaveLength(0);
+  act(() => byTestID(r, "release-details-1.7.0")[0]!.props.onPress());
+  expect(textOf(r.root)).toContain(zh ? "要求" : "Requirements");
+  act(() => byTestID(r, "release-close")[0]!.props.onPress());
+  expect(byTestID(r, "release-reader")).toHaveLength(0);
   for (const text of ["1.7.0", zh ? "补充致谢" : "Contributor acknowledgments", zh ? "感谢此前的贡献：" : "Thanks for earlier work:", "#19", "@HybridRbt"]) expect(textOf(latest)).toContain(text);
   expect(textOf(latest)).not.toContain("`");
   expect(textOf(latest)).not.toContain("](");
@@ -906,7 +911,8 @@ it("updates an open settings page after an automatic check finishes", async () =
     await act(async () => { r = TestRenderer.create(React.createElement(BetterPaseoSettingsPage, { theme: theme as never, layout: { platform: "web", compact: false } as never, host: {} as never })); });
     expect(byTestID(r!, "update-badge")).toHaveLength(0);
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-    expect(byTestID(r!, "update-badge")).toHaveLength(1);
+    expect(byTestID(r!, "update-badge")).toHaveLength(0);
+    expect(textOf(r!.root)).toContain(SETTINGS_STRINGS.en.versionNewAvailable);
   } finally {
     act(() => r?.unmount());
     vi.useRealTimers();
@@ -998,7 +1004,7 @@ it("shows the revision and an explanation when the version map is unavailable", 
 it.each([
   "git",
   "registry",
-] as const)("shows the update badge and copies the update command for %s", async (source) => {
+] as const)("omits plugin badges and copies the update command for %s", async (source) => {
   const command = "paseo plugin update better-paseo";
   makeSettings();
   setSettingsTab("display");
@@ -1007,7 +1013,7 @@ it.each([
   state.rpc.mockResolvedValue({ state: "done", source, current: "1".repeat(40), latest: "2".repeat(40), matches: false, checkedAt: 1, versions: { status: "available", current: "1.0.1", latest: "1.1.1", currentBuild: 202610311637, latestBuild: 202610311700 }, notes: { status: "missing" } });
   let r!: Renderer;
   await act(async () => { r = TestRenderer.create(React.createElement(BetterPaseoSettingsPage, { theme: theme as never, layout: { platform: "ios", compact: true } as never, host: {} as never })); });
-  expect(byTestID(r, "update-badge")).toHaveLength(1);
+  expect(byTestID(r, "update-badge")).toHaveLength(0);
   await act(async () => { radio(r, SETTINGS_STRINGS.en.tabsLabel, SETTINGS_STRINGS.en.tabVersion).props.onPress(); });
   expect(r.root.findAllByType(Section).map((section) => section.props.title)).toEqual([
     SETTINGS_STRINGS.en.versionTitle,
@@ -1055,7 +1061,7 @@ it("shows an update when the directory has a newer build of the same version", a
   state.rpc.mockResolvedValue({ state: "done", source: "git", current: "1".repeat(40), latest: "2".repeat(40), matches: false, checkedAt: 1, versions: { status: "available", current: "1.0.1", latest: "1.0.1", currentBuild: 202610311637, latestBuild: 202610311700 }, notes: { status: "missing" } });
   let r!: Renderer;
   await act(async () => { r = TestRenderer.create(React.createElement(BetterPaseoSettingsPage, { theme: theme as never, layout: { platform: "web", compact: false } as never, host: {} as never })); });
-  expect(byTestID(r, "update-badge")).toHaveLength(1);
+  expect(byTestID(r, "update-badge")).toHaveLength(0);
   expect(button(r, "Copy update command")).toBeTruthy();
   act(() => r.unmount());
 });
@@ -1155,18 +1161,18 @@ it("retains confirmed plugin and agent dots through rechecks and transport error
   let r!: Renderer;
   try {
     await act(async () => { r = TestRenderer.create(React.createElement(BetterPaseoSettingsPage, { theme: theme as never, layout: { platform: "web", compact: false }, host: { id: "retain-host", label: "Retain" } })); });
-    expect(byTestID(r, "version-item-update-dot")).toHaveLength(2);
+    expect(byTestID(r, "version-item-update-dot")).toHaveLength(1);
     act(() => byTestID(r, "agent-version-toggle-codex")[0]!.props.onPress());
     expect(textOf(r.root)).toContain(SETTINGS_STRINGS.en.agentIssues.npm_runtime_unverified);
     state.rpc.mockResolvedValue({ state: "checking" });
     state.agents.mockResolvedValue({ state: "checking", entries: [], error: null });
     await act(async () => { button(r, "Check for updates").props.onPress(); button(r, "Check agent updates").props.onPress(); });
-    expect(byTestID(r, "version-item-update-dot")).toHaveLength(2);
+    expect(byTestID(r, "version-item-update-dot")).toHaveLength(1);
     expect(byTestID(r, "update-badge")).toHaveLength(1);
     state.rpc.mockRejectedValue(new Error("PRIVATE_DIAGNOSTIC"));
     state.agents.mockRejectedValue(new Error("PRIVATE_DIAGNOSTIC"));
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
-    expect(byTestID(r, "version-item-update-dot")).toHaveLength(2);
+    expect(byTestID(r, "version-item-update-dot")).toHaveLength(1);
     expect(textOf(r.root)).not.toContain("PRIVATE_DIAGNOSTIC");
     state.rpc.mockResolvedValue({ ...installed, matches: true });
     state.agents.mockResolvedValue({ state: "done", entries: [{ ...row, status: "current", updateAvailable: false }], error: null });

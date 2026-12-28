@@ -30,7 +30,7 @@ import { FullConversationSwitch, SearchInput } from "./search-loading";
 import { SearchCoverageItems } from "./search-coverage";
 import { tasksSettingsOpener } from "./enabled";
 import { bindBoardRefreshShortcut } from "../../web";
-import { useUpdateIndicator } from "./update-indicator";
+import { desktopUpdateSurface, useUpdateIndicator } from "./update-indicator";
 import { SETTINGS_STRINGS } from "../../i18n/settings-page-strings";
 import { useTasksLanguage } from "../i18n";
 import { TASK_TOOLBAR_METRICS } from "../toolbar-metrics";
@@ -166,7 +166,7 @@ function DesktopToolbarView(props: {
   const searchWidth = Math.min(props.laneWidth + toolbarButtonSize(scale) + 8, actionWidth - toolbarButtonSize(scale) - 8 - (chips.length ? 8 : 0));
   const searchFits = searchWidth >= 140 * Math.max(1, scale) + toolbarButtonSize(scale) + 8;
   const openSettings = tasksSettingsOpener();
-  const updateAvailable = useUpdateIndicator(board.hostId, board.visible);
+  const updateAvailable = useUpdateIndicator(board.hostId, board.visible, desktopUpdateSurface());
   const updateLabel = SETTINGS_STRINGS[useTasksLanguage()].versionBadge;
   const actionCount = (props.filters ? 5 : 1) + Number(!!props.sidebar);
   const compactActions = actionWidth > 0 && actionWidth < actionCount * roundButtonSize(scale) + (1 + Number(!!props.sidebar) + 2 * Number(!!props.filters)) * (toolbarButtonSize(scale) - roundButtonSize(scale)) + (actionCount - 1) * TOOLBAR_GAP;

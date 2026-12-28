@@ -26,7 +26,7 @@ vi.mock("../../client/tasks/board/details-sidebar", async (importOriginal) => ({
     return null;
   },
 }));
-vi.mock("../../client/tasks/board/update-indicator", () => ({ useUpdateIndicator: () => false }));
+vi.mock("../../client/tasks/board/update-indicator", () => ({ useUpdateIndicator: () => false, desktopUpdateSurface: () => false, usePendingRelease: () => undefined }));
 vi.mock("../../client/tasks/cards/card-hints", () => ({ BoardTips: () => null, tipProps: () => ({}) }));
 
 import { DEFAULT_TASKS_SETTINGS } from "../../shared/tasks-settings";

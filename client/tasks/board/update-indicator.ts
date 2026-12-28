@@ -1,38 +1,56 @@
+import { Platform } from "react-native";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useRpc } from "../../debug/use-rpc";
-import { hasUpdate, updateCheckRpc, type UpdateCheckState } from "../../../shared/update-check";
+import { hasUpdate, updateCheckRpc, type ReleaseDetails, type UpdateCheckState } from "../../../shared/update-check";
 import { hasAgentUpdate } from "../../../shared/agent-updates";
 import { useAgentUpdates } from "../../agent-updates";
 
-const updates = new Map<string, boolean>();
+type Available = { version: string; build: number; details?: ReleaseDetails };
+const updates = new Map<string, Available>();
+const dismissed = new Map<string, number>();
 const listeners = new Set<() => void>();
 
-export function resetUpdateIndicatorsForTests() { updates.clear(); }
+export function resetUpdateIndicatorsForTests() { updates.clear(); dismissed.clear(); }
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
 
-function apply(hostId: string, value: boolean) {
-  if ((updates.get(hostId) ?? false) === value) return;
-  updates.set(hostId, value);
+function apply(hostId: string, value: Available | undefined) {
+  if (value) updates.set(hostId, value);
+  else if (!updates.delete(hostId)) return;
   for (const listener of listeners) listener();
 }
 
+export function dismissRelease(hostId: string, build: number) {
+  dismissed.set(hostId, build);
+  for (const listener of listeners) listener();
+}
+
+export function usePendingRelease(hostId: string) {
+  return useSyncExternalStore(subscribe, () => {
+    const update = updates.get(hostId);
+    return update && update.build !== dismissed.get(hostId) ? update : undefined;
+  }, () => undefined);
+}
+
 export function recordPluginUpdate(hostId: string, state: UpdateCheckState) {
-  if (state.state === "local" || state.state === "unsupported") return apply(hostId, false);
+  if (state.state === "local" || state.state === "unsupported") return apply(hostId, undefined);
   if (state.state !== "done") return;
-  if (state.matches) return apply(hostId, false);
+  if (state.matches) return apply(hostId, undefined);
   if (state.versions.status !== "available" || state.versions.current === null || state.versions.latest === null || state.versions.currentBuild === null || state.versions.latestBuild === null) return;
-  apply(hostId, hasUpdate(state));
+  if (!hasUpdate(state)) return apply(hostId, undefined);
+  const { latest: version, latestBuild: build } = state.versions;
+  const release = state.notes.status === "available" ? state.notes.releases.find(item => item.version === version) : undefined;
+  apply(hostId, { version, build, details: release?.details });
 }
 
 export function useKnownPluginUpdate(hostId: string) {
-  return useSyncExternalStore(subscribe, () => updates.get(hostId) ?? false, () => false);
+  return useSyncExternalStore(subscribe, () => updates.has(hostId), () => false);
 }
 
-/** An open board observes the selected host on desktop and phone. */
+/** Only the desktop board polls for plugin updates. */
 export function usePluginUpdateIndicator(hostId: string, visible: boolean): boolean {
   const check = useRpc(updateCheckRpc);
   const latest = useRef(check);
@@ -59,8 +77,15 @@ export function usePluginUpdateIndicator(hostId: string, visible: boolean): bool
   return update;
 }
 
-export function useUpdateIndicator(hostId: string, visible: boolean): boolean {
+export function desktopUpdateSurface(): boolean {
+  if (Platform.OS !== "web") return false;
+  if (typeof navigator === "undefined") return true;
+  return !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+    && !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
+export function useUpdateIndicator(hostId: string, visible: boolean, desktop = false): boolean {
   const agents = useAgentUpdates(hostId, visible);
-  const update = usePluginUpdateIndicator(hostId, visible);
-  return update || hasAgentUpdate(agents.state);
+  const update = usePluginUpdateIndicator(hostId, visible && desktop);
+  return (desktop && update) || hasAgentUpdate(agents.state);
 }

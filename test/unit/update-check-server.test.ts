@@ -60,16 +60,18 @@ describe("market update check", () => {
 
   it("selects the most recent notes snapshot at or before the market build", async () => {
     const connect = vi.fn(async () => ({ listPlugins: async () => plugins, close: async () => {} }) as never);
+    const text = { zh: "图文", en: "Details" };
+    const details = { subtitle: text, summary: text, sections: [{ title: text, body: text, images: [{ file: "example.png", width: 100, height: 50, alt: text }] }] };
     const fetchVersion = (async (url: string | URL | Request) => String(url).includes("plugins.paseo.sh") ? market() : String(url).endsWith("versions.json")
       ? new Response(JSON.stringify({ releases: [{ hash: latest, version: "1.2.0", build: 202611032055 }] }))
       : new Response(JSON.stringify({ versionNotes: [
         { version: "1.2.0", build: 202611032000, zh: ["旧说明"], en: ["Old"] },
-        { version: "1.2.0", build: 202611032055, zh: ["旧说明", "新说明"], en: ["Old", "New"] },
+        { version: "1.2.0", build: 202611032055, zh: ["旧说明", "新说明"], en: ["Old", "New"], details },
         { version: "1.2.0", build: 202611040115, zh: ["后续"], en: ["Later"] },
       ] }))) as typeof fetch;
     const check = createUpdateCheck({ fetchVersion, connect });
     check("check");
-    expect(await finish(check)).toMatchObject({ notes: { status: "available", releases: [{ version: "1.2.0", zh: ["旧说明", "新说明"], en: ["Old", "New"] }] } });
+    expect(await finish(check)).toMatchObject({ notes: { status: "available", releases: [{ version: "1.2.0", zh: ["旧说明", "新说明"], en: ["Old", "New"], details }] } });
   });
 
   it("passes the published Markdown through and keeps plain snapshots plain", async () => {

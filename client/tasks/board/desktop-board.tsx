@@ -10,6 +10,7 @@ import { LANE_ORDER, LANE_STATUS, hostKeyOf, isHistoryLane, openOnHost, searchMe
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { HAIRLINE, MOTION, PANEL_RADIUS, boardPalette } from "./board-style";
+import { BoardReleaseNotice } from "./release-notice";
 import { BoardEmptyState } from "./empty-state";
 import { LANE_EMPTY_ICON } from "./strings";
 import { LANE_SCROLLBAR_WIDTH, laneScrollProps, useLaneScrollbar } from "./lane-scrollbar";
@@ -998,6 +999,9 @@ export function DesktopBoard(props: {
         />
       ) : null}
       {touch ? <BoardNoticeBanner notice={live.notice} theme={theme} onDismiss={live.dismissNotice} testID="tablet-board-notice" bottom={16 + (sheetRoom > 0 ? sheetRoom : hostBottomInset)} /> : null}
+      {!touch && live.visible && !menu && !filtersOpen && !floating && !(open && selection.id !== null) ? (
+        <BoardReleaseNotice key={hostId} hostId={hostId} language={live.language} colors={colors} />
+      ) : null}
       <BoardTips root={rootRef} theme={theme} color={colors.foreground} />
     </View>
   );

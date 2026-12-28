@@ -1429,6 +1429,13 @@ describe("Tasks search coverage and centred toolbar", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     await act(async () => { renderer = TestRenderer.create(screen(false)); });
     layOut(1600);
+    act(() => updateEnhancerPreferences({ autoUpdateCheck: false }));
+    expect(hostsById("board-release-notice")).toHaveLength(0);
+    act(() => updateEnhancerPreferences({ autoUpdateCheck: true }));
+    expect(hostsById("board-release-notice")).toHaveLength(1);
+    act(() => hostsById("release-later")[0]!.props.onPress());
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(hostsById("board-release-notice")).toHaveLength(0);
     expect(hostsById("desktop-more-update-dot")).toHaveLength(1);
     act(() => hostsById("desktop-toolbar-more")[0]!.props.onPress());
     expect(hostsById("desktop-settings-update-dot")).toHaveLength(1);
