@@ -21,8 +21,8 @@
  * unclosed math block (this engine lexes `$$ … $$` as one block token, so a
  * stray `$$` in prose must not swallow the blocks after it); no `Array.at`.
  */
-import type { Token } from "../../vendor/marked";
-import { directiveModeOf, lexBlockTokens, type DirectiveMode } from "./lex";
+import type { Links, Token } from "../../vendor/marked";
+import { directiveModeOf, lexMessage, type DirectiveMode } from "./lex";
 import { directiveChanged } from "./codex";
 import { hasUnclosedBracketMath } from "./math";
 
@@ -34,8 +34,9 @@ const footnoteDefinitionPattern = /\[\^[\w-]{1,200}\]:/;
 const openingTagPattern = /<([A-Za-z][\w:-]*)[\s>/]/;
 // Link definitions live on the lexer instance: lexing the tail alone does not
 // see definitions from earlier blocks, so a document that has any is never
-// reused incrementally. 0-3 leading spaces (4+ is indented code).
-const linkDefinitionPattern = /^ {0,3}\[[^\]]+\]:/m;
+// reused incrementally. One inside a quote or a list counts too; matching the
+// same text in indented code only costs the reuse.
+const linkDefinitionPattern = /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*\[(?:\\[\s\S]|[^\\\]])+\]:/m;
 const lineEndingPattern = /\r\n|\r/g;
 
 const voidElements: Record<string, true> = {
@@ -276,6 +277,8 @@ function countDoubleDollars(str: string): number {
 export interface BlockCache {
   input: string;
   blocks: string[];
+  /** The message's link definitions: a block lexed on its own sees only those inside it. */
+  links: Links;
   mode: DirectiveMode;
   /**
    * How many leading blocks have been checked to sit at their expected offsets
@@ -290,7 +293,7 @@ export interface BlockCache {
 }
 
 export function createBlockCache(): BlockCache {
-  return { input: "", blocks: [], mode: "codex", verifiedCount: 0, verifiedLength: 0, primed: false };
+  return { input: "", blocks: [], links: {}, mode: "codex", verifiedCount: 0, verifiedLength: 0, primed: false };
 }
 
 const blankLineEnding = "\n\n";
@@ -507,16 +510,24 @@ function reuse(previous: BlockCache, input: string, mode: DirectiveMode): BlockC
   }
   if (verifiedCount !== stableCount) return null;
 
-  const tail = mergeTokensIntoBlocks(lexBlockTokens(input.slice(verifiedLength), mode)).map(copyString);
+  // No definition anywhere in the input (checked above), so the tail's links are the message's.
+  const { tokens, links } = lexMessage(input.slice(verifiedLength), mode);
+  const tail = mergeTokensIntoBlocks(tokens).map(copyString);
   return {
     input,
     mode,
     // The same string instances for stable blocks, so memo by value is free.
     blocks: previous.blocks.slice(0, stableCount).concat(tail),
+    links,
     verifiedCount,
     verifiedLength,
     primed: true,
   };
+}
+
+function splitWhole(input: string, mode: DirectiveMode): BlockCache {
+  const { tokens, links } = lexMessage(input, mode);
+  return { input, mode, blocks: mergeTokensIntoBlocks(tokens).map(copyString), links, verifiedCount: 0, verifiedLength: 0, primed: true };
 }
 
 /**
@@ -529,23 +540,19 @@ export function splitBlocks(markdown: string, cache?: BlockCache, codex: boolean
   if (cache === undefined) return splitBlockTokens(markdown, mode).blocks;
   // Footnote references and definitions must share one tree.
   if (footnoteReferencePattern.test(markdown) || footnoteDefinitionPattern.test(markdown)) {
+    cache.links = {};
+    cache.primed = false;
     return [markdown];
   }
 
   const input = markdown.includes("\r") ? markdown.replace(lineEndingPattern, "\n") : markdown;
   if (cache.primed && cache.mode === mode && cache.input === input) return cache.blocks;
 
-  const next = reuse(cache, input, mode) ?? {
-    input,
-    mode,
-    blocks: mergeTokensIntoBlocks(lexBlockTokens(input, mode)).map(copyString),
-    verifiedCount: 0,
-    verifiedLength: 0,
-    primed: true,
-  };
+  const next = reuse(cache, input, mode) ?? splitWhole(input, mode);
   cache.input = next.input;
   cache.mode = mode;
   cache.blocks = next.blocks;
+  cache.links = next.links;
   cache.verifiedCount = next.verifiedCount;
   cache.verifiedLength = next.verifiedLength;
   cache.primed = true;
@@ -562,6 +569,6 @@ export function splitBlockTokens(markdown: string, codex: boolean | DirectiveMod
     return { blocks: [markdown], tokens: null };
   }
   const input = markdown.includes("\r") ? markdown.replace(lineEndingPattern, "\n") : markdown;
-  const tokens = lexBlockTokens(input, codex);
+  const { tokens } = lexMessage(input, codex);
   return { blocks: mergeTokensIntoBlocks(tokens), tokens };
 }
