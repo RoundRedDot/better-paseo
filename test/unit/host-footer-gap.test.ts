@@ -5,7 +5,7 @@ import "./helpers/quiet-renderer";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 
-import { MAX_CORRECTION, hostFooterGap, useHostFooterGapCorrection } from "../../client/components/host-footer-gap";
+import { MAX_CORRECTION, hostFooterGap, isImmediatelyBeforeHostFooter, useHostFooterGapCorrection } from "../../client/components/host-footer-gap";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -80,6 +80,19 @@ describe("hostFooterGap", () => {
     const hidden: Fake = { ...ours, height: 0 };
     const off = page([row, hidden, host]);
     expect(hostFooterGap(off.node(hidden), off.doc)).toBeNull();
+  });
+
+  it("detects when a visible row sits immediately before plugin-chat-footer-items or turn-footer (#159)", () => {
+    const row: Fake = { id: "row", top: 0, height: 40, isRow: true };
+    const card: Fake = { id: "card", top: 0, height: 40, row };
+    const items: Fake = { id: "items", top: 44, height: 24, testId: "plugin-chat-footer-items" };
+    const host: Fake = { id: "host", top: 72, height: 32, testId: "turn-footer" };
+    const direct = page([row, card, items, host]);
+    expect(isImmediatelyBeforeHostFooter(direct.node(card), direct.doc)).toBe(true);
+    const nextRow: Fake = { id: "next", top: 56, height: 40, isRow: true };
+    const withBetween = page([row, card, nextRow, items, host]);
+    expect(isImmediatelyBeforeHostFooter(withBetween.node(card), withBetween.doc)).toBe(false);
+    expect(isImmediatelyBeforeHostFooter(null, direct.doc)).toBe(false);
   });
 });
 

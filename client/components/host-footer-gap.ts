@@ -69,6 +69,24 @@ export function hostFooterGap(node: Element, doc: { querySelectorAll(selector: s
 }
 
 /**
+ * True on web when `view` is a visible DOM element with no visible
+ * `[data-history-row-id]` between it and the chat footer (`turn-footer` or
+ * `plugin-chat-footer-items`). Such a row is physically last in Paseo's
+ * stream, so Paseo applies `gapBelow = 0` and `-12px` compensation must not
+ * pull the footer up into the card.
+ */
+export function isImmediatelyBeforeHostFooter(
+  view: unknown,
+  doc?: { querySelectorAll(selector: string): ArrayLike<Element> },
+): boolean {
+  const targetDoc = doc ?? (Platform.OS === "web" && typeof document !== "undefined" ? (document as unknown as { querySelectorAll(selector: string): ArrayLike<Element> }) : null);
+  if (!targetDoc || !view || typeof view !== "object") return false;
+  const node = view as Partial<Element>;
+  if (typeof node.getBoundingClientRect !== "function" || typeof node.compareDocumentPosition !== "function") return false;
+  return hostFooterGap(node as Element, targetDoc) !== null;
+}
+
+/**
  * The extra bottom margin that brings the host's footer to `target` under the
  * row at `ref`, kept current as the row lays out (`check` from its
  * `onLayout`). Always 0 off web or while `active` is false.

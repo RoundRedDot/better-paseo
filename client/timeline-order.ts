@@ -3,6 +3,7 @@ import type { ToolCallView } from "./tools/classify";
 import { pairCodexQuestions } from "./tools/codex-questions";
 import { groupAdjacentTools, toolGroupKey } from "./tools/group";
 import { hostStacksRows, noteRowGap } from "./host-row-gap";
+import { isImmediatelyBeforeHostFooter } from "./components/host-footer-gap";
 
 /**
  * What kind of plugin item sits where in the timeline.
@@ -88,6 +89,8 @@ interface Entry {
   questionGroup?: readonly ToolCallView[];
   /** Where the item is drawn, in the window; null when unknown. */
   measure?: () => ViewBox | null;
+  /** The mounted host view when available (used for web DOM footer-order checks). */
+  view?: () => unknown;
   tool?: ToolCallView;
   /**
    * Found below another row of its call in the same column (`hostDuplicates`).
@@ -855,7 +858,8 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
       const key = member.callId ?? member.settledKey;
       if (key !== undefined) own.add(key);
     }
-    run.anythingBelow = lowest.at < newestAt! || settledAfter(timeline.agentId, lowest.at, own);
+    const hasSettledAfter = settledAfter(timeline.agentId, lowest.at, own);
+    run.anythingBelow = lowest.at < newestAt! || hasSettledAfter;
     if (!run.anythingBelow && lowest.callId !== undefined) {
       const ties = lowest.settledKey === undefined ? callTies : settledTies;
       const same = ties.byKey.get(tieKey(lowest)!);
@@ -870,6 +874,35 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
           // Unlike the timeline cache, keep a failed measurement for this rebuild only.
           if (lowestKey === undefined) lowestKey = lowestTiedKey(timeline, lowest.at);
           run.anythingBelow = lowestKey === null || !own.some((entry) => tieKey(entry) === lowestKey);
+        }
+      }
+    }
+    // Issue #159: parallel/overlapping tool updates can give an earlier row a
+    // newer timestamp than the physically last tool row, or a stale settled
+    // high-water mark can outlive an unmounted row. When this run sits directly
+    // above the host chat footer in the DOM (no visible stream row between), or
+    // every mounted entry with a newer timestamp sits physically above this row
+    // in the same column, do not apply -12px compensation.
+    if (run.anythingBelow) {
+      const head = run.members[0]!;
+      if (isImmediatelyBeforeHostFooter(head.view?.())) {
+        run.anythingBelow = false;
+      } else if (!hasSettledAfter) {
+        const headBox = head.measure?.();
+        if (headBox && headBox.height > 0) {
+          const ownEntries = new Set<Entry>(run.members.flatMap((member) => [member, ...(copies.get(member) ?? [])]));
+          let newerCount = 0;
+          let allPhysicallyAbove = true;
+          for (const entry of ordered) {
+            if (ownEntries.has(entry) || entry.at <= lowest.at) continue;
+            newerCount++;
+            const box = entry.measure?.();
+            if (!box || box.height <= 0 || !sharesColumn(box, headBox) || box.top + box.height > headBox.top + 1) {
+              allPhysicallyAbove = false;
+              break;
+            }
+          }
+          if (newerCount > 0 && allPhysicallyAbove) run.anythingBelow = false;
         }
       }
     }
@@ -1066,6 +1099,7 @@ export function useTimelineToolGroup(
     callId: tool.callId,
     stamp,
     measure: view ? () => viewBox(view.current) : undefined,
+    view: view ? () => view.current : undefined,
   }), [agentId, at]);
   const single = useMemo(() => [tool], [tool]);
   useLayoutEffect(() => addEntry(agentId, entry), [agentId, entry]);

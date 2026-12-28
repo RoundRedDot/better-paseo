@@ -640,3 +640,17 @@ it("uses structured Codex answers instead of inferring labels from comma-separat
     await act(async () => unmount());
   }
 });
+
+it("clears anythingBelow when a newer-timestamped parallel tool row sits physically above the last tool row (#159)", async () => {
+  const { snapshots, unmount } = await mountTools("parallel-timestamp-inversion", [
+    // Earlier row physically (top: 100), but got a later timestamp (at: 300) from a tool update.
+    { key: "upper", callId: "call-upper", at: 300, box: { left: 0, top: 100, width: 500, height: 40 } },
+    // Physically last row (top: 200), but pinned an earlier arrival timestamp (at: 200).
+    { key: "lower", callId: "call-lower", at: 200, box: { left: 0, top: 200, width: 500, height: 40 } },
+  ]);
+  try {
+    expect(snapshots.get("lower")?.anythingBelow).toBe(false);
+  } finally {
+    await act(async () => unmount());
+  }
+});
