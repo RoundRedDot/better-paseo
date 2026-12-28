@@ -36,7 +36,7 @@ const openingTagPattern = /<([A-Za-z][\w:-]*)[\s>/]/;
 // see definitions from earlier blocks, so a document that has any is never
 // reused incrementally. One inside a quote or a list counts too; matching the
 // same text in indented code only costs the reuse.
-const linkDefinitionPattern = /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*\[(?:\\[\s\S]|[^\\\]])+\]:/m;
+export const linkDefinitionPattern = /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*\[(?:\\[\s\S]|[^\\\]])+\]:/m;
 const lineEndingPattern = /\r\n|\r/g;
 
 const voidElements: Record<string, true> = {

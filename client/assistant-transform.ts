@@ -1,5 +1,5 @@
 import { isAssistantPlaceholder, isSystemErrorReply } from "./assistant-text";
-import { splitBlockTokens } from "./components/markdown/blocks";
+import { linkDefinitionPattern, splitBlockTokens } from "./components/markdown/blocks";
 import { replyImagePaths } from "./components/markdown/render/local-path";
 import { parseSystemEnvelope } from "./system-envelope";
 import { lexBlockTokens } from "./components/markdown/lex";
@@ -148,7 +148,7 @@ export function assistantRows(text: string, phase: string) {
   if (isAssistantPlaceholder(text)) return [];
   // Definitions and their references share a lexer context, as do system cards.
   const blocks = phase === "complete" && text.length > 16_384 &&
-    !/^ {0,3}\[[^\]]+\]:/m.test(text) && !parseSystemEnvelope(text) && !isSystemErrorReply(text)
+    !linkDefinitionPattern.test(text) && !parseSystemEnvelope(text) && !isSystemErrorReply(text)
     ? historyRows(text) : [{ text }];
   const imagePaths = blocks.length > 1 ? [...replyImagePaths(text, true)] : [];
   return blocks.map((block, index) => ({

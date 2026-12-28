@@ -25,6 +25,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
 import "./helpers/quiet-renderer";
 import TestRenderer, { act } from "react-test-renderer";
 import { createBlockCache, splitBlocks } from "../../client/components/markdown/blocks";
+import { assistantRows } from "../../client/assistant-transform";
 import { blockReferences, lexBlock } from "../../client/components/markdown/lex";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
@@ -120,5 +121,17 @@ describe("reference links", () => {
     act(() => { renderer.update(render(`${body}[AC-1]: https://a.test/one\n`)); });
     expect(links(renderer)).toHaveLength(2);
     act(() => { renderer.unmount(); });
+  });
+
+  it.each([
+    ["definition inside a quote", "> [ref]: /spec.md"],
+    ["definition inside a list", "- [ref]: /spec.md"],
+    ["escaped closing bracket in label", "[a\\]b]: /spec.md"],
+  ])("keeps completed long replies (>16KB) in one host row when containing %s (I4)", (_name, definition) => {
+    const filler = "Paragraph text for a completed long assistant reply.\n\n".repeat(350);
+    const label = definition.includes("\\]") ? "[a\\]b]" : "[ref]";
+    const longReply = `${label}\n\n${filler}${definition}\n`;
+    expect(longReply.length).toBeGreaterThan(16_384);
+    expect(assistantRows(longReply, "complete")).toHaveLength(1);
   });
 });
