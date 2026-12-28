@@ -2596,9 +2596,6 @@ function createStore(api: PaseoApi): TaskStore {
     }
     if (payload.kind === "remove" && payload.agentId) {
       chaseUnheldRead(payload.agentId);
-      // Even a list with no local membership may be the last one to report
-      // an archive after an older snapshot shifted the daemon's membership.
-      if (staleChecked.has(payload.agentId) && entries.has(payload.agentId)) checkGone(payload.agentId);
       // Only one it held as waiting is news; but with the done list lost (its
       // loaded pages kept), it is the one list left to hear that a settled
       // task the board shows went (archived, deleted): read it by id.
@@ -2607,7 +2604,9 @@ function createStore(api: PaseoApi): TaskStore {
         if (shown && doneConsumers > 0 && !servingList(DONE_SUBSCRIPTION) && shown.status !== "running" && shown.status !== "initializing"
           && !sourceMembers.get(STATUS_KEY)?.has(payload.agentId) && !sourceMembers.get(ATTENTION_KEY)?.has(payload.agentId)) {
           confirmAgent(payload.agentId);
+          return;
         }
+        checkRemovedCard(payload.agentId, sourceKey, false);
         return;
       }
       // The daemon sends a remove to every list that told of the agent and no
@@ -2655,13 +2654,17 @@ function createStore(api: PaseoApi): TaskStore {
           requireConfirm(id);
         }
       }
-      const id = payload.agentId;
-      if (!entries.has(id) || heldByLiveList(id)) return;
-      // A paged-in card still gets its own done-list remove. Without that
-      // subscription, another list's remove may be the only archive signal.
-      if (!wasMember && sourceKey !== DONE_SUBSCRIPTION && subscriptions.has(DONE_SUBSCRIPTION) && hasDonePageMember(id)) return;
-      checkGone(id);
+      checkRemovedCard(payload.agentId, sourceKey, Boolean(wasMember));
     }
+  }
+
+  function checkRemovedCard(id: string, sourceKey: string, wasMember: boolean) {
+    if (!entries.has(id) || heldByLiveList(id)) return;
+    // A paged-in card still gets its own done-list remove. Without that
+    // subscription, another list's remove may be the only archive signal.
+    if (!wasMember && sourceKey !== DONE_SUBSCRIPTION && subscriptions.has(DONE_SUBSCRIPTION)
+      && !staleChecked.has(id) && hasDonePageMember(id)) return;
+    checkGone(id);
   }
 
   // An agent can leave one subscription before another sends its new state.

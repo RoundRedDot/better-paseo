@@ -6597,6 +6597,27 @@ describe("Tasks data store", () => {
       }
     });
 
+    it("checks a paged waiting remove while the sidebar status subscription is lost", async () => {
+      const runner = activeAgent("runner", { status: "running", updatedAt: recentIso(10_000) });
+      const fake = createFakePaseo({ agents: [runner, ...settledPageOverflow()], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const ready = fake.holdReady();
+      try {
+        await act(async () => { fake.failAgentResubscribeWhere(isStatusList); });
+        expect(counts.current.running).toBe(1);
+        await act(async () => {
+          fake.upsertAgent({ ...runner, status: "idle", archivedAt: recentIso(0), updatedAt: recentIso(0) });
+          await vi.advanceTimersByTimeAsync(1_100);
+        });
+        expect(counts.current.running).toBe(0);
+      } finally {
+        ready();
+        vi.useRealTimers();
+        counts.unmount();
+      }
+    });
+
     it.each(["first read", "last retry"] as const)("checks again when a paged waiting subscription reports an archive during the %s", async (stage) => {
       const task = activeAgent("a", { status: "running", updatedAt: recentIso(30_000) });
       const idle = Array.from({ length: 205 }, (_, i) => activeAgent(`idle-${i}`, { status: "idle" }));
