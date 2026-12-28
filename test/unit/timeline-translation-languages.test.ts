@@ -50,7 +50,9 @@ describe("timeline translation language catalog", () => {
     expect(findTranslationLanguage("pt")).toBeDefined();
     expect(findTranslationLanguage("mww")).toBeDefined();
     expect(findTranslationLanguage("hmn")).toBeDefined();
-    expect(findTranslationLanguage("tn")).toBeDefined();
+    expect(findTranslationLanguage("tn")).toEqual({
+      code: "tn", zhName: "茨瓦纳语", enName: "Tswana", nativeName: "Setswana",
+    });
     expect(findTranslationLanguage("otq")).toBeDefined();
     expect(findTranslationLanguage("yua")).toBeDefined();
     expect(findTranslationLanguage("jw")).toBeDefined();

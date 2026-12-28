@@ -25,7 +25,7 @@ export const TRANSLATION_LANGUAGES: readonly TranslationLanguageEntry[] = [
   { code: "az", zhName: "阿塞拜疆语", enName: "Azerbaijani", nativeName: "Azerbaijani" },
   { code: "be", zhName: "白俄罗斯语", enName: "Belarusian", nativeName: "Belarusian" },
   { code: "bg", zhName: "保加利亚语", enName: "Bulgarian", nativeName: "Bulgarian" },
-  { code: "tn", zhName: "泽纳语", enName: "Zana", nativeName: "Zana" },
+  { code: "tn", zhName: "茨瓦纳语", enName: "Tswana", nativeName: "Setswana" },
   { code: "bn", zhName: "孟加拉语", enName: "Bengali", nativeName: "Bengali" },
   { code: "bs", zhName: "波斯尼亚语", enName: "Bosnian", nativeName: "Bosnian" },
   { code: "ca", zhName: "加泰罗尼亚语", enName: "Catalan", nativeName: "Catalan" },
