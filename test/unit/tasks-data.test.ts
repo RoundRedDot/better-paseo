@@ -11881,6 +11881,28 @@ describe("Tasks data store, archived lane", () => {
     }
   });
 
+  it("checks an archive reported by the paged done list while the status subscription is lost", async () => {
+    const runner = activeAgent("runner", { status: "running", updatedAt: recentIso(10_000) });
+    const done = Array.from({ length: 60 }, (_, i) => activeAgent(`done-${i}`, { status: "idle" }));
+    const fake = createFakePaseo({ agents: [runner, ...done], workspaces: [workspace()] });
+    const mounted = await mountArchived(fake, false, "24h");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const ready = fake.holdReady();
+    try {
+      await act(async () => { fake.failAgentResubscribeWhere(isStatusList); });
+      expect(mounted.current.byId.get("runner")?.lane).toBe("running");
+      await act(async () => {
+        fake.upsertAgent({ ...runner, status: "idle", archivedAt: recentIso(0), updatedAt: recentIso(0) });
+        await vi.advanceTimersByTimeAsync(1_100);
+      });
+      expect(mounted.current.byId.has("runner")).toBe(false);
+    } finally {
+      ready();
+      vi.useRealTimers();
+      mounted.unmount();
+    }
+  });
+
   it("ignores non-member removes on paged-in done cards while still dropping archived paged-in cards", async () => {
     const done = Array.from({ length: 60 }, (_, index) =>
       activeAgent(`paged-${index}`, { status: "idle", updatedAt: recentIso(10_000 + index * 1_000) }));

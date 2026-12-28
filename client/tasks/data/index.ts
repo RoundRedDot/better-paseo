@@ -2422,10 +2422,8 @@ function createStore(api: PaseoApi): TaskStore {
   // the daemon may only send the next remove on a different subscription.
   function heldByLiveList(id: string): boolean {
     if (staleChecked.has(id)) return false;
-    return (servingList(STATUS_KEY) && Boolean(sourceMembers.get(STATUS_KEY)?.has(id)))
-      || (servingList(ATTENTION_KEY) && Boolean(sourceMembers.get(ATTENTION_KEY)?.has(id)))
-      || (servingList(WAITING_KEY) && Boolean(sourceMembers.get(WAITING_KEY)?.has(id)))
-      || (servingList(DONE_SUBSCRIPTION) && Boolean(sourceMembers.get(DONE_SUBSCRIPTION)?.has(id)));
+    return [STATUS_KEY, ATTENTION_KEY, WAITING_KEY, DONE_SUBSCRIPTION].some((key) =>
+      subscriptions.has(key) && sourceMembers.get(key)?.has(id));
   }
 
   function hasDonePageMember(id: string): boolean {
@@ -2657,11 +2655,12 @@ function createStore(api: PaseoApi): TaskStore {
           requireConfirm(id);
         }
       }
-      const removeAffectsHeld = wasMember
-        || (sourceKey === DONE_SUBSCRIPTION && (hasDonePageMember(payload.agentId) || hasActiveBackgroundChildren(payload.agentId)));
-      if (entries.has(payload.agentId) && removeAffectsHeld && !heldByLiveList(payload.agentId)) {
-        checkGone(payload.agentId);
-      }
+      const id = payload.agentId;
+      if (!entries.has(id) || heldByLiveList(id)) return;
+      // A paged-in card still gets its own done-list remove. Without that
+      // subscription, another list's remove may be the only archive signal.
+      if (!wasMember && sourceKey !== DONE_SUBSCRIPTION && subscriptions.has(DONE_SUBSCRIPTION) && hasDonePageMember(id)) return;
+      checkGone(id);
     }
   }
 
