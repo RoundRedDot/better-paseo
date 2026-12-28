@@ -13,15 +13,16 @@ import { MAX_CORRECTION, hostFooterGap, isImmediatelyBeforeHostFooter, useHostFo
 interface Fake { id: string; top: number; height: number; row?: Fake; testId?: string; isRow?: boolean }
 function page(elements: Fake[]) {
   const index = (element: Fake) => elements.indexOf(element);
+  const cache = new Map<Fake, unknown>();
   const wrap = (element: Fake): unknown => ({
     getAttribute: (key: string) => key === "data-testid" ? element.testId : null,
     getBoundingClientRect: () => ({ top: element.top, bottom: element.top + element.height, height: element.height }),
-    closest: (selector: string) => selector === "[data-history-row-id]" && element.row ? wrap(element.row) : null,
+    closest: (selector: string) => selector === "[data-history-row-id]" && element.row ? cache.get(element.row) ?? null : null,
     compareDocumentPosition: (other: { __fake: Fake }) => index(other.__fake) > index(element) ? 4 : 2,
     contains: (other: { __fake: Fake }) => other.__fake.row === element,
     __fake: element,
   });
-  const cache = new Map(elements.map((element) => [element, wrap(element)]));
+  for (const element of elements) cache.set(element, wrap(element));
   const doc = {
     querySelectorAll: (selector: string) => elements.filter((element) =>
       selector === "[data-history-row-id]" ? element.isRow : selector.split(", ").some((one) => one === `[data-testid="${element.testId}"]`))
@@ -171,6 +172,52 @@ describe("useHostFooterGapCorrection", () => {
     act(() => { frames.splice(0).forEach((frame) => frame()); });
     expect(immediate).toBe(true);
     expect(frames.length).toBe(0);
+    act(() => renderer.unmount());
+  });
+
+  it("shares ONE DOM scan across 64 tool rows in the same container and handles footer-only wrapper rows (I3, M5)", () => {
+    globals.__rnMockOS = "web";
+    const frames: Array<() => void> = [];
+    globals.requestAnimationFrame = (callback: () => void) => frames.push(callback);
+    globals.cancelAnimationFrame = () => {};
+    const items: Fake[] = [];
+    const cards: Fake[] = [];
+    for (let i = 0; i < 64; i++) {
+      const r: Fake = { id: `row-${i}`, top: i * 48, height: 40, isRow: true };
+      const c: Fake = { id: `card-${i}`, top: i * 48, height: 40, row: r };
+      items.push(r, c);
+      cards.push(c);
+    }
+    // M5: footer hosted inside a hidden merged-run member's row container (height == footer height).
+    const wrapperRow: Fake = { id: "wrapper", top: 64 * 48, height: 32, isRow: true };
+    const host: Fake = { id: "host", top: 64 * 48, height: 32, row: wrapperRow, testId: "turn-footer" };
+    items.push(wrapperRow, host);
+    const built = page(items);
+    let queryCount = 0;
+    const countedDoc = {
+      querySelectorAll(selector: string) {
+        queryCount++;
+        return built.doc.querySelectorAll(selector);
+      },
+    };
+    globals.document = countedDoc;
+    const states = new Array<boolean>(64).fill(false);
+    function Row({ index }: { index: number }) {
+      const ref = React.useRef(built.node(cards[index]!));
+      states[index] = useIsImmediatelyBeforeHostFooter(ref, true);
+      return null;
+    }
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => {
+      renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+        ...cards.map((_, index) => React.createElement(Row, { key: index, index }))));
+    });
+    expect(frames.length).toBe(1);
+    act(() => { frames.splice(0).forEach((frame) => frame()); });
+    // Shared scan: exactly 2 querySelectorAll calls (footers + rows) for all 64 rows, not 128!
+    expect(queryCount).toBe(2);
+    expect(states[0]).toBe(false);
+    expect(states[63]).toBe(true);
     act(() => renderer.unmount());
   });
 });

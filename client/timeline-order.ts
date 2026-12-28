@@ -860,12 +860,19 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
     countTie(settledTies, key, index);
   }
   // Lazily collect per-entry boxes and column lowest entries at most once per
-  // rebuild, and ONLY when the most recently mounted entry (tail candidate)
-  // disagrees with timestamp order. Normal chronological timelines incur zero
-  // extra `measure()` calls or DOM queries.
-  let maxSequence = -1;
+  // rebuild, and ONLY when mount order (`sequence`) is non-monotonic relative
+  // to timestamp order (`ordered`). Normal chronological timelines incur zero
+  // extra `measure()` calls or DOM queries, while parallel updates, prepended
+  // history rows, reverse mounts, and multi-pane copies are all caught without
+  // relying on `maxSequence` being the tail (I1).
+  let nonMonotonicSequence = false;
+  let prevSequence = -1;
   for (const entry of ordered) {
-    if (entry.sequence > maxSequence) maxSequence = entry.sequence;
+    if (entry.sequence < prevSequence) {
+      nonMonotonicSequence = true;
+      break;
+    }
+    prevSequence = entry.sequence;
   }
   let geometry: {
     mountedKeys: Set<string>;
@@ -939,26 +946,27 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
     }
     // Issue #159: parallel/overlapping tool updates can give an earlier row a
     // newer timestamp than the physically last tool row, or a stale settled
-    // high-water mark can outlive an unmounted row. Only check when a run
-    // actually holds the latest mounted entry (mount order vs timestamp
-    // disagreement) or sits last in order with a newer settled record.
+    // high-water mark can outlive an unmounted row.
     if (run.anythingBelow && (lowest.at < newestAt! || hasSettledAfter)) {
-      const isMountTail = run.members.some((member) => member.sequence === maxSequence);
-      if (isMountTail || (last === ordered.length - 1 && hasSettledAfter)) {
-        const head = run.members[0]!;
-        if (isImmediatelyBeforeHostFooter(head.view?.())) {
-          run.anythingBelow = false;
-        } else if (isMountTail) {
-          const { mountedKeys, boxes, unmeasuredMaxAt, columnLowest } = ensureGeometry();
-          const headBox = boxes.get(head);
-          if (headBox) {
-            const isLowestInColumn = columnLowest.every((col) =>
-              !sharesColumn(col.box, headBox) || col.entry === head || col.bottom <= headBox.top + 1);
-            if (isLowestInColumn && unmeasuredMaxAt <= lowest.at && !unmountedSettledAfter(timeline.agentId, lowest.at, own, mountedKeys)) {
+      const head = run.members[0]!;
+      if (nonMonotonicSequence) {
+        const { mountedKeys, boxes, unmeasuredMaxAt, columnLowest } = ensureGeometry();
+        const viewers = [head, ...(copies.get(head) ?? [])];
+        const placed = viewers.find((viewer) => boxes.has(viewer));
+        const headBox = placed ? boxes.get(placed) : undefined;
+        if (placed && headBox) {
+          const isLowestInColumn = columnLowest.every((col) =>
+            !sharesColumn(col.box, headBox) || col.entry === placed || col.bottom <= headBox.top + 1);
+          if (isLowestInColumn) {
+            if (isImmediatelyBeforeHostFooter(placed.view?.())) {
+              run.anythingBelow = false;
+            } else if (unmeasuredMaxAt <= lowest.at && !unmountedSettledAfter(timeline.agentId, lowest.at, own, mountedKeys)) {
               run.anythingBelow = false;
             }
           }
         }
+      } else if (last === ordered.length - 1 && hasSettledAfter && isImmediatelyBeforeHostFooter(head.view?.())) {
+        run.anythingBelow = false;
       }
     }
     run.rowBelow = rowBelow[last]!;

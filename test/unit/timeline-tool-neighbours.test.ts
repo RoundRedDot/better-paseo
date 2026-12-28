@@ -655,13 +655,22 @@ it("clears anythingBelow when a newer-timestamped parallel tool row sits physica
   }
 });
 
-it("still clears anythingBelow when both inverted rows are settled, while keeping true for an unmounted newer settled row (I1)", async () => {
+it("still clears anythingBelow when both inverted rows are settled and a historical row prepends later, while keeping true for an unmounted newer settled row (I1)", async () => {
   const { snapshots, update, unmount } = await mountTools("settled-timestamp-inversion", [
     { key: "upper", callId: "call-upper", settled: true, at: 300, box: { left: 0, top: 100, width: 500, height: 40 } },
     { key: "lower", callId: "call-lower", settled: true, at: 200, box: { left: 0, top: 200, width: 500, height: 40 } },
   ]);
   try {
     expect(snapshots.get("lower")?.anythingBelow).toBe(false);
+    // Mounting an older historical row later moves maxSequence away from `lower`,
+    // yet `lower` is still physically last and must keep anythingBelow = false.
+    await act(async () => update([
+      { key: "history", callId: "call-history", settled: true, at: 100, box: { left: 0, top: 0, width: 500, height: 40 } },
+      { key: "upper", callId: "call-upper", settled: true, at: 300, box: { left: 0, top: 100, width: 500, height: 40 } },
+      { key: "lower", callId: "call-lower", settled: true, at: 200, box: { left: 0, top: 200, width: 500, height: 40 } },
+    ]));
+    expect(snapshots.get("lower")?.anythingBelow).toBe(false);
+    expect(snapshots.get("history")?.anythingBelow).toBe(true);
     // When the newer settled row unmounts (virtualized scroll), newestSettled still preserves anythingBelow.
     await act(async () => update([
       { key: "lower", callId: "call-lower", settled: true, at: 200, box: { left: 0, top: 200, width: 500, height: 40 } },

@@ -4,11 +4,12 @@ import {
   hostFooterGap,
   hostFooterPresence,
   isImmediatelyBeforeHostFooter,
+  scanImmediateBeforeFooter,
   type DomFooterElement,
   type DomQueryRoot,
 } from "./host-footer-dom";
 
-export { hostFooterGap, hostFooterPresence, isImmediatelyBeforeHostFooter };
+export { hostFooterGap, hostFooterPresence, isImmediatelyBeforeHostFooter, scanImmediateBeforeFooter };
 
 /**
  * The reply footer's distance to Paseo 0.17.5's turn footer, read off the
@@ -81,48 +82,128 @@ export function useHostFooterGapCorrection(ref: RefObject<unknown>, active: bool
   return { itemsFirst: web && active && itemsFirst, correction: web && active ? correction : 0, check };
 }
 
+interface FooterSubscription {
+  ref: RefObject<unknown>;
+  setImmediate(value: boolean): void;
+  current: boolean;
+}
+
+interface ContainerWatcher {
+  container: DomQueryRoot | null;
+  entries: Set<FooterSubscription>;
+  frame: number | null;
+  tries: number;
+  observer: MutationObserver | null;
+}
+
+const containerWatchers = new WeakMap<object, ContainerWatcher>();
+let documentWatcher: ContainerWatcher | null = null;
+
+function watcherScope(watcher: ContainerWatcher): DomQueryRoot | null {
+  return watcher.container ?? (typeof document !== "undefined" ? (document as unknown as DomQueryRoot) : null);
+}
+
+function scheduleWatcher(watcher: ContainerWatcher, resetTries = false) {
+  if (resetTries) watcher.tries = 0;
+  if (watcher.frame !== null) return;
+  watcher.frame = requestAnimationFrame(() => {
+    watcher.frame = null;
+    if (watcher.entries.size === 0) return;
+    const scope = watcherScope(watcher);
+    if (!scope) return;
+    const { immediateRows, hasFooter, lastVisibleRow } = scanImmediateBeforeFooter(scope);
+    let anyNeedsRetry = false;
+    for (const entry of watcher.entries) {
+      const node = entry.ref.current as Partial<DomFooterElement> | null;
+      if (!node || typeof node.getBoundingClientRect !== "function") {
+        anyNeedsRetry = true;
+        continue;
+      }
+      const height = node.getBoundingClientRect().height;
+      if (height <= 0) {
+        anyNeedsRetry = true;
+        continue;
+      }
+      const row = node.closest?.("[data-history-row-id]") ?? null;
+      let next = false;
+      if (row) {
+        next = immediateRows.has(row);
+        if (!hasFooter && row === lastVisibleRow) anyNeedsRetry = true;
+      } else if (typeof node.compareDocumentPosition === "function") {
+        const status = hostFooterPresence(node as DomFooterElement, scope);
+        next = status.kind === "immediate";
+        if (status.kind === "pending") anyNeedsRetry = true;
+      }
+      if (next !== entry.current) {
+        entry.current = next;
+        entry.setImmediate(next);
+      }
+    }
+    if (anyNeedsRetry && ++watcher.tries < MAX_TRIES) {
+      scheduleWatcher(watcher);
+    }
+  });
+}
+
+function getWatcher(container: DomQueryRoot | null): ContainerWatcher {
+  let watcher: ContainerWatcher | undefined;
+  if (container) {
+    watcher = containerWatchers.get(container);
+    if (!watcher) {
+      watcher = { container, entries: new Set(), frame: null, tries: 0, observer: null };
+      containerWatchers.set(container, watcher);
+    }
+  } else {
+    if (!documentWatcher) {
+      documentWatcher = { container: null, entries: new Set(), frame: null, tries: 0, observer: null };
+    }
+    watcher = documentWatcher;
+  }
+  const observeTarget = container ?? (typeof document !== "undefined" ? (document as unknown as DomQueryRoot) : null);
+  if (!watcher.observer && observeTarget && typeof MutationObserver === "function" && typeof (observeTarget as { nodeType?: unknown }).nodeType === "number") {
+    const observer = new MutationObserver(() => scheduleWatcher(watcher!, true));
+    try {
+      observer.observe(observeTarget as unknown as Node, { childList: true, subtree: true });
+      watcher.observer = observer;
+    } catch {
+      // Non-Node test mock; fall back to frame retries + revision updates.
+    }
+  }
+  return watcher;
+}
+
 /**
- * Post-layout web check for Issue #159 (I2): when a tool row currently thinks
- * it should apply `-12px` compensation (`active`), verify in the DOM whether
- * it actually sits immediately before the host chat footer with no visible
- * stream row between. Stops on frame 1 when another row sits below; retries
- * up to `MAX_TRIES` frames while the footer or row layout is still pending.
+ * Post-layout web check for Issue #159 (I2 + I3): shares ONE O(N) DOM scan per
+ * scroll container per frame across all subscribed tool rows (never O(C x N)),
+ * and observes container DOM mutations so delayed footers and newly inserted
+ * rows both update `immediate` automatically.
  */
 export function useIsImmediatelyBeforeHostFooter(ref: RefObject<unknown>, active: boolean, revision?: unknown): boolean {
   const [immediate, setImmediate] = useState(false);
-  const frame = useRef<number | null>(null);
   const web = Platform.OS === "web" && typeof document !== "undefined" && typeof requestAnimationFrame === "function";
   useEffect(() => {
     if (!web || !active) {
       setImmediate(false);
       return;
     }
-    if (frame.current !== null) cancelAnimationFrame(frame.current);
-    let tries = 0;
-    const read = () => {
-      frame.current = null;
-      const node = ref.current as Partial<DomFooterElement> | null;
-      if (!node || typeof node.getBoundingClientRect !== "function" || typeof node.compareDocumentPosition !== "function") {
-        if (++tries < MAX_TRIES) frame.current = requestAnimationFrame(read);
-        return;
-      }
-      const status = hostFooterPresence(node as DomFooterElement, document as unknown as DomQueryRoot);
-      if (status.kind === "immediate") {
-        setImmediate(true);
-        return;
-      }
-      if (status.kind === "row-below") {
-        setImmediate(false);
-        return;
-      }
-      if (++tries < MAX_TRIES) frame.current = requestAnimationFrame(read);
-      else setImmediate(false);
-    };
-    frame.current = requestAnimationFrame(read);
+    const node = ref.current as Partial<DomFooterElement> | null;
+    const rawContainer = node?.closest?.('[data-testid="agent-chat-scroll"]');
+    const container: DomQueryRoot | null = rawContainer && typeof rawContainer.querySelectorAll === "function"
+      ? (rawContainer as DomQueryRoot)
+      : null;
+    const watcher = getWatcher(container);
+    const entry: FooterSubscription = { ref, setImmediate, current: immediate };
+    watcher.entries.add(entry);
+    scheduleWatcher(watcher, true);
     return () => {
-      if (frame.current !== null) {
-        cancelAnimationFrame(frame.current);
-        frame.current = null;
+      watcher.entries.delete(entry);
+      if (watcher.entries.size === 0) {
+        if (watcher.frame !== null) {
+          cancelAnimationFrame(watcher.frame);
+          watcher.frame = null;
+        }
+        watcher.observer?.disconnect();
+        watcher.observer = null;
       }
     };
   }, [web, active, ref, revision]);
