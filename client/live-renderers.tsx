@@ -292,6 +292,9 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
     pathContext.cwd ?? null,
   );
 
+  const wantsCompensation = !boundaryBelow && compensatesRow(preferences.compactRowSpacing, anythingBelow, rowBelow, hostStacks);
+  const immediatelyBeforeFooter = useIsImmediatelyBeforeHostFooter(rootRef, !duplicateTodo && group !== null && wantsCompensation, group?.length);
+
   // A hidden tool still leaves the host's item gap. Join the canonical todo
   // update instead, so its highest slot draws and reclaims every empty copy.
   if (duplicateTodo) return <BlockPlacement agentId={agentId} timestamp={new Date(duplicateTodo.at)} kind="todo">
@@ -300,9 +303,6 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
       item={{ type: "plugin", kind: "omp-todo", version: 1,
         data: { items: duplicateTodo.items as unknown as Array<Record<string, unknown>>, phase: "complete" } }} />
   </BlockPlacement>;
-
-  const wantsCompensation = !boundaryBelow && compensatesRow(preferences.compactRowSpacing, anythingBelow, rowBelow, hostStacks);
-  const immediatelyBeforeFooter = useIsImmediatelyBeforeHostFooter(rootRef, group !== null && wantsCompensation, group?.length);
 
   return (
     <View
