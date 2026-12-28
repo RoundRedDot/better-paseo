@@ -11889,18 +11889,17 @@ describe("Tasks data store, archived lane", () => {
       const closed = activeAgent("runner", { status: "closed", requiresAttention: true, attentionReason: "finished", updatedAt: recentIso(1_000) });
       await act(async () => {
         fake.upsertAgent(closed);
-        await vi.advanceTimersByTimeAsync(5_000);
+        await vi.advanceTimersByTimeAsync(1_000);
       });
-      expect(collectGone()).toBe(2);
+      expect(collectGone()).toBe(1);
       expect(mounted.current.byId.get("runner")?.lane).toBe("review");
 
-      // A silent deletion on another client is still detected and removed.
+      // The second check alone must catch a deletion that landed after the first.
       fake.forgetAgent("runner");
-      await act(async () => {
-        fake.pushAgentSnapshot(closed);
-        await vi.advanceTimersByTimeAsync(1_100);
-      });
-      expect(collectGone()).toBe(3);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_999); });
+      expect(mounted.current.byId.has("runner")).toBe(true);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(collectGone()).toBe(2);
       expect(mounted.current.byId.has("runner")).toBe(false);
     } finally {
       performanceLog.setEnabled(false);
@@ -12005,6 +12004,7 @@ describe("Tasks data store, archived lane", () => {
           setWindow(next);
           for (let index = 0; index < 32; index += 1) await Promise.resolve();
         });
+        expect(current.lanes.done.cards.some((card) => card.id === "done-0")).toBe(next !== "24h");
       }
       expect(collect()).toEqual({ history: 1, page: 1 });
 
