@@ -172,7 +172,7 @@ Oh My Pi 的 `hub` 工具和它的 GitHub 设备调用按工具名识别，有�
 
 - **Antigravity：** `update_steps` 显示为「更新步骤」，带当前步骤和进度（2/4），正文用待办清单画出各步；`ask_question` 画成提问卡片，标出选中的选项，保留手写的回答；`call_mcp_tool` 交给 Paseo 时是一次 Shell 调用，插件把它画成 MCP 调用；`manage_task` 显示为「任务状态」「停止任务」或「列出任务」。清单和提问卡片都可以从工具栏切换到原始 JSON。
 - **Codex：** Paseo 的监管通知（`agent_finished`、`agent_needs_permission`、`agent_closed`、`heartbeat` 等）画成和 Claude、Antigravity 一样的 agent 状态卡片，在每一档[工作过程](#工作过程)下都显示。
-- **Claude 与 Paseo：** Claude 的 `Monitor` 显示为它的描述；Paseo 的计划任务和 workspace 工具有带数量的行；服务商包了一层的 Paseo 返回（Claude 的 `{ output }`、Antigravity 的摘要行）也能读出。
+- **Claude 与 Paseo：** Claude 的 `Bash` 行显示模型为命令写的一行 `description`（从会话文件读取），原始命令留在展开体和复制内容里；Claude 的 `Monitor` 显示为它的描述；Paseo 的计划任务和 workspace 工具有带数量的行；服务商包了一层的 Paseo 返回（Claude 的 `{ output }`、Antigravity 的摘要行）也能读出。
 
 设置里的「交给其他插件的工具」可以填工具名或 MCP 服务名，用逗号分隔；这些调用和已知的 Bots 卡片一起交给 Paseo 或其他插件绘制。
 

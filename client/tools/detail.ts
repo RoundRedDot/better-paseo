@@ -42,11 +42,13 @@ function bodyDetail(view: ToolCallView, budget: number): boolean {
   switch (view.tool) {
     case "bash":
     case "shell":
+      // A row titled by its description hides the command, so it opens to show it.
       return Boolean(view.shell?.stdout || view.shell?.stderr || view.output) ||
+        Boolean(view.description?.trim()) ||
         !fitsRow(view.shell?.command || view.command, budget);
     case "git":
       // The header names the git operation, not the command line.
-      return Boolean(view.shell?.stdout || view.shell?.stderr || view.output || view.shell?.command || view.command);
+      return Boolean(view.description?.trim() || view.shell?.stdout || view.shell?.stderr || view.output || view.shell?.command || view.command);
     case "read":
     case "write":
       return isImagePath(view.filePath) || Boolean(view.code);

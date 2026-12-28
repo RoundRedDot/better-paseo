@@ -9,7 +9,7 @@ import { updateCheckRpc } from "./shared/update-check";
 import { agentUpdatesRpc } from "./shared/agent-updates";
 import { createAgentUpdateCheck } from "./server/agent-updates";
 import { providerFamilyRpc } from "./shared/provider-family-rpc";
-import { providerIsCodex } from "./server/provider-family";
+import { providerFamilies } from "./server/provider-family";
 import { openTerminalRpc, updateCommand } from "./shared/open-terminal";
 import { createUpdateCheck, startAutomaticUpdateCheck } from "./server/update-check";
 import { pluginDataDir } from "./server/plugin-data";
@@ -44,6 +44,7 @@ import { writePerfDump } from "./server/perf-dump";
 import { workspaceApi } from "./server/tasks/provider-subagents";
 import { registerTasksServer } from "./server/tasks/register";
 import { registerTimelineTranslation } from "./server/translation/service";
+import { registerToolDescriptionsServer } from "./server/tool-descriptions";
 import { registerTurnUsageServer } from "./server/turn-usage";
 import { launches } from "./server/open-path";
 import { createProjectRootsCache, findBesideCwd, findInWorkspace, type ProjectRootsProvider } from "./server/beside-path";
@@ -284,7 +285,7 @@ export default function contribute(hostContext: PluginServerContext) {
   const checkUpdate = createUpdateCheck(undefined, join(pluginDataDir(), "update-check.json"));
   const stopAutomaticUpdateCheck = startAutomaticUpdateCheck(preferences, checkUpdate);
   server.handle(updateCheckRpc, ({ action }) => checkUpdate(action));
-  server.handle(providerFamilyRpc, async ({ provider }, { paseo }) => ({ codex: await providerIsCodex(provider, paseo) }));
+  server.handle(providerFamilyRpc, async ({ provider }, { paseo }) => providerFamilies(provider, paseo));
   const checkAgents = createAgentUpdateCheck();
   server.handle(agentUpdatesRpc, async ({ action }, { paseo }) => {
     const settings = await preferences.read();
@@ -297,6 +298,8 @@ export default function contribute(hostContext: PluginServerContext) {
   registerTimelineTranslation(server);
   // Each turn's token usage, kept on disk for the turn details.
   registerTurnUsageServer(server);
+  // Shell tool descriptions (Claude's Bash `description`), read from the session file.
+  registerToolDescriptionsServer(server);
 
   server.handle(homeDirectoryRpc, () => ({ home: homedir() }));
   server.handle(installedEditorsRpc, async () => ({ apps: await installedEditors() }));

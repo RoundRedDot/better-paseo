@@ -262,6 +262,12 @@ export interface ToolCallPayload {
   questionData?: Record<string, unknown>;
   /** The few metadata fields a row reads: a task notification's task, status and output file. */
   metadata?: Record<string, unknown>;
+  /**
+   * The tool's own one-line description (Claude's Bash `description`), when
+   * known. The transformer never receives one; a row that reads it from the
+   * session file passes it here.
+   */
+  description?: string;
 }
 
 export interface SearchToolData {
@@ -358,6 +364,8 @@ export interface ToolCallView extends Omit<ToolCalloutData, "tool"> {
   planOutcome?: "approved" | "rejected" | "canceled";
   /** The call's arguments, for `unknown` bodies and "copy arguments". */
   input?: unknown;
+  /** The call's own one-line description (a shell's `description`), when known. */
+  description?: string;
 }
 
 /** Detail kinds the protocol names outright; the name is never consulted for them. */
@@ -567,6 +575,9 @@ export function classifyTool(reported: ToolCallPayload): ToolCallView {
     asRecord(detail.arguments) ??
     asRecord(detail.args) ??
     {}) as Record<string, unknown>;
+  // A description the provider sent in the input (Claude's Bash) or that a row
+  // read from the session file and handed in.
+  const description = asString(payload.description) ?? asString(detail.description) ?? asString(input.description);
   const activity = !payload.mcp && readActivity({ name: payload.name, status: payload.status, detail, input, metadata: payload.metadata });
   if (activity) return {
     id: `live-${rawName}`, tool: "activity", name: payload.name, callId: payload.callId, title: activity.verb,
@@ -776,6 +787,7 @@ export function classifyTool(reported: ToolCallPayload): ToolCallView {
     github,
     input: toolKind === "unknown" ? unknownInput : Object.keys(input).length > 0 ? input : undefined,
     questionData: payload.questionData,
+    ...(description?.trim() ? { description: description.trim() } : {}),
     ...extra,
   };
 }

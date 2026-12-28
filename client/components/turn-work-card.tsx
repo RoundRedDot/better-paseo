@@ -67,6 +67,7 @@ import { getWorkFilter, setWorkFilter, useWorkFilter, type CallKind, type WorkFi
 import { selectionColorProps } from "./text-selection";
 import { codeSurface } from "./host-font-escape";
 import { createLocaleRecord, remotePlural } from "../i18n/overlay";
+import { isShellToolName, useToolDescription } from "../tools/tool-descriptions";
 
 type TurnWorkStrings = {
   work: string; read: string; edited: string; ran: string; files: (count: number) => string;
@@ -168,9 +169,10 @@ export function workFilterKey(agentId: string, work: Pick<TurnWork, "key" | "cal
 }
 
 /** A folded call as its own row would read it, a question's structured form included. */
-function viewOf(item: ToolCallTimelineItem): ToolCallView {
+function viewOf(item: ToolCallTimelineItem, description?: string): ToolCallView {
   return classifyTool({ name: item.name, mcp: mcpIdentity(item), status: item.status, detail: item.detail as unknown as Record<string, unknown>,
-    callId: item.callId, error: toolErrorText(item.error), questionData: timelineQuestionData(item) });
+    callId: item.callId, error: toolErrorText(item.error), questionData: timelineQuestionData(item),
+    ...(description ? { description } : {}) });
 }
 
 /**
@@ -336,7 +338,7 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
       {work.files.length ? <FileCard agentId={agentId} at={at} work={work} store={store} text={text} tokens={tokens} compact={compact} /> : null}
       {/* Last, and always one line while the turn runs: the card sits above the list's bottom edge, so a
           line that came and went with each command moved the whole conversation up and back down. */}
-      {work.running ? <ActivityLine work={work} text={text} tokens={tokens} /> : null}
+      {work.running ? <ActivityLine agentId={agentId} work={work} text={text} tokens={tokens} /> : null}
     </View>
   );
 });
@@ -441,11 +443,23 @@ function kindTip(calls: readonly ToolCallTimelineItem[], text: typeof STRINGS.en
  * else the newest finished step, dimmed. The verb and its target change in
  * place; the line itself stays.
  */
-function ActivityLine({ work, text, tokens }: { work: TurnWork; text: (typeof STRINGS)["en"]; tokens: ExtendedThemeTokens }) {
+function ActivityLine({ agentId, work, text, tokens }: {
+  agentId: string; work: TurnWork; text: (typeof STRINGS)["en"]; tokens: ExtendedThemeTokens;
+}) {
   const styles = useCardStyles(tokens);
-  const { verb, target, live } = work.current ? { verb: text.doing[work.current.verb], target: work.current.target, live: true }
+  // A running or newest shell command is named by its description when the
+  // session file has one. One hook follows the call across the settle.
+  const currentItem = work.current ? work.calls.find((call) => call.callId === work.current!.callId) : undefined;
+  const currentShell = work.current?.verb === "command" && (currentItem ? isShellToolName(currentItem.name) : true);
+  const latestShell = work.latest?.verb === "command" && isShellToolName(work.latest.item.name);
+  const currentCallId = currentShell ? work.current!.callId : undefined;
+  const latestCallId = !work.current && !work.thinking && latestShell ? work.latest!.callId : undefined;
+  const description = useToolDescription(agentId, currentCallId ?? latestCallId, { live: Boolean(currentCallId) });
+  const latestTarget = work.latest ? activityTarget(work.latest) : null;
+  const { verb, target, live } = work.current
+    ? { verb: text.doing[work.current.verb], target: currentCallId ? description ?? work.current.target : work.current.target, live: true }
     : work.thinking ? { verb: text.thinking, target: null, live: true }
-    : work.latest ? { verb: text.done[work.latest.verb], target: activityTarget(work.latest), live: false }
+    : work.latest ? { verb: text.done[work.latest.verb], target: latestCallId ? description ?? latestTarget : latestTarget, live: false }
     : { verb: text.thinking, target: null, live: true };
   return (
     <View style={styles.current} accessibilityLabel={target ? `${verb} ${target}` : verb}>
@@ -735,7 +749,9 @@ function StepNumber({ callId, style }: { callId: string; style: StyleProp<TextSt
 const WorkStepRow = memo(function WorkStepRow({ agentId, item, total, tokens, compact }: {
   agentId: string; item: ToolCallTimelineItem; total: number; tokens: ExtendedThemeTokens; compact: boolean;
 }) {
-  const view = useMemo(() => viewOf(item), [item]);
+  const shell = isShellToolName(item.name);
+  const description = useToolDescription(shell ? agentId : undefined, shell ? item.callId : undefined, { live: shell && item.status === "running" });
+  const view = useMemo(() => viewOf(item, description), [item, description]);
   // Outlives the body's remount: iOS mounts it again at each text size step.
   const [expanded, setExpanded] = useDisclosure(`${agentId}:work:${item.callId}:step`, false);
   // As wide as the whole list's numbers, so the column holds still across a group switch.
@@ -946,7 +962,7 @@ const FileChanges = memo(function FileChanges({ agentId, at, calls, tokens, comp
 }) {
   const pathContext = useAgentPathContext(agentId);
   const placement = useMemo(() => ({ agentId, at, kind: "tool" as const }), [agentId, at]);
-  const views = useMemo(() => calls.map(viewOf), [calls]);
+  const views = useMemo(() => calls.map((item) => viewOf(item)), [calls]);
   const resolvePath = useCallback((path: string) => formatPath(path, pathContext).absolutePath, [pathContext]);
   return (
     <PathContext.Provider value={pathContext}>
@@ -965,7 +981,7 @@ function InlineFileChanges({ agentId, file, items, tokens, compact }: {
 }) {
   const pathContext = useAgentPathContext(agentId);
   const views = useMemo(() => file.callIds.map((callId) => items.get(callId))
-    .filter((item): item is ToolCallTimelineItem => Boolean(item)).map(viewOf), [file, items]);
+    .filter((item): item is ToolCallTimelineItem => Boolean(item)).map((item) => viewOf(item)), [file, items]);
   return (
     <PathContext.Provider value={pathContext}>
       <BlockPlacementContext.Provider value={null}>

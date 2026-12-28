@@ -95,3 +95,14 @@ describe("toolHasDetail", () => {
     expect(toolHasDetail(long, BUDGET)).toBe(true);
   });
 });
+
+describe("a shell row titled by its description", () => {
+  it("opens to show the command even when the command itself would fit the row", () => {
+    const view = classifyTool({
+      name: "Bash", status: "completed", callId: "c1", error: null,
+      detail: { type: "shell", command: "ls", output: "" },
+      description: "列出目录",
+    });
+    expect(toolHasDetail(view, BUDGET)).toBe(true);
+  });
+});

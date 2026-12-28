@@ -5,7 +5,8 @@ import { providerFamilyRpc } from "../../shared/provider-family-rpc";
 
 const builtins = new Set(["claude", "copilot", "opencode", "pi", "omp", "antigravity"]);
 const REFRESH_MS = 5 * 60_000;
-type ReadFamily = (input: { provider: string }) => Promise<{ codex: boolean }>;
+type ReadFamily = (input: { provider: string }) => Promise<{ codex: boolean; claude?: boolean }>;
+type FamilyFlags = { codex: boolean; claude: boolean };
 
 function connectionInterrupted(error: unknown): boolean {
   if (error && typeof error === "object") {
@@ -17,13 +18,14 @@ function connectionInterrupted(error: unknown): boolean {
 }
 
 export function createProviderFamilyStore() {
-  const values = new Map<string, boolean>();
+  const values = new Map<string, FamilyFlags>();
   const pending = new Map<string, Promise<void>>();
   const failed = new Map<string, Set<"connection" | "server">>();
   const watches = new Map<string, { count: number; active: boolean; timer?: ReturnType<typeof setTimeout>; read: ReadFamily }>();
   const listeners = new Set<() => void>();
   return {
-    get(provider: string): boolean | undefined { return values.get(provider); },
+    get(provider: string): boolean | undefined { return values.get(provider)?.codex; },
+    getClaude(provider: string): boolean | undefined { return values.get(provider)?.claude; },
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     load(provider: string, read: ReadFamily, refresh = false): Promise<void> {
       const existing = pending.get(provider);
@@ -31,8 +33,10 @@ export function createProviderFamilyStore() {
       if (!refresh && values.has(provider)) return Promise.resolve();
       const request = read({ provider }).then((result) => {
         failed.delete(provider);
-        if (values.get(provider) !== result.codex) {
-          values.set(provider, result.codex);
+        const next: FamilyFlags = { codex: result.codex, claude: result.claude === true };
+        const previous = values.get(provider);
+        if (!previous || previous.codex !== next.codex || previous.claude !== next.claude) {
+          values.set(provider, next);
           for (const listener of listeners) listener();
         }
       }).catch((error: unknown) => {
@@ -75,10 +79,30 @@ export function createProviderFamilyStore() {
 }
 
 const stores = new WeakMap<object, ReturnType<typeof createProviderFamilyStore>>();
-function storeFor(host: object) {
-  let store = stores.get(host);
-  if (!store) { store = createProviderFamilyStore(); stores.set(host, store); }
+const fallbackHost = {};
+function storeFor(host: unknown) {
+  const key = host !== null && (typeof host === "object" || typeof host === "function") ? host : fallbackHost;
+  let store = stores.get(key);
+  if (!store) { store = createProviderFamilyStore(); stores.set(key, store); }
   return store;
+}
+
+function useProviderFamily(
+  provider: string | null | undefined,
+  family: "codex" | "claude",
+  local: boolean,
+): boolean {
+  const host = usePaseo();
+  const read = useRpc(providerFamilyRpc);
+  const store = useMemo(() => storeFor(host), [host]);
+  const snapshot = useCallback(() => provider ? (family === "codex" ? store.get(provider) : store.getClaude(provider)) : undefined,
+    [provider, family, store]);
+  const result = useSyncExternalStore(store.subscribe, snapshot, snapshot);
+  useEffect(() => {
+    const builtin = provider === "codex" || provider === "claude" || builtins.has(provider ?? "");
+    if (local && provider && !builtin) return store.watch(provider, read);
+  }, [local, provider, read, store]);
+  return provider === family || (local && result === true);
 }
 
 /** Built-ins resolve immediately; custom provider ancestry is read on the daemon. */
@@ -88,13 +112,14 @@ function storeFor(host: object) {
  * `codex` counts, and anything else keeps its text as written.
  */
 export function useCodexProvider(provider: string | null | undefined, local = true): boolean {
-  const host = usePaseo();
-  const read = useRpc(providerFamilyRpc);
-  const store = useMemo(() => storeFor(host), [host]);
-  const snapshot = useCallback(() => provider ? store.get(provider) : undefined, [provider, store]);
-  const result = useSyncExternalStore(store.subscribe, snapshot, snapshot);
-  useEffect(() => {
-    if (local && provider && provider !== "codex" && !builtins.has(provider)) return store.watch(provider, read);
-  }, [local, provider, read, store]);
-  return provider === "codex" || (local && result === true);
+  return useProviderFamily(provider, "codex", local);
+}
+
+/**
+ * Claude Code, including custom providers that extend it. `local` follows
+ * the same rule as `useCodexProvider`: only the built-in `claude` counts for
+ * another host's task.
+ */
+export function useClaudeProvider(provider: string | null | undefined, local = true): boolean {
+  return useProviderFamily(provider, "claude", local);
 }
