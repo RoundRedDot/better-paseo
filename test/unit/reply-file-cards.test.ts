@@ -45,12 +45,13 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useWorkspace: () => null,
   useSettings: () => ({ data: undefined, status: "loading" }),
 }));
+const copyText = vi.hoisted(() => vi.fn(() => Promise.resolve(true)));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
   return {
     Icon: (props: Record<string, unknown>) => React.createElement("Icon", props),
     TextInput: rn.TextInput, ScrollView: rn.ScrollView, FlatList: rn.ScrollView, Modal: rn.View,
-    copyText: () => Promise.resolve(true),
+    copyText,
     useToast: () => ({ show() {}, error() {} }),
   };
 });
@@ -169,4 +170,31 @@ describe.each([
       await act(async () => renderer.unmount());
     }
   });
+});
+
+it("opens the full-screen image viewer on tap for a loaded Codex thumbnail on phone without copying (#158)", async () => {
+  copyText.mockClear();
+  (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
+  (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = false;
+  updateEnhancerPreferences({ language: "en", assistantMarkdown: true });
+  let renderer!: ReturnType<typeof TestRenderer.create>;
+  await act(async () => {
+    renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer, {
+      agentId: "reply-files-phone-image-tap", theme, host: { id: "local", label: "Local" }, layout: { platform: "ios", compact: true },
+      timestamp: new Date(1000), item: { type: "plugin", kind: "omp-assistant", version: 1,
+        data: { text: `:codex-file-citation{path="/repo/out/preview.png" purpose="output"}`, phase: "complete" } },
+    } as unknown as PluginTimelineItemProps<never>));
+  });
+  try {
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const row = hostById(renderer.root, "codex-file-output")[0]!;
+    expect(hostById(row, "codex-file-thumbnail")).toHaveLength(1);
+    act(() => row.props.onPress());
+    expect(hostById(renderer.root, "image-viewer-layer")).toHaveLength(1);
+    expect(copyText).not.toHaveBeenCalled();
+    await act(async () => row.props.onLongPress());
+    expect(copyText).toHaveBeenCalledExactlyOnceWith("/repo/out/preview.png");
+  } finally {
+    await act(async () => renderer.unmount());
+  }
 });

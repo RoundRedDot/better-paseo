@@ -20,6 +20,7 @@ import { useDisclosure, hashText } from "../../../state/disclosure-store";
 import { useHomeDirectory } from "../../../state/home-directory";
 import { fileSize, useFileStat } from "../../../file-stat";
 import { useImageFile, isImagePath } from "../../../image-file";
+import { ImageViewer } from "../../image-viewer";
 import { formatPath } from "../../../paths/format-path";
 import { previewsAsText } from "../../../../shared/text-file-rpc";
 import { useFilePreview } from "../../../details/file-preview";
@@ -293,6 +294,7 @@ function FileRow({ token, context, first, layout, pointer }: {
   const { hovered, hoverProps } = useHover(rowRef);
   const { visible, focusProps } = useTimelineActionVisibility(hovered);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
   const raw = token.attrs.path!;
   const target = token.target ?? "local";
   const local = target === "local" ? codexPath(raw) : null;
@@ -321,6 +323,10 @@ function FileRow({ token, context, first, layout, pointer }: {
     if (target === "url") return openLink(raw, context.links?.openBrowserBeside);
     if (absolute === null || missing) return;
     if (preview?.(absolute)) return;
+    if (image?.dataUri) {
+      setViewerOpen(true);
+      return;
+    }
     if (!pointer || !reveal) copyPath();
     else reveal(absolute);
   };
@@ -352,7 +358,7 @@ function FileRow({ token, context, first, layout, pointer }: {
       style={{ position: "absolute", top: 0, left: FILE_CONTENT_START, right: 0, height: 1, backgroundColor: tokens.v2.border }} /> : null}
     <View style={{ flexDirection: "row", alignItems: "center" }}>
       <Pressable testID="codex-file-output" accessibilityRole={pressable ? "link" : undefined} accessibilityLabel={name}
-        disabled={!pressable} onPress={open} {...(Platform.OS === "web" ? {} : hoverProps)}
+        disabled={!pressable} onPress={open} onLongPress={!pointer && image?.dataUri && !missing ? copyPath : undefined} {...(Platform.OS === "web" ? {} : hoverProps)}
         style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "flex-start", gap: 12,
           paddingVertical: FILE_ROW_PADDING, paddingLeft: 12, paddingRight: 8,
           backgroundColor: pressed ? tokens.v2.surface1 : "transparent" })}>
@@ -385,6 +391,11 @@ function FileRow({ token, context, first, layout, pointer }: {
     {desktop || stacked ? fileActions : null}
     {menu ? <PointMenu point={menu} sections={[{ key: "file", items: actions }]} theme={tokens.hostTheme} width={240}
       closeLabel={pick(zh, "关闭菜单", "Close menu")} testID="codex-file-menu" onClose={() => setMenu(null)} /> : null}
+    {viewerOpen && image?.dataUri && absolute !== null ? (
+      <ImageViewer open onClose={() => setViewerOpen(false)} uri={image.dataUri}
+        width={image.width} height={image.height} label={name} tokens={tokens} path={absolute}
+        onReveal={reveal ? () => reveal(absolute) : undefined} />
+    ) : null}
   </View>;
 }
 
