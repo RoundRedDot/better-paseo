@@ -1088,12 +1088,9 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     filterSideInset: { paddingHorizontal: WORK_SIDE_INSET },
     failedPillAnchor: { position: "relative", flexShrink: 0 },
     failedPillRaised: { zIndex: 2 },
-    // The border comes out of the padding.
     failedPill: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 3,
       minHeight: 20, paddingLeft: 6, paddingRight: 7, paddingVertical: 1, borderRadius: 999,
-      borderWidth: StyleSheet.hairlineWidth,
-      backgroundColor: mix(tokens.v2.surfaceCode, tokens.danger, tokens.isDark ? 0.14 : 0.1),
-      borderColor: mixBorder(tokens.border, tokens.danger, tokens.isDark ? 0.34 : 0.26) },
+      backgroundColor: mix(tokens.v2.surfaceCode, tokens.danger, tokens.isDark ? 0.14 : 0.1) },
     failedPillLabel: { color: failedBadgeInk(tokens),
       fontFamily: tokens.fontUi, fontWeight: "500", fontSize: block.meta.size, lineHeight: block.meta.lineHeight + 2,
       fontVariant: ["tabular-nums"], ...unselectable },
@@ -1101,6 +1098,7 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     failedPillTipAbove: { bottom: "100%", marginBottom: space.xs },
     failedPillTipBelow: { top: "100%", marginTop: space.xs },
     failedPillTipText: { color: tokens.foreground, fontFamily: tokens.fontUi, fontSize: UI_SCALE.base, lineHeight: KIND_TIP_LINE, ...unselectable },
+    // The border comes out of the padding.
     chip: { justifyContent: "center", paddingVertical: space.xs - StyleSheet.hairlineWidth,
       paddingHorizontal: space.sm + 2 - StyleSheet.hairlineWidth, borderRadius: 999,
       borderWidth: StyleSheet.hairlineWidth, borderColor: mixBorder(tokens.border, tokens.foreground, tokens.isDark ? 0.08 : 0.05) },

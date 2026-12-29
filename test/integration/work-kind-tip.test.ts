@@ -125,6 +125,12 @@ describe.skipIf(!runnable)("work card, in the real web client", () => {
     expect(await page.getByText("exit 1").count()).toBe(0);
     const pill = page.getByTestId("work-failed-pill").first();
     expect((await pill.innerText()).trim()).toBe("1");
+    const pillStyle = await pill.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { borderTopWidth: s.borderTopWidth, borderTopStyle: s.borderTopStyle, backgroundColor: s.backgroundColor };
+    });
+    expect(pillStyle.borderTopWidth).toBe("0px");
+    expect(pillStyle.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
     const pillBox = (await pill.boundingBox())!;
     await page.mouse.move(pillBox.x + pillBox.width / 2, pillBox.y + pillBox.height / 2);
     const failedTip = page.getByTestId("work-failed-tip");
