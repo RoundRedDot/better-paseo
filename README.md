@@ -829,6 +829,13 @@ to view together. On a multi-host board, each card and its details identify the 
 When a remote host is online and writable and the client supports cancellation, **Stop** on the card or in details stops only that running task. Subtasks keep running. Use **Edit title** (R) when the target supports renaming. Automatic title updates (T), **Mark as read** (U) and **Keep unread** (N) require host-targeted plugin RPC and an available Better Paseo installation on the task’s host. The menu and keyboard shortcuts follow the same permissions.
 When a host goes offline, its cards show the last known state.
 
+Owners can use **+ Quick task** (in the toolbar menu when space is tight) to start a new agent
+in a ready workspace on the host that opened the board. Choose the workspace, provider, model
+and mode if offered. Enter a prompt and select **Start task**.
+The board submits once. Paseo may finish after reconnecting, so check the board before
+starting another task. Reopen **Quick task** to recover an unconfirmed prompt where available.
+On hosts with accounts, prompts do not survive a full reconnect.
+
 The board groups tasks by state: **waiting** (oldest wait first), **running** (longest first),
 **to review** (finished unread, or failed), **done** (last 7 days by default, 50 at a time) and
 **archived** (archived agents, and those of archived workspaces, in the same window). A parent

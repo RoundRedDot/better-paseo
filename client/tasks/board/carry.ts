@@ -1,4 +1,4 @@
-import { canCarryAcrossConnections } from "./access";
+import { canCarryAcrossConnections, ownsBoard } from "./access";
 import { useEffect, useMemo } from "react";
 import { tasksSettingsSchema, type TasksSettings } from "../../../shared/tasks-settings";
 import type { TasksHandle, TasksOptions, TasksSnapshot } from "../data";
@@ -31,6 +31,31 @@ interface HostCarry {
   settings?: unknown;
   session?: unknown;
   board?: { key: string; shape: string; data: CarriedBoard };
+  launch?: { prompt: string; owner?: LaunchOwner };
+}
+
+// Never put account identities, clients or their prompts in the shared runtime.
+interface LaunchOwner {
+  id: string;
+  api: object;
+  connection: object;
+  transport: string;
+}
+
+/** Call only after a fresh owner check. Match the attempt by identity, not prompt text. */
+export function quickTaskCarry(hostId: string, owner?: LaunchOwner) {
+  if (!ownsBoard() || canCarryAcrossConnections() !== !owner) return;
+  const entry = carried(hostId);
+  const previous = entry.launch?.owner;
+  if (previous?.id !== owner?.id || previous?.api !== owner?.api
+    || previous?.connection !== owner?.connection || previous?.transport !== owner?.transport) delete entry.launch;
+  return {
+    read: () => typeof entry.launch?.prompt === "string" ? entry.launch : undefined,
+    save: (prompt: string) => entry.launch = owner ? { prompt, owner } : { prompt },
+    clear(attempt: { prompt: string }) {
+      if (entry.launch === attempt) delete entry.launch;
+    },
+  };
 }
 
 const connectionCarry = new Map<string, HostCarry>();

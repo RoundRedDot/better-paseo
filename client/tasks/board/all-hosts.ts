@@ -36,6 +36,12 @@ export function useConfiguredHosts(): readonly ConfiguredHost[] {
   return hostsApi.useHosts();
 }
 
+/** Identity only: a connection can change without a new host summary. */
+export function onlineConnection(id: string): PaseoApi | undefined {
+  try { return hostsApi.getPaseoClient(id); }
+  catch { return undefined; }
+}
+
 // --- Borrowed APIs ------------------------------------------------------------
 
 /**

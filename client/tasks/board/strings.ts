@@ -10,6 +10,16 @@ const en = {
   name: "Tasks",
   /** The Command Center item. */
   openBoard: "Open Tasks",
+  quick: {
+    title: "Quick task", choose: "Choose…", provider: "Provider", model: "Model", effort: "Thinking level", mode: "Mode",
+    default: "Model default", prompt: "Prompt", submit: "Start task", pending: "Starting…", cancel: "Cancel", close: "Close",
+    reload: "Reload choices", success: "Task started",
+    noWorkspace: "No ready workspaces. Open a workspace on this host first.",
+    noModels: "No models available. Check the provider settings on this host.",
+    stale: "Could not verify access or choices. Reload and select again.",
+    sending: "The request was sent. Closing won’t cancel it.",
+    uncertain: "Launch unconfirmed. The board won’t retry, but Paseo may finish after reconnecting. Check the board before starting another task.",
+  },
   lanes: { needs_input: "Waiting", running: "Running", review: "Review", done: "Done", archived: "Archived" } as Record<LaneId, string>,
   /** The phone's tabs: a quarter of 390 each. */
   tabs: { needs_input: "Waiting", running: "Running", review: "Review", done: "Done", archived: "Archived" } as Record<LaneId, string>,
@@ -232,6 +242,16 @@ const en = {
 const zh: typeof en = {
   name: "任务",
   openBoard: "打开任务",
+  quick: {
+    title: "快速创建任务", choose: "请选择…", provider: "服务商", model: "模型", effort: "思考等级", mode: "模式",
+    default: "模型默认", prompt: "提示词", submit: "开始任务", pending: "正在启动…", cancel: "取消", close: "关闭",
+    reload: "重新加载选项", success: "任务已启动",
+    noWorkspace: "没有可用的工作区。请先在此主机上打开工作区。",
+    noModels: "没有可用的模型。请检查此主机的服务商设置。",
+    stale: "无法确认权限或选项。请重新加载并选择。",
+    sending: "请求已发送，关闭窗口不会取消任务。",
+    uncertain: "任务是否启动尚未确认。看板不会重试，但 Paseo 可能在重连后完成创建。请先查看看板，避免重复创建。",
+  },
   lanes: { needs_input: "待输入", running: "运行中", review: "待查看", done: "已完成", archived: "已归档" },
   tabs: { needs_input: "待输入", running: "运行中", review: "待查看", done: "已完成", archived: "已归档" },
   laneEmpty: {

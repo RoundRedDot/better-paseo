@@ -57,6 +57,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
       FlatList,
       AgentChat: (props: Props) => React.createElement("AgentChat", props),
       Modal,
+      SettingsSelect: "SettingsSelect",
       ScrollView: rn.ScrollView,
       TextInput: rn.TextInput,
       useToast: () => ({ show: host.toast, error: host.toast }),
@@ -91,6 +92,7 @@ const host = vi.hoisted(() => ({
   laneRowRenders: {} as Record<string, number>,
   /** A fake daemon's API: the board then reads the real store (`useTasks`) instead of the samples. */
   liveTasks: null as unknown,
+  local: null as unknown,
   /** Optional override for RPC calls in board render tests. */
   rpc: null as ((name: string, input: unknown) => Promise<unknown>) | null,
 }));
@@ -139,7 +141,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
       return () => { shortcuts.handlers.delete(action); };
     }, [action, handler, scope]);
   },
-  usePaseo: () => paseo,
+  usePaseo: () => host.local ?? paseo,
   useHostRpc: (contract: { name: string }) => React.useMemo(() => host.remoteRpc
     ? (server: string, input: unknown) => host.remoteRpc!(server, contract.name, input) : undefined, [contract]),
   useRpc: (contract: { name: string }) => (input: { agentIds?: string[] }) => {
@@ -232,6 +234,7 @@ import { CardCell, RollingCount, RollingTotal, SlashMark, WindowSegments } from 
 import { createLaneMotionStore, LaneMotionLayer, LaneMotionProvider } from "../../client/tasks/board/lane-motion";
 import { TasksSidebarEntry } from "../../client/tasks/board/sidebar-entry";
 import { setHostsApiForTests } from "../../client/tasks/board/all-hosts";
+import { setBoardAccess } from "../../client/tasks/board/access";
 import { contributeTasks } from "../../client/tasks/contribute";
 import { boardClearCount, consumeBoardOpen, encodeBoardParams, lastBoardParams, rememberBoardParams, rememberBoardRoute, rememberCollapsed, rememberLane, rememberedLane, rememberedCollapsed, requestBoardClear, requestBoardOpen, resetBoardSessions, EMPTY_PARAMS, type BoardParams } from "../../client/tasks/board/params";
 import { TabletToolbar } from "../../client/tasks/board/tablet-toolbar";
@@ -248,8 +251,8 @@ import { BrandMark, DetailActionBar, PiMark, TagMark, TaskCardView, TaskDetailCa
 import { hoverFill } from "../../client/tasks/hover-fill";
 import { deviceTasksStore } from "../../client/tasks/device-preferences";
 import { DEFAULT_TASKS_SETTINGS as STOCK_SETTINGS } from "../../shared/tasks-settings";
-import { resetTasksEnabled, setTasksEnabled, setTasksSettingsOpener } from "../../client/tasks/board/enabled";
-import { carrySettings } from "../../client/tasks/board/carry";
+import { resetTasksEnabled, setTasksEnabled, setTasksSettingsOpener, setTasksStartupRead } from "../../client/tasks/board/enabled";
+import { carrySettings, clearConnectionCarry, forgetCarried } from "../../client/tasks/board/carry";
 import { at, createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
 
 import { asExitPlan } from "./helpers/plan-request";
@@ -538,6 +541,7 @@ beforeEach(() => {
   host.rowRenders = 0;
   host.laneRowRenders = {};
   host.liveTasks = null;
+  host.local = null;
   host.rpc = null;
   resetBoardSessions();
   resetNewCards();
@@ -554,6 +558,463 @@ afterEach(() => {
   resetEnhancerPreferences();
   delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
   resetTasksEnabled();
+});
+
+describe("quick task", () => {
+  const field = (name: string) => hostsById(`quick-task-${name}`)[0]!;
+  const choose = (name: string, value: string) => act(async () => { field(name).props.onValueChange(value); });
+  const type = (prompt: string) => act(() => field("prompt").props.onChangeText(prompt));
+  const press = (name: string) => act(async () => { field(name).props.onPress(); });
+  const workspace = makeWorkspace({ id: "target", workspaceDirectory: "/project/feature", setupStatus: "completed" });
+
+  function local(scoped = false) {
+    const access = { status: "ready", access: "owner", scoped, values: DEFAULT_TASKS_SETTINGS };
+    setBoardAccess("owner", null, scoped);
+    setTasksStartupRead("done");
+    host.rpc = async (name) => name === "tasks.access" ? access : { entries: [] };
+    const create = vi.fn(async () => ({ id: "created" }));
+    const ref = vi.fn(() => ({ id: workspace.id, agents: { create } }));
+    const list = vi.fn(async ({ page }: { page: { cursor?: string } }) => page.cursor
+      ? { entries: [workspace], pageInfo: { hasMore: false, nextCursor: null } }
+      : { entries: [makeWorkspace({ id: "first" }), makeWorkspace({ id: "busy", setupStatus: "running" }),
+          { ...workspace, id: "other", hostId: "other" },
+          makeWorkspace({ id: "private", internal: true }), makeWorkspace({ id: "old", archivingAt: "now" })],
+          pageInfo: { hasMore: true, nextCursor: "next" } });
+    const provider = {
+      provider: "example", enabled: true, status: "ready",
+      modes: [{ id: "auto", label: "Auto", isUnattended: true }, { id: "ask", label: "Ask" }],
+      models: [{ provider: "example", id: "v1", label: "One", thinkingOptions: [{ id: "high", label: "High" }] }],
+    };
+    const waitForReady = vi.fn(async ({ cwd }: { cwd: string }) => ({ cwd, entries: [provider] }));
+    const api = { ...paseo, workspaces: { list, ref }, providers: { waitForReady } };
+    host.local = api;
+    const own = { serverId: "host-1", label: "Local", status: "online" };
+    const connection = vi.fn(() => api as unknown as import("@getpaseo/client").PaseoApi);
+    setHostsApiForTests({ useHosts: () => [own], getPaseoClient: connection });
+    return { api, access, own, connection, list, waitForReady, provider, ref, create };
+  }
+
+  afterEach(() => {
+    setHostsApiForTests(null);
+    forgetCarried();
+  });
+
+  async function open(compact = false, width = 1600) {
+    await act(async () => { renderer = TestRenderer.create(screen(compact)); });
+    layOut(width);
+    expect(hostsById("quick-task-open")).toHaveLength(1);
+    await press("open");
+  }
+
+  async function draft() {
+    await open();
+    await choose("workspace", "target");
+    await choose("provider", "example");
+    await choose("model", "v1");
+    type("  Check the build  ");
+  }
+
+  it("uses the chosen ready workspace and explicit mode for one create, even on a double press", async () => {
+    const api = local();
+    await draft();
+    expect(field("workspace").props.options.map((o: { value: string }) => o.value)).toEqual(["", "first", "target"]);
+    expect(api.waitForReady).toHaveBeenCalledWith({ cwd: "/project/feature" });
+    expect(field("mode").props.value).toBe("");
+    expect(field("submit").props.disabled).toBe(true);
+    await choose("mode", "ask");
+    await choose("effort", "high");
+    type("  \n ");
+    expect(field("submit").props.disabled).toBe(true);
+    type("  Check the build  ");
+    const submit = field("submit").props.onPress;
+    await act(async () => { submit(); submit(); });
+    expect(api.ref).toHaveBeenCalledWith(workspace);
+    expect(api.create.mock.calls).toEqual([[{
+      prompt: "Check the build", config: { provider: "example/v1", modeId: "ask", thinkingOptionId: "high" },
+    }]]);
+    expect(hostsById("quick-task-dialog")).toHaveLength(0);
+    expect(openAgent).not.toHaveBeenCalled();
+  });
+
+  it("uses only the installation on a merged board and omits unsupported controls", async () => {
+    const { api, create } = local(true);
+    const remote = createFakePaseo({});
+    const read = vi.fn();
+    const write = vi.fn();
+    Object.assign(remote.paseo.providers, { waitForReady: read });
+    Object.assign(remote.paseo.workspaces, { ref: write });
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "host-1", label: "Local", status: "online" }, { serverId: "other", label: "Other", status: "online" }],
+      getPaseoClient: (id) => (id === "host-1" ? api : remote.paseo) as never,
+    });
+    api.providers.waitForReady.mockImplementation(async ({ cwd }) => ({ cwd, entries: [{
+      provider: "example", enabled: true, status: "ready", modes: [],
+      models: [{ provider: "example", id: "v1", label: "One", thinkingOptions: [] }],
+    }] }));
+    await draft();
+    expect(hostsById("quick-task-mode")).toHaveLength(0);
+    await press("submit");
+    expect(create.mock.calls).toEqual([[{ config: { provider: "example/v1" }, prompt: "Check the build" }]]);
+    expect(read).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it.each(["read", "write", "pending", "offline"] as const)("hides creation when access is %s", async (role) => {
+    const { own, list } = local();
+    if (role === "offline") own.status = "offline";
+    else setBoardAccess(role, DEFAULT_TASKS_SETTINGS, true);
+    await act(async () => { renderer = TestRenderer.create(screen(false)); });
+    layOut(1600);
+    expect(hostsById("quick-task-open")).toHaveLength(0);
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 1])("requires a fresh owner grant before workspace page %i", async (pages) => {
+    const { list } = local(true);
+    host.rpc = async (name) => name === "tasks.access"
+      ? { status: "ready", scoped: true, access: list.mock.calls.length < pages ? "owner" : "write", values: DEFAULT_TASKS_SETTINGS }
+      : { entries: [] };
+    await open();
+    expect(list).toHaveBeenCalledTimes(pages);
+    expect(hostsById("quick-task-workspace")).toHaveLength(0);
+    expect(textOf(field("error"))).toContain("verify");
+  });
+
+  it("does not fall back to legacy permissions when the access read fails", async () => {
+    const { list } = local();
+    host.rpc = async (name) => {
+      if (name === "tasks.access") throw new Error("offline");
+      return { entries: [] };
+    };
+    await open();
+    expect(list).not.toHaveBeenCalled();
+    expect(hostsById("quick-task-reload")).toHaveLength(1);
+  });
+
+  it("requires the owner to keep access after the final workspace read", async () => {
+    const { access, list, create } = local(true);
+    await draft();
+    await choose("mode", "ask");
+    list.mockImplementationOnce(async () => {
+      access.access = "read";
+      return { entries: [workspace], pageInfo: { hasMore: false, nextCursor: null } };
+    });
+    await press("submit");
+    expect(create).not.toHaveBeenCalled();
+    expect(hostsById("quick-task-workspace")).toHaveLength(0);
+  });
+
+  it.each(["access", "workspace", "provider", "mode", "connection", "capability"] as const)("blocks a changed %s and keeps the prompt", async (change) => {
+    const { api, access, connection, provider, list, create } = local(true);
+    await draft();
+    await choose("mode", "ask");
+    if (change === "workspace") list.mockResolvedValue({ entries: [{ ...workspace, setupStatus: "failed" }], pageInfo: { hasMore: false, nextCursor: null } });
+    if (change === "provider") provider.enabled = false;
+    if (change === "mode") provider.modes = [];
+    if (change === "connection") connection.mockReturnValue(createFakePaseo({}).paseo);
+    if (change === "capability") Object.assign(api.workspaces, { ref: undefined });
+    if (change === "access") access.access = "write";
+    await press("submit");
+    expect(create).not.toHaveBeenCalled();
+    expect(field("prompt").props.value).toBe("  Check the build  ");
+    expect(hostsById("quick-task-workspace")).toHaveLength(0);
+    expect(hostsById("quick-task-reload")).toHaveLength(1);
+  });
+
+  it("ignores late provider results and a submit captured before a workspace change", async () => {
+    const { waitForReady, provider, create } = local();
+    await draft();
+    await choose("mode", "ask");
+    const submit = field("submit").props.onPress;
+    let finish!: () => void;
+    waitForReady.mockImplementationOnce(({ cwd }) => new Promise((resolve) => {
+      finish = () => resolve({ cwd, entries: [{ ...provider, provider: "late" }] });
+    }));
+    await choose("workspace", "first");
+    await choose("workspace", "target");
+    await act(async () => { finish(); submit(); });
+    expect(field("provider").props.options.map((o: { value: string }) => o.value)).toEqual(["", "example"]);
+    expect(field("submit").props.disabled).toBe(true);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("does not submit an old prompt when the field has just been cleared", async () => {
+    const { create } = local();
+    await draft();
+    await choose("mode", "ask");
+    const submit = field("submit").props.onPress;
+    await act(async () => { field("prompt").props.onChangeText(""); submit(); });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each(["cancel", "hide", "revoke", "replace"])("stops a pending launch on %s", async (reason) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const { access, connection, create, waitForReady, provider } = local(true);
+    const browser = renderFocusBoard();
+    try {
+      await press("open");
+      for (const key of ["j", "/", "Enter", "Escape"]) expect(browser.key(key).preventDefault).not.toHaveBeenCalled();
+      await choose("workspace", "target");
+      await choose("provider", "example");
+      await choose("model", "v1");
+      await choose("mode", "ask");
+      type("Check");
+      let finish!: () => void;
+      waitForReady.mockImplementationOnce(({ cwd }) => new Promise((resolve) => {
+        finish = () => resolve({ cwd, entries: [provider] });
+      }));
+      await press("submit");
+      if (reason === "cancel") await press("cancel");
+      if (reason === "hide") browser.doc.visibilityState = "hidden";
+      if (reason === "revoke") access.access = "write";
+      if (reason === "replace") connection.mockReturnValue(createFakePaseo({}).paseo);
+      await act(async () => { finish(); });
+      expect(create).not.toHaveBeenCalled();
+    } finally {
+      act(() => renderer?.unmount()); renderer = undefined;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("preserves the prompt after an unconfirmed create and never replays it", async () => {
+    const { create } = local();
+    create.mockRejectedValueOnce(new Error("lost reply"));
+    await draft();
+    await choose("mode", "ask");
+    const submit = field("submit").props.onPress;
+    await press("submit");
+    expect(textOf(field("error"))).toContain("after reconnecting");
+    expect(field("prompt").props.value).toBe("  Check the build  ");
+    expect(field("submit").props.disabled).toBe(true);
+    await act(async () => { submit(); renderer!.update(screen(true)); });
+    await press("submit");
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["hide", "scoped hide", "transport", "installation", "borrowed"])("locks an already sent draft across %s changes", async (change) => {
+    const { api, own, connection, create } = local(change === "scoped hide");
+    // The host may keep the same borrowed client when the installation reconnects.
+    connection.mockReturnValue(createFakePaseo({}).paseo);
+    const changes = new Set<(state: string) => void>();
+    vi.spyOn(AppState, "addEventListener").mockImplementation(((event: string, fn: (state: string) => void) => {
+      if (event === "change") changes.add(fn);
+      return { remove: () => changes.delete(fn) };
+    }) as typeof AppState.addEventListener);
+    let finish!: () => void;
+    create.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ id: "created" }); }));
+    await draft();
+    await choose("mode", "ask");
+    await press("submit");
+    expect(create).toHaveBeenCalledTimes(1);
+    if (change.endsWith("hide")) {
+      await act(async () => changes.forEach((fn) => fn("background")));
+      await act(async () => changes.forEach((fn) => fn("active")));
+    } else {
+      if (change === "transport") Object.assign(own, { activeConnection: { type: "relay", address: null } });
+      if (change === "installation") host.local = { ...api };
+      if (change === "borrowed") connection.mockReturnValue(createFakePaseo({}).paseo);
+      await act(async () => { renderer!.update(screen(false)); });
+    }
+    expect(textOf(field("error"))).toContain("Check the board");
+    expect(field("prompt").props.value).toBe("  Check the build  ");
+    expect(field("submit").props.disabled).toBe(true);
+    await press("submit");
+    expect(create).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); });
+    expect(hostsById("quick-task-dialog")).toHaveLength(0);
+    await press("open");
+    expect(field("prompt").props.value).toBe("");
+  });
+
+  function unmountBoard() {
+    act(() => renderer!.unmount());
+    renderer = undefined;
+  }
+
+  async function sendPending(scoped = false) {
+    const mocks = local(scoped);
+    const account = { id: "owner-1" };
+    if (scoped) Object.assign(mocks.api, { access: { status: async () => ({ currentAccount: account }) } });
+    let finish!: () => void;
+    mocks.create.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ id: "created" }); }));
+    await draft();
+    await choose("mode", "ask");
+    await press("submit");
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+    return { ...mocks, finish, account };
+  }
+
+  it("recovers a sent prompt on explicit open after a legacy reconnect without reading choices or replaying", async () => {
+    const first = await sendPending();
+    unmountBoard();
+    resetTasksEnabled();
+    clearConnectionCarry();
+    const next = local();
+    setTasksStartupRead("pending");
+    await act(async () => { renderer = TestRenderer.create(screen(false)); });
+    layOut(1600);
+    expect(hostsById("quick-task-open")).toHaveLength(0);
+    await act(async () => setTasksStartupRead("done"));
+    expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    expect(next.list).not.toHaveBeenCalled();
+    await press("open");
+    expect(field("prompt").props.value).toBe("  Check the build  ");
+    expect(field("submit").props.disabled).toBe(true);
+    expect(textOf(field("error"))).toContain("after reconnecting");
+    await press("submit");
+    expect(next.create).not.toHaveBeenCalled();
+    expect(next.list).not.toHaveBeenCalled();
+    await press("cancel");
+    await press("open");
+    expect(field("prompt").props.value).toBe("");
+    type("Another request");
+    await act(async () => { first.finish(); });
+    expect(field("prompt").props.value).toBe("Another request");
+    expect(first.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not let an older reply erase a later sent attempt", async () => {
+    const first = await sendPending();
+    await press("cancel");
+    unmountBoard();
+    const second = await sendPending();
+    await act(async () => { first.finish(); });
+    expect(hostsById("quick-task-dialog")).toHaveLength(1);
+    unmountBoard();
+    await open();
+    expect(field("prompt").props.value).toBe("  Check the build  ");
+    expect(field("submit").props.disabled).toBe(true);
+    expect(second.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not expose a carried prompt without fresh owner access or on an account-scoped host", async () => {
+    await sendPending();
+    unmountBoard();
+    const next = local();
+    next.access.access = "write";
+    await open();
+    expect(field("prompt").props.value).toBe("");
+    expect(next.list).not.toHaveBeenCalled();
+    unmountBoard();
+    local(true);
+    await open();
+    expect(field("prompt").props.value).toBe("");
+  });
+
+  it("hides a sent draft while checking access and requires another explicit open", async () => {
+    const { create } = await sendPending();
+    await act(async () => setTasksStartupRead("pending"));
+    expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    await act(async () => setTasksStartupRead("done"));
+    expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    await press("open");
+    expect(field("prompt").props.value).toBe("  Check the build  ");
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["installation", "transport", "borrowed", "offline"])("does not keep a scoped prompt visible after %s changes", async (change) => {
+    const { api, own, connection, finish } = await sendPending(true);
+    if (change === "installation") host.local = { ...api };
+    if (change === "transport") Object.assign(own, { activeConnection: { type: "relay", address: null } });
+    if (change === "borrowed") connection.mockReturnValue(createFakePaseo({}).paseo);
+    if (change === "offline") own.status = "offline";
+    await act(async () => { renderer!.update(screen(false)); });
+    expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    expect(host.toast).toHaveBeenCalledWith(expect.stringContaining("Check the board"));
+    await act(async () => { finish(); });
+    expect(host.toast).not.toHaveBeenCalledWith("Task started", expect.anything());
+  });
+
+  it.each(["same", "other", "unknown", "list error", "installation", "transport"])("only brings back an unsent draft after verifying the %s account", async (next) => {
+    const { api, own, create, list } = local(true);
+    const account = { id: "owner-1" };
+    const status = vi.fn(async () => ({ currentAccount: account }));
+    Object.assign(api, { access: { status } });
+    await draft();
+    if (next === "installation") host.local = { ...api };
+    else if (next === "transport") Object.assign(own, { activeConnection: { type: "relay", address: null } });
+    else {
+      own.status = "offline";
+      await act(async () => { renderer!.update(screen(false)); });
+      expect(hostsById("quick-task-prompt")).toHaveLength(0);
+      expect(hostsById("quick-task-cancel")).toHaveLength(1);
+    }
+    if (next === "other") account.id = "owner-2";
+    if (next === "unknown") Object.assign(api, { access: undefined });
+    if (next === "list error") list.mockRejectedValueOnce(new Error("not ready"));
+    let finish!: () => void;
+    status.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ currentAccount: account }); }));
+    own.status = "online";
+    await act(async () => { renderer!.update(screen(false)); });
+    expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    if (next !== "unknown") await act(async () => { finish(); });
+    if (next !== "other" && next !== "unknown") {
+      expect(field("prompt").props.value).toBe("  Check the build  ");
+      if (next === "list error") expect(hostsById("quick-task-reload")).toHaveLength(1);
+      else expect(field("workspace").props.value).toBe("");
+    } else expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("does not carry a scoped draft when no account identity is available", async () => {
+    local(true);
+    await draft();
+    await choose("mode", "ask");
+    const api = host.local as { workspaces: { ref: () => { agents: { create: () => Promise<unknown> } } } };
+    vi.mocked(api.workspaces.ref().agents.create).mockRejectedValueOnce(new Error("offline"));
+    await press("submit");
+    unmountBoard();
+    await open();
+    expect(field("prompt").props.value).toBe("");
+  });
+
+  it.each(["same", "account", "installation", "reconnect", "role"] as const)("limits scoped recovery to the same owner and connection: %s", async (change) => {
+    const { api, account, create } = await sendPending(true);
+    unmountBoard();
+    if (change === "account") account.id = "owner-2";
+    if (change === "installation") host.local = { ...api };
+    if (change === "reconnect") clearConnectionCarry();
+    if (change === "role") {
+      setBoardAccess("read", DEFAULT_TASKS_SETTINGS, true);
+      clearConnectionCarry();
+      setBoardAccess("owner", null, true);
+    }
+    await open();
+    expect(field("prompt").props.value).toBe(change === "same" ? "  Check the build  " : "");
+    expect(field("submit").props.disabled).toBe(true);
+    expect(create).toHaveBeenCalledTimes(1);
+    unmountBoard();
+    local();
+    await open();
+    expect(field("prompt").props.value).toBe("");
+  });
+
+  it("keeps a phone draft when the board expands to tablet", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
+    const { create } = local();
+    await open(true, 375);
+    type("Keep this draft");
+    await act(async () => { renderer!.update(screen(false)); });
+    layOut(810);
+    expect(hostsById("tablet-toolbar")).toHaveLength(1);
+    expect(field("prompt").props.value).toBe("Keep this draft");
+    await press("cancel");
+    await press("open");
+    expect(field("prompt").props.value).toBe("");
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each(["web", "ios"])("moves the launcher into the menu in a narrow %s pane", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    local();
+    await act(async () => { renderer = TestRenderer.create(screen(false)); });
+    layOut(360);
+    if (os === "web") act(() => hostsById("desktop-toolbar-end")[0]!.props.onLayout({ nativeEvent: { layout: { width: 58 } } }));
+    expect(hostsById("quick-task-open")).toHaveLength(0);
+    act(() => hostsById(os === "web" ? "desktop-toolbar-more" : "tablet-view")[0]!.props.onPress());
+    await act(async () => { menuOption("Quick task").props.onPress(); });
+    expect(hostsById("quick-task-dialog")).toHaveLength(1);
+  });
 });
 
 describe("plan subscription", () => {

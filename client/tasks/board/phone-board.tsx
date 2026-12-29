@@ -89,6 +89,7 @@ type ScreenSafeAreaProps = PluginScreenProps & { readonly safeAreaInsets?: { rea
 /** The phone board (prototype 04): one lane at a time behind a tab bar, swiped or tapped. */
 export function PhoneBoard(props: {
   screen: ScreenSafeAreaProps;
+  onQuick?: () => void;
   board: BoardController;
   rootRef: RefObject<View | null>;
   handlers: RefObject<BoardLayoutHandlers | null>;
@@ -476,6 +477,7 @@ export function PhoneBoard(props: {
         ) : null}
         <View style={{ flex: 1 }} />
         <View style={{ flexDirection: "row" }}>
+          {props.onQuick && <RoundButton icon="Plus" borderless label={strings.quick.title} theme={theme} onPress={props.onQuick} testID="quick-task-open" />}
           <RoundButton
             icon={filters.hideSubtasks ? "List" : "Network"}
             iconSize={22}

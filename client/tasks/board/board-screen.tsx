@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { TasksTypography, HOST_FONT as F, HOST_LINE } from "../typography";
 import { usePaseo, type PluginScreenProps } from "@getpaseo/plugin/client";
@@ -18,6 +18,7 @@ import { carriedSettings } from "./carry";
 import { tasksAccessRetry, tasksSettingsOpener, useTasksEnabledStore, useTasksSettings } from "./enabled";
 import { boardIsCompact } from "./navigation";
 import { PhoneBoard } from "./phone-board";
+import { QuickTask, useQuickTaskAvailable } from "./quick-task";
 import { BOARD_STRINGS } from "./strings";
 import { useBoard, type BoardLayoutHandlers } from "./use-board";
 import { BoardProjectIcons } from "../cards/project-icon";
@@ -96,6 +97,9 @@ function BoardContent(props: PluginScreenProps & { setTitle?: (title: string | n
   const handlers = useRef<BoardLayoutHandlers | null>(null);
   const compact = boardIsCompact(props.layout.compact);
   const board = useBoard(props, rootRef, handlers, compact);
+  const [quickHost, setQuickHost] = useState<string | null>(null);
+  const quick = quickHost === board.hostId;
+  const available = useQuickTaskAvailable(board.hostId);
   // Older hosts only support the registered screen title.
   const { setTitle } = props;
   const scope = board.params.hosts.length
@@ -106,7 +110,8 @@ function BoardContent(props: PluginScreenProps & { setTitle?: (title: string | n
     return () => setTitle?.(null);
   }, [setTitle, board.strings.name, scope]);
   const Layout = compact ? PhoneBoard : DesktopBoard;
-  const layout = useMemo(() => <Layout screen={props} board={board} rootRef={rootRef} handlers={handlers} />, [Layout, props, board]);
+  const layout = useMemo(() => <Layout screen={props} board={board} rootRef={rootRef} handlers={handlers}
+    quickOpen={quick} onQuick={available ? () => setQuickHost(board.hostId) : undefined} />, [Layout, props, board, quick, available]);
   return (
     <TasksTypography theme={props.theme}>
       <View {...pluginRoot} style={{ flex: 1, backgroundColor: props.theme.colors.surface0 }}>
@@ -114,6 +119,7 @@ function BoardContent(props: PluginScreenProps & { setTitle?: (title: string | n
           <MenuBoundsContext.Provider value={rootRef}>
             <BoardProjectIcons hostId={board.hostId}>
               {layout}
+              {quick && <QuickTask board={board} theme={props.theme} host={props.host.label} close={() => setQuickHost(null)} />}
               {board.submitQuestions && <TaskQuestionDialog store={board.questionDialog} paseo={board.paseo} cardById={board.cardById} cardOn={board.cardOn} submit={board.submitQuestions} compact={compact} onOpen={board.callbacks.onOpen} theme={props.theme} language={board.language} />}
             </BoardProjectIcons>
           </MenuBoundsContext.Provider>
