@@ -1,4 +1,4 @@
-import { useInsertionEffect, useMemo, useRef } from "react";
+import { useEffect, useInsertionEffect, useMemo, useRef, useState } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import * as pluginClient from "@getpaseo/plugin/client";
 import type { HostScope, TaskHost, TaskHostBadge, TaskHostConnection } from "../model";
@@ -193,15 +193,15 @@ function commitCardApis(remotes: readonly Remote[]): void {
 const hostObjects = new WeakMap<object, Map<string, TaskHost>>();
 const OWN_HOST = {};
 
-function hostObject(id: string, label: string, local: boolean, online: boolean, badge: TaskHostBadge, connection: TaskHostConnection | null | undefined, api?: PaseoApi): TaskHost {
+function hostObject(id: string, label: string, local: boolean, online: boolean, badge: TaskHostBadge, connection: TaskHostConnection | null | undefined, api?: PaseoApi, writable?: boolean): TaskHost {
   const scope = api ?? OWN_HOST;
   let known = hostObjects.get(scope);
   if (!known) hostObjects.set(scope, (known = new Map()));
   const activeConnection = online ? connection ?? undefined : undefined;
-  const key = JSON.stringify([id, label, local, online, badge.color, badge.glyph, badge.display, activeConnection?.type, activeConnection?.address]);
+  const key = JSON.stringify([id, label, local, online, badge.color, badge.glyph, badge.display, activeConnection?.type, activeConnection?.address, writable]);
   let host = known.get(key);
   if (!host) {
-    host = { id, label, local, online, badge, activeConnection };
+    host = { id, label, local, online, badge, activeConnection, writable };
     known.set(key, host);
     if (api) setHostApi(host, api);
   }
@@ -271,7 +271,46 @@ function useSameList<T>(list: readonly T[] | null, same: (a: T, b: T) => boolean
   return value;
 }
 
-const NO_REMOTES: readonly Remote[] = [];
+// The 0.23 client also exposes access.status() for connections to older daemons,
+// which explicitly report unsupported_capability. Other failures keep writes off.
+type AccountApi = PaseoApi & { access?: { status(): Promise<{ currentAccount: { permissions: string[] } }> } };
+
+function useRemotes(others: readonly ConfiguredHost[], seen: ReadonlyMap<string, PaseoApi>, badges: ReturnType<typeof useHostBadges>) {
+  const sources = (canShowAllHosts() ? others : NO_HOSTS).flatMap((host) => {
+    const online = host.status === "online";
+    const api = borrow(host.serverId, online, seen);
+    if (!api) return [];
+    const cards: AccountApi = cardsApi(host.serverId, api, online);
+    return [{ host, online, api, cards }];
+  });
+  // A fresh card API on reconnect invalidates the previous account's result.
+  const targets = useSameList(sources.flatMap(({ cards, online }) => online && cards.access ? [cards] : []), Object.is)!;
+  const [writes, setWrites] = useState(() => new Map<AccountApi, boolean>());
+  useEffect(() => {
+    let live = true;
+    for (const api of targets) {
+      const apply = (allowed: boolean) => {
+        if (live) setWrites((previous) => new Map([...previous].filter(([key]) => targets.includes(key))).set(api, allowed));
+      };
+      void api.access!.status().then(
+        ({ currentAccount }) => apply(currentAccount.permissions.includes("workspace.write")),
+        (error) => {
+          if (!live) return;
+          if (error?.code === "unsupported_capability") return apply(true);
+          console.warn("Could not read workspace access", error);
+          apply(false);
+        },
+      );
+    }
+    return () => { live = false; };
+  }, [targets]);
+  const next = sources.map(({ host, online, api, cards }) => ({
+    host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host),
+      host.activeConnection, cards, cards.access ? online && writes.get(cards) === true : undefined),
+    api,
+  }));
+  return useSameList(next, sameRemote)!;
+}
 
 /**
  * The board's own tasks, joined with the other hosts' the host filter picks
@@ -301,19 +340,11 @@ export function useAllHostsBoard(
   // Borrowed on every render: Paseo hands back the same API while the
   // connection holds, and a new one after it replaced the connection, which
   // the host list alone does not always show.
-  const next: Remote[] = [];
   const observer = useRef({}).current;
   const localSeen = useRef(new Map<string, PaseoApi>()).current;
   const seen = sharedSeenMap ?? localSeen;
   const badges = useHostBadges(canShowAllHosts() && others.length > 0);
-  if (canShowAllHosts()) {
-    for (const host of others) {
-      const online = host.status === "online";
-      const api = borrow(host.serverId, online, seen);
-      if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host), host.activeConnection, cardsApi(host.serverId, api, online)), api });
-    }
-  }
-  const remotes = useSameList(next.length === 0 ? NO_REMOTES : next, sameRemote)!;
+  const remotes = useRemotes(others, seen, badges);
   // The stores follow the APIs only: a renamed or offline host keeps its store.
   const apis = useSameList(remotes.map((remote) => remote.api), Object.is)!;
   // The hosts the filter picks join the board; the others are only counted,
@@ -423,15 +454,7 @@ export function useAllHostsCounts(
   const localSeen = useRef(new Map<string, PaseoApi>()).current;
   const seen = sharedSeenMap ?? localSeen;
   const badges = useHostBadges(canShowAllHosts() && others.length > 0);
-  const next: Remote[] = [];
-  if (canShowAllHosts()) {
-    for (const host of others) {
-      const online = host.status === "online";
-      const api = borrow(host.serverId, online, seen);
-      if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host), host.activeConnection, cardsApi(host.serverId, api, online)), api });
-    }
-  }
-  const remotes = useSameList(next.length === 0 ? NO_REMOTES : next, sameRemote)!;
+  const remotes = useRemotes(others, seen, badges);
   const ownHidden = scope.filters.hosts != null && !scope.filters.hosts.own;
   const merging = remotes.length > 0 || ownHidden;
   const allApis = useSameList(merging ? [paseo, ...remotes.map((remote) => remote.api)] : NO_API_LIST, Object.is)!;

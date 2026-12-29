@@ -61,6 +61,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
     : (host.settingsHooks++, host.settings ? { status: "ready", values: host.settings, revision: "1", saving: false, saveError: null } : { status: "loading" }),
 }));
 
+import { SearchCoverageProvider } from "../../client/tasks/board/search-loading";
 import { DesktopBoard } from "../../client/tasks/board/desktop-board";
 import { TasksBoardScreen } from "../../client/tasks/board/board-screen";
 import { TasksSidebarEntry } from "../../client/tasks/board/sidebar-entry";
@@ -463,6 +464,34 @@ describe("Tasks registrations, opt-in", () => {
   };
   const offRecord = () => Promise.resolve({ status: "ready", access: "owner", values: { enabled: false } });
 
+  it("allows retrying access on a direct board link without assuming owner access", async () => {
+    const plugin = client(() => Promise.resolve({ status: "ready", access: "read", values: { enabled: true } }));
+    plugin.value.rpc.mockRejectedValueOnce(new Error("offline"));
+    host.settings = null;
+    const stop = contributeTasks(plugin.value as never);
+    await mount(screen());
+    expect(tasksSettingsOpener()).toBeNull();
+    expect(textOf(renderer!.root)).toContain("Could not check board access");
+    const retry = renderer!.root.find((node) => (node.type as unknown) === "Pressable" && textOf(node) === "Retry");
+    await act(async () => retry.props.onPress());
+    expect(renderer!.root.findByType(DesktopBoard).props.board.callbacks.onArchive).toBeUndefined();
+    await act(() => stop());
+  });
+
+  it("restores access after a failed startup when the settings reader enables the board", async () => {
+    const plugin = client(() => Promise.resolve({ status: "ready", access: "owner", values: { enabled: true } }));
+    plugin.value.rpc.mockRejectedValueOnce(new Error("offline"));
+    const stop = contributeTasks(plugin.value as never);
+    await flush();
+    host.settings = { ...DEFAULT_TASKS_SETTINGS, enabled: true };
+    await mount(screen());
+    const calls = plugin.value.rpc.mock.calls as unknown as [{ name: string }, unknown][];
+    expect(calls.filter(([rpc]) => rpc.name === "tasks.access")).toHaveLength(2);
+    expect(tasksSettingsOpener()).toBeTypeOf("function");
+    expect(renderer!.root.findByType(DesktopBoard).props.board.callbacks.onArchive).toBeTypeOf("function");
+    await act(() => stop());
+  });
+
   it.each(["read", "write"])("opens a %s board with only the caller's actions", async (access) => {
     const plugin = client(() => Promise.resolve({ status: "ready", access, values: { enabled: true } }));
     const stop = contributeTasks(plugin.value as never);
@@ -473,13 +502,14 @@ describe("Tasks registrations, opt-in", () => {
     expect(plugin.value.rpc).toHaveBeenCalledWith(expect.objectContaining({ name: "tasks.access" }), {});
     expect(tasksSettingsOpener()).toBeNull();
     const { callbacks, submitQuestions } = renderer!.root.findByType(DesktopBoard).props.board;
+    expect(renderer!.root.findByType(SearchCoverageProvider).props.onFullConversationChange).toBeUndefined();
     expect(!!submitQuestions).toBe(access === "write");
     expect(!!callbacks.onArchive).toBe(access === "write");
     expect(!!callbacks.onPermission).toBe(access === "write");
     for (const action of ["onStop", "onRead", "onUnread", "onSubagentArchive", "titleUpdates"]) {
       expect(callbacks[action]).toBeUndefined();
     }
-    stop();
+    await act(() => stop());
   });
 
   it("registers only the idle screen while off (its options live on the settings page): no sidebar item, command, timer or listener", async () => {

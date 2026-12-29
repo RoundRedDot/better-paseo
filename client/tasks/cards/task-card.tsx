@@ -1,4 +1,4 @@
-import { ownsBoard } from "../board/access";
+import { canWriteBoard, ownsBoard } from "../board/access";
 import { performanceLog } from "../../debug/metrics";
 import { HostProviderIcon } from "../../components/host-icons";
 import { useHomeDirectory } from "../../state/home-directory";
@@ -872,11 +872,11 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // A question answered only inline keeps its Open on hover, as before.
   const showOpen = canOpen && (questionAnswerRow || (requestSection && !questionSection) || TOUCH || hovered || showStop || showRead);
   // An archived task has Unarchive where Open tab was: Paseo opens it only once it is back.
-  const canUnarchive = card.archived === "agent" && (card.subagent ? !!props.onSubagentUnarchive : !!props.onUnarchive);
+  const canUnarchive = canWriteBoard(card.host) && card.archived === "agent" && (card.subagent ? !!props.onSubagentUnarchive : !!props.onUnarchive);
   const unarchivePending = props.unarchivePending === true;
   const showUnarchive = canUnarchive && !compact && (TOUCH || hovered || unarchivePending);
   // A task in review or done can be archived from its card, before Open tab.
-  const canArchive = archivable(card) && (card.subagent ? !!props.onSubagentArchive : !!props.onArchive);
+  const canArchive = canWriteBoard(card.host) && archivable(card) && (card.subagent ? !!props.onSubagentArchive : !!props.onArchive);
   const archivePending = props.archivePending === true;
   const showArchive = canArchive && !compact && (TOUCH || hovered || archivePending || archiveMenuOpen);
   const showControl = showStop || showRead || showUnread || showOpen || showUnarchive || showArchive;

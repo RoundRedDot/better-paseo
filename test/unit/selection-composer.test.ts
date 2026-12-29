@@ -42,6 +42,20 @@ describe("Add to chat target", () => {
     expect(nearestComposer(selection as unknown as Element)).toBe(ownComposer);
   });
 
+  it.each(["data-bcnocomposer", "data-bccomposer", "data-testid"])(
+    "never searches outside a %s boundary when its composer is missing", (attribute) => {
+      const selection = new FakeElement();
+      const pane = Object.assign(new FakeElement().add(selection), {
+        hasAttribute: (name: string) => name === attribute,
+      });
+      Object.assign(selection, {
+        closest: (selector: string) => selector.includes(attribute === "data-testid" ? 'data-testid^="workspace-pane-"' : attribute) ? pane : null,
+      });
+      new FakeElement().add(pane, new FakeElement().add(new FakeTextArea(true)));
+      expect(nearestComposer(selection as unknown as Element)).toBeNull();
+    },
+  );
+
   it("finds nothing when every composer is hidden", () => {
     const selection = new FakeElement();
     new FakeElement().add(selection, new FakeElement(false, false).add(new FakeTextArea(true)));

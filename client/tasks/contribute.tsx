@@ -11,6 +11,7 @@ import {
   setTasksStartupRead,
   subscribeTasksEnabled,
   tasksEnabled,
+  tasksStartupRead,
 } from "./board/enabled";
 import { encodeBoardParams, lastBoardParams } from "./board/params";
 import { BOARD_STRINGS } from "./board/strings";
@@ -144,8 +145,17 @@ export function contributeTasks(client: PluginClientContext): () => void {
   // The settings page's "Open board", once the switch is on.
   setTasksBoardOpener(() => client.openScreen(boardRoute()));
   let removeBoard: (() => void) | null = null;
+  let retried = false;
   const applyEnabled = () => {
     const on = live && tasksEnabled() === true;
+    // A settings reader recovered after startup. Recheck access before mounting
+    // the board so the owner also gets the server-backed data and actions.
+    if (on && tasksStartupRead() === "failed" && !retried) {
+      retried = true;
+      readAccess();
+      return;
+    }
+    if (on && tasksStartupRead() === "failed") return;
     if (on && !removeBoard) {
       loadMark("tasks.enabled");
       removeBoard = registerBoard();
@@ -184,29 +194,34 @@ export function contributeTasks(client: PluginClientContext): () => void {
   // settings readers keep the store in step.
   // A board screen opened meanwhile (a link, a reload) waits for this one
   // instead of reading again.
-  setTasksStartupRead("pending");
-  void Promise.resolve()
-    .then(() => client.rpc(tasksAccessRpc, {}))
-    .then((result) => {
-      if (!live) return;
-      if (result?.status !== "ready") return setTasksStartupRead("failed");
-      const parsed = tasksSettingsSchema.safeParse(result.values);
-      if (!parsed.success) return setTasksStartupRead("failed");
-      setBoardAccess(result.access, parsed.data);
-      if (ownsBoard()) startData();
-      if (Platform.OS === "web") deviceTasksStore().load(deviceBoardPreferences(parsed.data.board));
-      if (tasksEnabled() === null) {
-        setTasksEnabled(parsed.data.enabled);
-      }
-      setTasksStartupRead("done");
-    })
-    .catch(() => {
-      if (live) setTasksStartupRead("failed");
-    });
+  function readAccess() {
+    if (!live) return;
+    setTasksStartupRead("pending");
+    void Promise.resolve()
+      .then(() => client.rpc(tasksAccessRpc, {}))
+      .then((result) => {
+        if (!live) return;
+        if (result?.status !== "ready") return setTasksStartupRead("failed", readAccess);
+        const parsed = tasksSettingsSchema.safeParse(result.values);
+        if (!parsed.success) return setTasksStartupRead("failed", readAccess);
+        setBoardAccess(result.access, parsed.data);
+        if (ownsBoard()) startData();
+        if (Platform.OS === "web") deviceTasksStore().load(deviceBoardPreferences(parsed.data.board));
+        if (tasksEnabled() === null) {
+          setTasksEnabled(parsed.data.enabled);
+        }
+        setTasksStartupRead("done");
+      })
+      .catch(() => {
+        if (live) setTasksStartupRead("failed", readAccess);
+      });
+  }
+  readAccess();
 
   return () => {
     live = false;
     unsubscribeEnabled();
+    setTasksStartupRead("none");
     unsubscribeLanguage();
     unsubscribePreferences();
     unsubscribeHostLanguage();

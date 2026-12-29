@@ -187,7 +187,7 @@ function useSidebarQuestionsAndHidden(
   const language = useTasksLanguage();
   const loadAvailability = useRpc(tasksAvailabilityRpc);
   useSyncExternalStore(dialog.subscribe, () => dialog.get()?.key, () => dialog.get()?.key);
-  const renderedQuestions = canWriteBoard() ? counts.questions ?? [] : [];
+  const renderedQuestions = (counts.questions ?? []).filter((card) => canWriteBoard(card.host));
   useInsertionEffect(() => {
     committedQuestions.current = renderedQuestions;
   }, [committedQuestions, renderedQuestions]);

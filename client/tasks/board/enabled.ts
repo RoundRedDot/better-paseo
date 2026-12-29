@@ -39,7 +39,14 @@ function notify(): void {
 export type StartupRead = "none" | "pending" | "done" | "failed";
 let startupRead: StartupRead = "none";
 
-export function setTasksStartupRead(next: StartupRead): void {
+let retryAccess: (() => void) | null = null;
+
+export function tasksAccessRetry() {
+  return retryAccess;
+}
+
+export function setTasksStartupRead(next: StartupRead, retry: (() => void) | null = null): void {
+  retryAccess = retry;
   if (next === startupRead) return;
   startupRead = next;
   notify();
@@ -81,6 +88,8 @@ export function useTasksSettings(hostId: string): TasksSettings | null {
   }, [hostId, values]);
   // A record the schema rejects keeps the board off rather than guessing.
   if (!collaboratorSettings() && state.status === "invalid") return { ...DEFAULT_TASKS_SETTINGS, enabled: false };
+  // On a failed access check, a previous connection cannot authorize this one.
+  if (startupRead === "failed" && values?.enabled !== false) return null;
   return values ?? carriedSettings(hostId);
 }
 
@@ -114,6 +123,7 @@ export function resetTasksEnabled(): void {
   setBoardAccess("owner");
   enabled = null;
   startupRead = "none";
+  retryAccess = null;
   settingsOpener = null;
   boardOpener = null;
   listeners.clear();

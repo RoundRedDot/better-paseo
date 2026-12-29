@@ -827,7 +827,7 @@ export function useBoard(
   }, []);
   // The board on screen asks: a card leaving after the host filter dropped its host is drawn by a board this render has already replaced.
   const requestProjectIcon = useCallback((projectId: string, card: { host?: TaskHost }) => acting.current.availability.tasks.requestProjectIcon(projectId, card), []);
-  const buttonsFor = useCallback((card: TaskCard) => canWriteBoard() ? buttonsIn(card, language) : [], [language]);
+  const buttonsFor = useCallback((card: TaskCard) => canWriteBoard(card.host) ? buttonsIn(card, language) : NO_BUTTONS, [language]);
   const hasNavigation = props.navigation !== undefined;
   const focusAvailable = supportsFocusHost(props.navigation);
   const focusHost = useCallback((card: TaskCard) => {
@@ -873,8 +873,9 @@ export function useBoard(
   const stopAvailable = stop.available;
   const readAvailable = read.available;
   const unarchiveAvailable = unarchive.available;
-  const unarchiveAvailableOn = useCallback((host?: TaskHost) => canWriteBoard() && (host && !host.local ? host.online : unarchiveAvailable), [unarchiveAvailable]);
+  const unarchiveAvailableOn = useCallback((host?: TaskHost) => canWriteBoard(host) && (host && !host.local ? host.online : unarchiveAvailable), [unarchiveAvailable]);
   const pressUnarchive = useCallback((agentId: string, via?: TaskHost) => {
+    if (!canWriteBoard(via)) return;
     if (!via || via.local) {
       if (latest.current.unarchive.available) write(agentId, "unarchive", () => latest.current.unarchive.press(agentId), via);
       return;
@@ -901,6 +902,8 @@ export function useBoard(
     write(card.id, "read", () => latest.current.read.press(card), card.host);
   }, [write, subagentBusy]);
 
+  // A read-only home board can still display a writable remote card.
+  const writes = canWriteBoard() || allHosts.merged;
   const callbacks = useMemo<CardCallbacks>(
     () => ({
       titleUpdates: ownsBoard() ? titleUpdates : undefined,
@@ -938,12 +941,14 @@ export function useBoard(
       onUnread: ownsBoard() ? (card) => { if (!remoteCard(card)) latest.current.unread.press(card); } : undefined,
       onSubagentArchive: !ownsBoard() ? undefined : (card) => { if (!remoteCard(card) && card.subagent) latest.current.subagentArchive.archive(card); },
       onSubagentUnarchive: !ownsBoard() ? undefined : (card) => { if (!remoteCard(card) && card.subagent) latest.current.subagentArchive.unarchive(card); },
-      onUnarchive: canWriteBoard() && (unarchiveAvailable || hostFilterShown) ? pressUnarchive : undefined,
-      onArchive: !canWriteBoard() ? undefined : (agentId, scope, via) => {
+      onUnarchive: writes && (unarchiveAvailable || hostFilterShown) ? pressUnarchive : undefined,
+      onArchive: !writes ? undefined : (agentId, scope, via) => {
+        if (!canWriteBoard(via)) return;
         const owner = pressedOwner(agentId, via);
         if (owner) write(agentId, "archive", () => latest.current.archive.press(agentId, scope, owner, () => pressStillOnBoard(acting.current.availability.tasks, agentId, via)), via);
       },
-      onPermission: !canWriteBoard() ? undefined : (card, button) => {
+      onPermission: !writes ? undefined : (card, button) => {
+        if (!canWriteBoard(card.host)) return;
         if (button.kind === "question") {
           // Its newest snapshot for this exact real/subagent identity, unless a same-id card of another host shows by now.
           questionDialog.open(cardOn(card.id, hostKeyOf(card), card.subagent ? card.parent?.id ?? "" : null) ?? card);
@@ -969,7 +974,7 @@ export function useBoard(
       onFilter: (card, by) => setParams((current) => filterToCard(current, card, latest.current.tasks.workspaces, by)),
       filterState: (card) => cardFilterState(paramsRef.current, card, latest.current.tasks.workspaces),
     }),
-    [hasNavigation, focusAvailable, focusHost, stopAvailable, readAvailable, pressRead, unarchiveAvailable, hostFilterShown, pressUnarchive, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
+    [writes, hasNavigation, focusAvailable, focusHost, stopAvailable, readAvailable, pressRead, unarchiveAvailable, hostFilterShown, pressUnarchive, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
   );
 
   const guardedRead = useMemo(() => ({
@@ -1058,7 +1063,7 @@ export function useBoard(
     callbacks,
 
     questionDialog,
-    submitQuestions: canWriteBoard() ? submitQuestions : undefined,
+    submitQuestions: writes ? submitQuestions : undefined,
     buttonsFor,
     requestIcon: fields.projectIcon ? requestProjectIcon : undefined,
     highlighted,

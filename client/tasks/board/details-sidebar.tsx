@@ -2,6 +2,7 @@ import { chatTarget } from "../cards/detail-chat";
 import { SidebarFilePanel } from "../../details/file-preview";
 import { useHomeDirectory } from "../../state/home-directory";
 import { useDetailTimeline } from "../data/todo-summary";
+import { canWriteBoard, ownsBoard } from "./access";
 import { selectionWithoutComposer } from "../../components/selection-actions";
 import { PreferenceSyncSlot } from "../../state/preference-sync-slot";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -104,15 +105,15 @@ function detailActions(board: BoardController, card: TaskCard) {
     onOpen: board.callbacks.onOpen,
     stop: stopAvailable ? { phase: board.stop.phase(card.id), onPress: () => board.callbacks.onStop?.(card, { withChildren: !card.stoppable }) } : null,
     permissionButtons: board.buttonsFor(card),
-    submitQuestions: board.submitQuestions,
+    submitQuestions: canWriteBoard(card.host) ? board.submitQuestions : undefined,
     questionDialog: board.questionDialog,
     onPermission: (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button),
     unarchive: card.subagent
-      ? (local ? { pending: () => board.subagentArchive.pending(readKey(card)), press: () => board.subagentArchive.unarchive(card) } : null)
+      ? (local && ownsBoard() ? { pending: () => board.subagentArchive.pending(readKey(card)), press: () => board.subagentArchive.unarchive(card) } : null)
       : (board.unarchive.availableOn(card.host) ? board.unarchive : null),
     archive: card.subagent
-      ? (local ? { pending: () => board.subagentArchive.pending(readKey(card)) || board.read.pending(readKey(card)) || (board.unread?.pending(readKey(card)) ?? false), press: () => board.subagentArchive.archive(card) } : null)
-      : board.callbacks.onArchive ? board.archive : null,
+      ? (local && ownsBoard() ? { pending: () => board.subagentArchive.pending(readKey(card)) || board.read.pending(readKey(card)) || (board.unread?.pending(readKey(card)) ?? false), press: () => board.subagentArchive.archive(card) } : null)
+      : canWriteBoard(card.host) && board.callbacks.onArchive ? board.archive : null,
     markRead: local && board.read.available
       ? (card.subagent ? { pending: (key: string) => board.read.pending(key) || board.subagentArchive.pending(key), press: board.read.press } : board.read)
       : null,
@@ -383,7 +384,7 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
       : (card.archived === "agent" && remoteUnarchiveBlocked(card) === null && callbacks.onUnarchive && board.unarchive.availableOn(card.host) && !board.unarchive.pending(card.id, card.host) ? () => pressOnHost(card.id, card, callbacks.onUnarchive) : undefined),
     archive: card.subagent
       ? (archivable(card) && callbacks.onSubagentArchive && !board.subagentArchive.pending(readKey(card)) && !board.read.pending(readKey(card)) && !board.unread?.pending(readKey(card)) ? () => callbacks.onSubagentArchive?.(card) : undefined)
-      : (archivable(card) && callbacks.onArchive && !board.archive.pending(card.id, card.host) ? () => archiveOnHost(card, callbacks.onArchive) : undefined),
+      : (canWriteBoard(card.host) && archivable(card) && callbacks.onArchive && !board.archive.pending(card.id, card.host) ? () => archiveOnHost(card, callbacks.onArchive) : undefined),
 
     filters: callbacks.onFilter && callbacks.filterState ? { state: callbacks.filterState(card), select: (by) => callbacks.onFilter?.(card, by) } : undefined,
   }} />;

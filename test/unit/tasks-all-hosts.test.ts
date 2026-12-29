@@ -6,6 +6,7 @@ import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskHost }
 import { sampleCards } from "../../client/tasks/sample-cards";
 import { laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useHostsTasks, useTasks, type CountScope, type SidebarCounts, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
 import { setHostsApiForTests, useAllHostsBoard, useAllHostsCounts, type AllHostsBoard, type ConfiguredHost } from "../../client/tasks/board/all-hosts";
+import { canWriteBoard, setBoardAccess } from "../../client/tasks/board/access";
 import { resetHostBadgesForTests, setRegistryReaderForTests } from "../../client/tasks/board/host-badges";
 import { useSearchHistory } from "../../client/tasks/board/search-history";
 import { remoteApi } from "../../client/tasks/data/remote-api";
@@ -667,9 +668,10 @@ describe("useAllHostsBoard", () => {
   const agent = (id: string) => makeAgent({ id, workspaceId: "ws", status: "running", lastUserMessageAt: recent(1_000), updatedAt: recent(1_000), activeTurn: { turnId: "t", startedAt: recent(1_000) } } as never);
   const space = () => makeWorkspace({ id: "ws", projectId: "project-id", projectDisplayName: "Project", name: "project" });
 
-  async function mount(on: boolean) {
+  async function mount(on: boolean, access?: { status(): Promise<unknown> }) {
     const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
     const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    if (access) Object.assign(remote.paseo, { access });
     const hosts = [
       { serverId: "own", label: "This Mac", status: "online" },
       { serverId: "studio", label: "Studio", status: "online" },
@@ -705,10 +707,45 @@ describe("useAllHostsBoard", () => {
       remote,
       get current() { return current; },
       settle,
+      connection: hosts[1]!,
       set: (next: boolean) => act(async () => renderer.update(React.createElement(Probe, { on: next }))),
       unmount: () => act(() => renderer.unmount()),
     };
   }
+
+  it.each(["owner", "read"] as const)("follows the target host's write access on the %s board and after reconnect", async (role) => {
+    setBoardAccess(role);
+    let writable = role === "read";
+    const status = vi.fn(async () => ({ currentAccount: { permissions: writable ? ["workspace.read", "workspace.write"] : ["workspace.read"] } }));
+    const mounted = await mount(true, { status });
+    const remote = () => mounted.current.tasks.byId.get("studio-1")!.host;
+    try {
+      expect(canWriteBoard(remote())).toBe(writable);
+      expect(canWriteBoard()).toBe(!writable);
+      mounted.connection.status = "offline";
+      await mounted.set(true);
+      writable = !writable;
+      mounted.connection.status = "online";
+      await mounted.set(true);
+      await mounted.settle();
+      expect(status).toHaveBeenCalledTimes(2);
+      expect(canWriteBoard(remote())).toBe(writable);
+    } finally {
+      await mounted.unmount();
+      setHostsApiForTests(null);
+      setBoardAccess("owner");
+    }
+  });
+
+  it.each(["unsupported_capability", "access_denied"])("only treats explicit legacy status as pre-account access (%s)", async (code) => {
+    const mounted = await mount(true, { status: async () => { throw Object.assign(new Error(code), { code }); } });
+    try {
+      expect(canWriteBoard(mounted.current.tasks.byId.get("studio-1")!.host)).toBe(code === "unsupported_capability");
+    } finally {
+      await mounted.unmount();
+      setHostsApiForTests(null);
+    }
+  });
 
   it("leaves the board's own handle and API alone while off", async () => {
     const mounted = await mount(false);

@@ -1,3 +1,4 @@
+import type { TaskHost } from "../model";
 import type { TasksSettings } from "../../../shared/tasks-settings";
 
 // A bundle belongs to one host connection. Only an owner can use its global
@@ -12,5 +13,7 @@ export function setBoardAccess(next: BoardAccess | "pending", settings: TasksSet
 }
 
 export const ownsBoard = () => access === "owner";
-export const canWriteBoard = () => access === "owner" || access === "write";
+export const canWriteBoard = (host?: TaskHost) => host && !host.local
+  ? host.writable !== false
+  : access === "owner" || access === "write";
 export const collaboratorSettings = () => sharedSettings;

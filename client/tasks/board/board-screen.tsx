@@ -13,8 +13,9 @@ import { HAIRLINE } from "./board-style";
 import { SearchCoverageProvider } from "./search-loading";
 import { DesktopBoard } from "./desktop-board";
 import { MenuBoundsContext } from "../../ui/menu/cascade-menu";
+import { ownsBoard } from "./access";
 import { carriedSettings } from "./carry";
-import { tasksSettingsOpener, useTasksEnabledStore, useTasksSettings } from "./enabled";
+import { tasksAccessRetry, tasksSettingsOpener, useTasksEnabledStore, useTasksSettings } from "./enabled";
 import { boardIsCompact } from "./navigation";
 import { PhoneBoard } from "./phone-board";
 import { BOARD_STRINGS } from "./strings";
@@ -64,7 +65,7 @@ export function TasksBoardScreen(props: PluginScreenProps) {
   // The startup read is still out: wait for it rather than read a second time,
   // unless this host's board was on before a reconnect (`carry.ts`): then draw
   // it now, from what it carried, and let the board's own read catch up.
-  if (store.enabled === null && store.startupRead === "pending" && carriedSettings(props.host.id)?.enabled !== true) {
+  if (store.startupRead === "pending" && carriedSettings(props.host.id)?.enabled !== true) {
     return <BoardBlank {...props} />;
   }
   return <BoardReader {...props} />;
@@ -74,6 +75,7 @@ export function TasksBoardScreen(props: PluginScreenProps) {
 function BoardReader(props: PluginScreenProps) {
   const settings = useTasksSettings(props.host.id);
   const device = useDeviceTasksPreferences(settings);
+  if (!settings && tasksAccessRetry()) return <BoardOff {...props} failed />;
   if (!device.ready && device.error) throw new Error(device.error);
   if (!device.ready) return <BoardBlank {...props} />;
   if (!settings) return <BoardBlank {...props} />;
@@ -108,7 +110,7 @@ function BoardContent(props: PluginScreenProps & { setTitle?: (title: string | n
   return (
     <TasksTypography theme={props.theme}>
       <View {...pluginRoot} style={{ flex: 1, backgroundColor: props.theme.colors.surface0 }}>
-        <SearchCoverageProvider cancelled={board.searchCancelled} setCancelled={board.setSearchCancelled} cancelText={board.strings.cancelSearch} resumeText={board.strings.resumeSearch} stoppedText={board.strings.searchStopped} status={board.searchStatus} historyLoading={board.searchHistoryLoading} historyError={board.tasks.historyError} retryHistory={board.tasks.clearHistoryError} historyLoadingText={board.strings.historyLoading} historyFailedText={board.strings.historyFailed} query={board.params.query} strings={board.fullConversationSearch ? board.strings.conversationSearchCoverage : board.strings.searchCoverage} fullConversation={board.fullConversationSearch} onFullConversationChange={board.setFullConversationSearch} fullConversationLabel={board.strings.fullConversationSearch} fullConversationShortLabel={board.strings.fullConversationShort} fullConversationHint={board.strings.fullConversationHint(board.fullConversationSearch)}>
+        <SearchCoverageProvider cancelled={board.searchCancelled} setCancelled={board.setSearchCancelled} cancelText={board.strings.cancelSearch} resumeText={board.strings.resumeSearch} stoppedText={board.strings.searchStopped} status={board.searchStatus} historyLoading={board.searchHistoryLoading} historyError={board.tasks.historyError} retryHistory={board.tasks.clearHistoryError} historyLoadingText={board.strings.historyLoading} historyFailedText={board.strings.historyFailed} query={board.params.query} strings={board.fullConversationSearch ? board.strings.conversationSearchCoverage : board.strings.searchCoverage} fullConversation={board.fullConversationSearch} onFullConversationChange={ownsBoard() ? board.setFullConversationSearch : undefined} fullConversationLabel={board.strings.fullConversationSearch} fullConversationShortLabel={board.strings.fullConversationShort} fullConversationHint={board.strings.fullConversationHint(board.fullConversationSearch)}>
           <MenuBoundsContext.Provider value={rootRef}>
             <BoardProjectIcons hostId={board.hostId}>
               {layout}
@@ -121,23 +123,23 @@ function BoardContent(props: PluginScreenProps & { setTitle?: (title: string | n
   );
 }
 
-function BoardOff(props: PluginScreenProps) {
+function BoardOff(props: PluginScreenProps & { failed?: boolean }) {
   const strings = BOARD_STRINGS[useTasksLanguage()];
   const colors = props.theme.colors;
-  const open = tasksSettingsOpener();
+  const open = props.failed ? tasksAccessRetry() : tasksSettingsOpener();
   return (
     <View {...pluginRoot} style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: colors.surface0 }}>
       <View style={{ maxWidth: 360, alignItems: "center", gap: 8 }}>
         <Icon name="SquareKanban" size={20} color={colors.foregroundMuted} />
-        <Text style={{ fontSize: F.lg, fontWeight: "600", color: colors.foreground, textAlign: "center" }}>{strings.boardOff}</Text>
-        <Text style={{ fontSize: F.sm, lineHeight: HOST_LINE.sm, color: colors.foregroundMuted, textAlign: "center" }}>{strings.boardOffHint}</Text>
+        <Text style={{ fontSize: F.lg, fontWeight: "600", color: colors.foreground, textAlign: "center" }}>{props.failed ? strings.accessFailed : strings.boardOff}</Text>
+        <Text style={{ fontSize: F.sm, lineHeight: HOST_LINE.sm, color: colors.foregroundMuted, textAlign: "center" }}>{props.failed ? strings.accessFailedHint : strings.boardOffHint}</Text>
         {open ? (
           <Pressable
             accessibilityRole="button"
             onPress={open}
             style={{ marginTop: 6, height: 32, paddingHorizontal: 14, borderRadius: 6, borderWidth: HAIRLINE, borderColor: colors.border, justifyContent: "center" }}
           >
-            <Text style={{ fontSize: F.base, fontWeight: "500", color: colors.foreground }}>{strings.openSettings}</Text>
+            <Text style={{ fontSize: F.base, fontWeight: "500", color: colors.foreground }}>{props.failed ? strings.searchCoverage.retry : strings.openSettings}</Text>
           </Pressable>
         ) : null}
       </View>

@@ -317,6 +317,8 @@ export interface TaskHost {
   label: string;
   /** The board's own host: its plugin server keeps the marks, stops and titles. */
   local: boolean;
+  /** The borrowed host's workspace.write permission. Pre-account hosts omit it. */
+  writable?: boolean;
   /** False while the host is not connected: its cards stay as last read. */
   online: boolean;
   activeConnection?: TaskHostConnection;

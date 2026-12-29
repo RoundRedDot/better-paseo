@@ -300,6 +300,9 @@ function fieldOf(marked: Element): HTMLElement | null {
  * takes the first composer that is on screen.
  */
 export function nearestComposer(from: Element | null): HTMLElement | null {
+  // Read-only previews, archived chats and panes still loading can have no input at all.
+  const boundary = from?.closest?.('[data-bccomposer], [data-bcnocomposer], [data-testid^="workspace-pane-"]');
+  if (boundary?.hasAttribute("data-bcnocomposer")) return null;
   for (let scope = from; scope; scope = scope.parentElement) {
     for (const marked of Array.from(scope.querySelectorAll(COMPOSER_SELECTOR))) {
       const field = fieldOf(marked);
@@ -310,6 +313,7 @@ export function nearestComposer(from: Element | null): HTMLElement | null {
       }
       return field.isContentEditable ? field : null;
     }
+    if (scope === boundary) break;
   }
   return null;
 }

@@ -70,7 +70,7 @@ export function DetailChat(props: {
   };
   const openInTab = props.onOpen ? { label: zh ? "打开对话" : "Open conversation", onPress: open } : undefined;
   // Patched hosts also render this action inside the composer.
-  const composer = canWriteBoard() ? { controls: "all", openInTab } as const : false;
+  const composer = canWriteBoard(card.host) ? { controls: "all", openInTab } as const : false;
   const selection = composer ? selectionWithComposer : selectionWithoutComposer;
   const rootProps = phone
     ? surfaceProps(pluginRoot, selection)
