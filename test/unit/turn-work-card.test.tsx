@@ -537,7 +537,7 @@ describe("turn work card", () => {
       expect(pill().findByType("Icon" as unknown as React.ComponentType<{ name: string }>).props.name).toBe("X");
       const pillStyle = StyleSheet.flatten(pill().props.style);
       expect(pillStyle.borderRadius).toBe(999);
-      expect(pillStyle.backgroundColor).toBeTruthy();
+      expect(pillStyle.backgroundColor).toBeUndefined();
       expect(pillStyle.borderWidth).toBeUndefined();
       expect(pillStyle.borderColor).toBeUndefined();
       expect(texts()).toContain("2");

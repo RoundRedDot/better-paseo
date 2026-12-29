@@ -391,7 +391,7 @@ const FailedCallsPill = memo(function FailedCallsPill({ count, tooltipLabel, acc
         onPress={(event) => { event.stopPropagation(); setTipOpen(false); onPress(); }}
         {...(Platform.OS === "web" ? null : hoverProps)}
         style={({ pressed }) => [styles.failedPill,
-          (hovered || pressed) && { backgroundColor: mix(tokens.v2.surfaceCode, tokens.danger, pressed ? (tokens.isDark ? 0.24 : 0.18) : (tokens.isDark ? 0.2 : 0.14)) }]}>
+          (hovered || pressed) && { backgroundColor: mix(tokens.v2.surfaceCode, tokens.danger, pressed ? (tokens.isDark ? 0.2 : 0.16) : (tokens.isDark ? 0.14 : 0.1)) }]}>
         <RowIcon name="X" size={FAILED_PILL_ICON} color={ink} />
         <Text selectable={false} numberOfLines={1} style={styles.failedPillLabel}>{count}</Text>
       </Pressable>
@@ -1089,8 +1089,7 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     failedPillAnchor: { position: "relative", flexShrink: 0 },
     failedPillRaised: { zIndex: 2 },
     failedPill: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 3,
-      minHeight: 20, paddingLeft: 6, paddingRight: 7, paddingVertical: 1, borderRadius: 999,
-      backgroundColor: mix(tokens.v2.surfaceCode, tokens.danger, tokens.isDark ? 0.14 : 0.1) },
+      minHeight: 20, paddingHorizontal: 5, marginRight: -5, paddingVertical: 1, borderRadius: 999 },
     failedPillLabel: { color: failedBadgeInk(tokens),
       fontFamily: tokens.fontUi, fontWeight: "500", fontSize: block.meta.size, lineHeight: block.meta.lineHeight + 2,
       fontVariant: ["tabular-nums"], ...unselectable },
