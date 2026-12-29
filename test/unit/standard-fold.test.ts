@@ -72,6 +72,8 @@ describe("standard work card fold", () => {
       call("apply_patch", { type: "edit", filePath: "a.ts" }, "failed"),
       call("request_user_input", { type: "plain_text", text: "question" }),
       call("request_user_input", { type: "plain_text", text: "question" }, "failed"),
+      call("ask_question", { type: "unknown", input: { questions: [{ question: "Proceed?", options: ["Yes", "No"] }] }, output: null }),
+      call("ask_question", { type: "unknown", input: { questions: [{ question: "Proceed?", options: ["Yes", "No"] }] }, output: null }, "failed"),
       call("plan_approval", { type: "plan", text: "plan" }),
       call("Agent", { type: "sub_agent", description: "work", log: "" }),
       call("Agent", { type: "sub_agent", description: "work", log: "" }, "failed"),
@@ -83,6 +85,8 @@ describe("standard work card fold", () => {
     }
     expect(rows(call("apply_patch", { type: "edit", filePath: "a.ts", unifiedDiff: "@@\n-a\n+b" }), FOLDING)).toBe(1);
     expect(rows(call("request_user_input", { type: "plain_text", text: "question" }), FOLDING)).toBe(1);
+    expect(rows(call("ask_question", { type: "unknown", input: { questions: [{ question: "Proceed?", options: ["Yes", "No"] }] }, output: null }), FOLDING)).toBe(1);
+    expect(rows(call("ask_question", { type: "unknown", input: { questions: [{ question: "Proceed?", options: ["Yes", "No"] }] }, output: null }), { ...FOLDING, timelineLevel: "simple" })).toBe(1);
     expect(rows(call("plan_approval", { type: "plan", text: "plan" }), FOLDING)).toBe(1);
     expect(rows(call("Agent", { type: "sub_agent", description: "work", log: "" }), FOLDING)).toBe(1);
   });

@@ -4,8 +4,8 @@ import type { TimelineLevel } from "../preferences";
 import { classifyTool } from "./classify";
 import { AGENT_NOTICE_NAMES } from "./agent-message";
 import { foldsIntoWorkCard } from "./standard-fold";
+import { isQuestionTool } from "./user-questions";
 
-const QUESTION_NAMES = new Set(["askuserquestion", "request_user_input", "request_user_input_async", "ask", "ask_user", "ask_user_question", "question"]);
 const PLAN_NAMES = new Set(["plan_approval", "exitplanmode", "exit_plan_mode", "createplan", "create_plan", "cursor/create_plan"]);
 const CREATE_PLAN_TITLE = /^create plan(?::|$)/i;
 
@@ -46,7 +46,7 @@ export function showToolAtLevel(item: ToolCallTimelineItem, level: TimelineLevel
   if (level === "detailed") return true;
   const mcp = mcpIdentity(item);
   const name = mcp ? "" : item.name.toLowerCase();
-  if (name === "agent_message" || AGENT_NOTICE_NAMES.has(name) || QUESTION_NAMES.has(name) || Array.isArray(item.metadata?.questions)) return true;
+  if (name === "agent_message" || AGENT_NOTICE_NAMES.has(name) || isQuestionTool(name) || Array.isArray(item.metadata?.questions)) return true;
   if (item.detail.type === "plan" || PLAN_NAMES.has(name) || isCursorPlanTitle(name.trim()) || (!mcp && (cursorPlanTitle(item) || isCursorThinkPlan(item)))) return true;
   if (level === "simple" && name !== "hub") return false;
   const tool = classifyTool({ mcp, name: item.name, status: item.status, detail: item.detail, error: typeof item.error === "string" ? item.error : undefined });

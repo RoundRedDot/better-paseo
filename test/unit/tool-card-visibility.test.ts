@@ -128,6 +128,27 @@ describe("tool cards", () => {
       expect(transformToolCallAt({ item, phase: "complete" }, preferences)?.items).toEqual([]);
     }
   });
+
+  it.each(["simple", "standard", "detailed"] as const)("keeps Antigravity ask_question as a question row in %s", (timelineLevel) => {
+    const preferences = { ...DEFAULT_PREFERENCES, timelineLevel };
+    const detail = {
+      type: "unknown" as const,
+      input: { questions: [{ is_multi_select: false, options: ["(Recommended) Continue", "Stop"], question: "How should we proceed?" }] },
+      output: null,
+    };
+    const completed = call("ask_question", detail);
+    const running: ToolCallTimelineItem = { ...completed, status: "running" };
+    const row = transformToolCallAt({ item: completed, phase: "complete" }, preferences)?.items[0];
+    expect(row).toMatchObject({ type: "plugin", kind: "omp-tool-call", data: { name: "ask_question", status: "completed" } });
+    if (row?.type !== "plugin") throw new Error("Expected a tool row");
+    expect(summarizeTool(classifyTool(row.data as unknown as Parameters<typeof classifyTool>[0]))).toMatchObject({
+      verb: "Ask",
+      target: "How should we proceed?",
+    });
+    expect(transformToolCallAt({ item: running, phase: "streaming" }, preferences)?.items).toHaveLength(1);
+    expect(hostDropsItem(completed, preferences)).toBe(false);
+    expect(hostDropsItem(running, preferences)).toBe(false);
+  });
 });
 
 it("hands off structured identities even when the display name differs", () => {

@@ -22,6 +22,8 @@ describe("timeline levels", () => {
     [call("Bash", { type: "shell", command: "test" }, "failed"), false, true],
     [call("Bash", { type: "shell", command: "test", exitCode: 1 }), false, true],
     [call("request_user_input", { type: "plain_text", text: "question" }), true, true],
+    [call("ask_question", { type: "unknown", input: { questions: [{ question: "Proceed?", options: ["Yes", "No"] }] }, output: null }), true, true],
+    [call("ask_question", { type: "unknown", input: { questions: [{ question: "Proceed?", options: ["Yes", "No"] }] }, output: null }, "running"), true, true],
     [call("agent_message", { type: "plain_text", text: "A message from another agent" }), true, true],
     [call("plan_approval", { type: "plan", text: "plan" }), true, true],
     [call("Agent", { type: "sub_agent", description: "work", log: "" }), false, true],
@@ -45,7 +47,7 @@ describe("timeline levels", () => {
 it("uses MCP identity before built-in names at filtered levels", () => {
   const item = { ...call("other", { type: "unknown", input: {}, output: null }), mcp: { server: "paseo", tool: "create_agent" } };
   expect(showToolAtLevel(item, "standard")).toBe(true);
-  for (const name of ["ask", "apply_patch", "paseo.create_agent", "create_plan"]) {
+  for (const name of ["ask", "ask_question", "apply_patch", "paseo.create_agent", "create_plan"]) {
     const unrelated = { ...item, name, mcp: { server: "docs", tool: "create_agent" } };
     expect(showToolAtLevel(unrelated, "standard")).toBe(false);
     expect(showToolAtLevel(unrelated, "simple")).toBe(false);
