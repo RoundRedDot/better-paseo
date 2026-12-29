@@ -102,6 +102,19 @@ it.each([[false, user("Ask")], [true, user("Ask")], [false, tool("Read", "prior"
   expect(refetch).toHaveBeenCalledTimes(split ? 2 : 1);
 });
 
+it("never borrows another async question's note when the target is outside the paged window", async () => {
+  const refetch = vi.fn().mockResolvedValueOnce({
+    entries: [say("Summary")], hasOlder: true, startCursor: { seq: 61 },
+  }).mockResolvedValueOnce({
+    entries: [...Array(56).fill(say("Earlier")), user("Other"), say("Unrelated plan"), tool(codex.name, "call_b")],
+    hasOlder: true, startCursor: { seq: 2 },
+  });
+  const store = createQuestionContextStore({ agents: { ref: () => ({ timeline: { refetch } }) } } as never);
+  store.request("a", { ...codex, requestId: "q" });
+  await vi.waitFor(() => expect(store.read("a", "q")).toEqual({ state: "none" }));
+  expect(refetch).toHaveBeenCalledTimes(2);
+});
+
 it("joins the text before a question across short pages and rejects a changed epoch", async () => {
   for (const epoch of ["e", "changed"]) {
     const refetch = vi.fn().mockResolvedValueOnce({

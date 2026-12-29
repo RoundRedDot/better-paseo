@@ -43,6 +43,8 @@ function anchorIndex(rows: readonly Row[], permission: Pick<TaskPermission, "cal
   if (permission.callId) {
     const index = rows.findIndex((row) => row.item.type === "tool_call" && row.item.callId === permission.callId);
     if (index >= 0) return index;
+    // Multiple asynchronous questions with the same tool name can coexist.
+    if (permission.name && ASYNC_QUESTION.test(permission.name)) return -1;
   }
   if (permission.name) {
     for (let index = rows.length - 1; index >= 0; index -= 1) {

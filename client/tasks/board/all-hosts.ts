@@ -344,6 +344,8 @@ function observeAccess(api: AccountApi, listener: () => void) {
     queueMicrotask(() => {
       if (current.listeners.size || accessWatches.get(api) !== current) return;
       clearInterval(current.timer);
+      // A warm store must not outlive the account check which authorized it.
+      if (current.current) revokeRemoteTasksApi(current.current.api);
       accessWatches.delete(api);
     });
   };

@@ -765,6 +765,19 @@ describe("useAllHostsBoard", () => {
     }
   });
 
+  it("releases lingering remote subscriptions with the last account observer", async () => {
+    const status = async () => ({ currentAccount: { id: "test", permissions: ["workspace.read"] } });
+    const mounted = await mount(true, { status }, undefined, (api) => holdTasks(api, "linger", 30_000));
+    try {
+      expect(mounted.remote.openSubscriptions()).toBeGreaterThan(0);
+      await mounted.unmount();
+      expect(mounted.remote.openSubscriptions()).toBe(0);
+    } finally {
+      releaseTasksHolds();
+      setHostsApiForTests(null);
+    }
+  });
+
   it("shares one permission watch and stops after the last board unmounts", async () => {
     const status = vi.fn(async () => ({ currentAccount: { id: "test", permissions: ["workspace.read"] } }));
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
