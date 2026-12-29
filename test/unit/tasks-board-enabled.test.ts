@@ -491,6 +491,30 @@ describe("Tasks registrations, opt-in", () => {
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
+  it("restores the sidebar on a new grant without an open board or an active subscription", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const plugin = client(async () => ({ status: "ready", scoped: true, access: "read", values: { enabled: true } }));
+    let revoke!: () => void;
+    const stop = contributeTasks({ ...plugin.value, subscribe: (_contract: unknown, _input: unknown, _listener: unknown, options: { onClosed(): void }) => {
+      revoke = options.onClosed;
+      return Object.assign(vi.fn(), { ready: Promise.resolve() });
+    } } as never);
+    try {
+      await flush();
+      expect(plugin.kinds()).toContain("sidebar");
+      revoke();
+      expect(plugin.kinds()).not.toContain("sidebar");
+      plugin.value.rpc.mockRejectedValueOnce(new Error("denied"));
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(plugin.kinds()).not.toContain("sidebar");
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(plugin.kinds()).toContain("sidebar");
+    } finally {
+      stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("does not show carried cards while retrying after the host revokes access", async () => {
     const plugin = client(() => Promise.resolve({ status: "ready", scoped: true, access: "read", values: { enabled: true } }));
     let revoke!: () => void;

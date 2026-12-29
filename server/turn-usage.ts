@@ -1,3 +1,4 @@
+import { requireTaskRead } from "./tasks/access";
 import { sessionHomes } from "./session-home";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -215,12 +216,14 @@ export function registerTurnUsageServer(
     return done;
   });
 
-  server.handle(turnUsageRpc, async ({ agentId, since }, { paseo }) => {
+  server.handle(turnUsageRpc, async ({ agentId, since }, context) => {
+    const scoped = requireTaskRead(context);
+    const { paseo } = context;
     await ending.get(agentId);
     const turns = (await ledger.read(agentId)).filter((turn) => since === undefined || turn.endedAt >= since);
     let recovered: SessionTurnModel[] | undefined;
     try {
-      const refreshed = await withWorkspaceApi(paseo, (api) => api.agents.ref(agentId).refresh());
+      const refreshed = scoped ? await paseo.agents.ref(agentId).refresh() : await withWorkspaceApi(paseo, (api) => api.agents.ref(agentId).refresh());
       if (refreshed?.agent) {
         const read = await sessionModels.read(refreshed.agent, since);
         if (read.length) recovered = read;
@@ -230,7 +233,9 @@ export function registerTurnUsageServer(
     }
     return recovered ? { turns, sessionModels: recovered } : { turns };
   });
-  server.handle(lastTurnsRpc, async ({ agentIds }, { paseo }) => {
+  server.handle(lastTurnsRpc, async ({ agentIds }, context) => {
+    const scoped = requireTaskRead(context);
+    const { paseo } = context;
     const turns = await Promise.all([...new Set(agentIds)].map(async (agentId): Promise<LastTurn | null> => {
       await ending.get(agentId);
       const turns = await ledger.read(agentId);
@@ -244,7 +249,7 @@ export function registerTurnUsageServer(
       let error = last?.error;
       if (last && !error && last.usage?.inputTokens === 0 && last.usage.outputTokens === 0) {
         try {
-          const source = (await workspaceApi(paseo)).agents.ref(agentId);
+          const source = (scoped ? paseo : await workspaceApi(paseo)).agents.ref(agentId);
           const snapshot = await source.refresh();
           if (snapshot?.agent.provider === "claude" && canAutoReadTimeline(snapshot.agent)) {
             error = turnError("claude", { kind: "completed" }, await readTurnTail(source.timeline, last.turnId));

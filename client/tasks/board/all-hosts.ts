@@ -47,6 +47,7 @@ let hostsApi: HostsApi = hostApiOfClient();
 export function setHostsApiForTests(next: HostsApi | null): void {
   hostsApi = next ?? hostApiOfClient();
   sharedSeen.clear();
+  offlineGrants.clear();
   sharedOnlineCommitSeq = 0;
 }
 const NO_HOSTS: readonly ConfiguredHost[] = [];
@@ -216,6 +217,7 @@ interface Remote {
 /** A host taken off the configuration: its borrowed API and its cards' facades go, so one added back under its id starts anew. */
 function forgetRemovedHosts(configured: readonly ConfiguredHost[]): void {
   const ids = new Set(configured.map((host) => host.serverId));
+  for (const id of offlineGrants.keys()) if (!ids.has(id)) offlineGrants.delete(id);
   for (const id of [...borrowed.keys()]) if (!ids.has(id)) borrowed.delete(id);
   for (const id of [...cardApis.keys()]) if (!ids.has(id)) cardApis.delete(id);
   for (const id of [...sharedSeen.keys()]) if (!ids.has(id)) sharedSeen.delete(id);
@@ -288,6 +290,9 @@ interface AccessWatch {
   timer: ReturnType<typeof setInterval>;
 }
 const accessWatches = new WeakMap<AccountApi, AccessWatch>();
+// Only the last authorized store may remain visible offline. Never reuse
+// it on a new connection, or after a denied status on the old connection.
+const offlineGrants = new Map<string, PaseoApi>();
 
 function observeAccess(api: AccountApi, listener: () => void) {
   let watch = accessWatches.get(api);
@@ -372,12 +377,20 @@ function useRemotes(others: readonly ConfiguredHost[], seen: ReadonlyMap<string,
   // A fresh card API on reconnect invalidates the previous account's result.
   const targets = useSameList(sources.flatMap(({ cards, online }) => online && cards.access ? [cards] : []), Object.is)!;
   const access = useRemoteAccess(targets);
+  useInsertionEffect(() => {
+    for (const { host, online, cards } of sources) {
+      if (!online) continue;
+      const grant = access.get(cards);
+      if (grant) offlineGrants.set(host.serverId, grant.api);
+      else offlineGrants.delete(host.serverId);
+    }
+  });
   const next = sources.flatMap(({ host, online, api, cards }) => {
     const grant = access.get(cards);
-    if (cards.access && !grant) return [];
+    if (cards.access && !grant && (online || offlineGrants.get(host.serverId) !== api)) return [];
     return [{
       host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host),
-        host.activeConnection, grant?.api ?? cards, grant?.writable),
+        host.activeConnection, grant?.api ?? cards, !online && cards.access ? false : grant?.writable),
       api: grant?.api ?? api,
     }];
   });

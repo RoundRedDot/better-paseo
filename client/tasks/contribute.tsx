@@ -151,7 +151,7 @@ export function contributeTasks(client: PluginClientContext): () => void {
     const on = live && tasksEnabled() === true;
     // A settings reader recovered after startup. Recheck access before mounting
     // the board so the owner also gets the server-backed data and actions.
-    if (on && tasksStartupRead() === "failed" && !retried) {
+    if (on && tasksStartupRead() === "failed" && boardRole() === "pending" && !retried) {
       retried = true;
       readAccess();
       return;
@@ -192,6 +192,12 @@ export function contributeTasks(client: PluginClientContext): () => void {
   applyEnabled();
 
   let accessVersion = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  function cancelRetry() {
+    if (retryTimer === undefined) return;
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+  }
   let stopAccess: (() => void) | null = null;
   function failAccess() {
     if (!live) return;
@@ -204,6 +210,10 @@ export function contributeTasks(client: PluginClientContext): () => void {
     clearConnectionCarry();
     setBoardAccess("pending");
     setTasksEnabled(null);
+    // The host closes the subscription on read revocation. With no open
+    // screen there is no retry button or settings reader to notice a grant.
+    cancelRetry();
+    retryTimer = setTimeout(() => readAccess(true), 15_000);
     setTasksStartupRead("failed", () => readAccess());
   }
 
@@ -219,6 +229,7 @@ export function contributeTasks(client: PluginClientContext): () => void {
   // An account update can overtake the initial read or an earlier invalidation.
   function readAccess(refresh = false) {
     if (!live) return;
+    cancelRetry();
     const version = ++accessVersion;
     if (!refresh) setTasksStartupRead("pending");
     void Promise.resolve()
@@ -249,6 +260,7 @@ export function contributeTasks(client: PluginClientContext): () => void {
 
   return () => {
     live = false;
+    cancelRetry();
     stopAccess?.();
     unsubscribeEnabled();
     setTasksStartupRead("none");

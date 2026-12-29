@@ -1,3 +1,4 @@
+import { canWriteBoard } from "../board/access";
 import type { PaseoApi } from "@getpaseo/client";
 import type { TaskIssue } from "../../../shared/task-availability";
 import type { TasksLanguage } from "../i18n";
@@ -18,6 +19,7 @@ export async function submitQuestion(paseo: PaseoApi, state: QuestionDialogState
   if (!updated || questionRequestKey(updated) !== state.key) {
     throw new Error(language === "zh" ? "问题已变更或关闭，请重新查看。" : "The question changed or closed. Please view it again.");
   }
+  if (!canWriteBoard(updated.host)) throw new Error(language === "zh" ? "此任务当前为只读。" : "This task is now read-only.");
   const questions = state.permission.questions;
   if (!questionFormSupported(questions, updated.provider, state.permission.name)) throw new Error("This question cannot be represented by the host form protocol.");
   if (!questionDraftSupported(questions!, state.draft, updated.provider, state.permission.name)) throw new Error(language === "zh" ? "Codex 同步多选的自定义回答不能包含逗号：宿主会将其拆分。" : "Custom answers to Codex synchronous multi-select questions cannot contain commas: the host splits them.");

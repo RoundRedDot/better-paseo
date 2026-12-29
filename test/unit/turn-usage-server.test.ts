@@ -43,12 +43,21 @@ function register(lastUsage: () => unknown) {
       const outcome = extra.error ? { kind, error: { message: extra.error } } : { kind };
       return ended!({ agent: { id: agentId, provider: extra.provider ?? "claude" }, turnId, outcome, timeline: extra.timeline ?? [] }, { paseo });
     },
+    handlers,
     read: (input: unknown) => handlers.get("turns.usage")!(input, { paseo }) as Promise<{ turns: unknown[] }>,
     last: (agentIds: string[]) => handlers.get("turns.last")!({ agentIds }, { paseo }) as Promise<{ turns: unknown[] }>,
   };
 }
 
 describe("turn usage ledger", () => {
+  it("does not read session records with daemon management alone", async () => {
+    const server = register(() => null);
+    for (const name of ["turns.usage", "turns.last"]) {
+      await expect(server.handlers.get(name)!({ agentId: "task", agentIds: ["task"] },
+        { account: { permissions: ["daemon.manage"] } })).rejects.toThrow("workspace.read");
+    }
+    expect(server.refresh).not.toHaveBeenCalled();
+  });
   it("records each completed turn's usage and survives a fresh ledger", async () => {
     let usage: unknown = { inputTokens: 10, outputTokens: 2, extra: "dropped" };
     const server = register(() => usage);

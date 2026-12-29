@@ -732,6 +732,7 @@ describe("useAllHostsBoard", () => {
       expect(canWriteBoard()).toBe(!writable);
       mounted.connection.status = "offline";
       await mounted.set(true);
+      expect(remote()).toMatchObject({ online: false, writable: false });
       writable = !writable;
       mounted.connection.status = "online";
       await mounted.set(true);
@@ -811,6 +812,11 @@ describe("useAllHostsBoard", () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
       await mounted.settle();
       expect(visible()).toBe(false);
+      mounted.connection.status = "offline";
+      await mounted.set(true);
+      expect(visible()).toBe(false);
+      mounted.connection.status = "online";
+      await mounted.set(true);
       status.mockResolvedValue({ currentAccount: { id: "test", permissions: ["workspace.read"] } });
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
       await mounted.settle();

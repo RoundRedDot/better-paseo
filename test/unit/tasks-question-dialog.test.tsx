@@ -110,6 +110,18 @@ describe("task question dialog", () => {
     await act(async () => { store.open(current); tree = TestRenderer.create(render()); });
     return { store, fake, update: async (next: TaskCard) => { current = next; await act(async () => tree!.update(render())); } };
   }
+  it("disables an open question and refuses a pending answer after a remote write downgrade", async () => {
+    const peer = { id: "studio", label: "Studio", local: false, online: true, writable: true };
+    const current = { ...card(), host: peer };
+    const { store, fake, update } = await mount(current);
+    await act(async () => host("task-question-option-0-0").props.onPress());
+    expect(host("task-question-submit").props.disabled).toBe(false);
+    const latest = { ...current, host: { ...peer, writable: false } };
+    await update(latest);
+    expect(host("task-question-submit").props.disabled).toBe(true);
+    await expect(submitQuestion(fake.paseo, store.get()!, "en", () => latest, async () => undefined)).rejects.toThrow("read-only");
+  });
+
   it("shows a filled check for selected single choices and keeps multi choices square", async () => {
     await mount(card({ questions: [question, { ...question, header: "Multi", multiSelect: true }] }));
     expect(host("task-question-option-0-0").findAllByType("Icon" as never).map((node) => node.props.name)).toContain("Circle");

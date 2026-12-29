@@ -109,6 +109,39 @@ describe("Tasks server session tokens subscription", () => {
     expect(() => handler({ agentId: "agent-a" }, undefined)).toThrow(/subscription/);
   });
 
+  it("checks live caller access before replaying a shared token count", async () => {
+    const { registerTasksServer } = await import("../../server/tasks/register");
+    const handlers = new Map<string, Handler>();
+    const server = {
+      registerSettings() {},
+      addHook: () => () => {},
+      handle: (contract: { name: string }, handler: Handler) => handlers.set(contract.name, handler),
+    } as unknown as PluginServerContext;
+    const stop = registerTasksServer(server, undefined, undefined, noHost, undefined, {
+      read: async () => ({ total: 12, cached: 2 }),
+    } as never);
+    const handler = handlers.get("tasks.session-tokens.watch")!;
+    const controller = new AbortController();
+    const subscribe = (refresh: () => Promise<unknown>) => {
+      const push = vi.fn(async () => {});
+      handler({ agentId: "agent-a" }, { account: { permissions: ["daemon.manage", "workspace.read"] },
+        paseo: { agents: { ref: () => ({ refresh }) } }, push, signal: controller.signal } as never);
+      return push;
+    };
+    try {
+      const owner = subscribe(async () => ({ agent: { id: "agent-a" } }));
+      await vi.waitFor(() => expect(owner).toHaveBeenCalledWith({ tokens: { total: 12, cached: 2 } }));
+      const check = vi.fn(async () => null);
+      const denied = subscribe(check);
+      await Promise.resolve();
+      expect(check).toHaveBeenCalledOnce();
+      expect(denied).not.toHaveBeenCalled();
+    } finally {
+      controller.abort();
+      stop();
+    }
+  });
+
   it("sends the figure to a subscriber at once, stops when it leaves, and starts nothing for one already gone", async () => {
     const handlers = await registerHandlers();
     const handler = handlers.get("tasks.session-tokens.watch") as unknown as (input: unknown, context: unknown) => void;
@@ -1160,6 +1193,12 @@ it("shares only board presentation and code with workspace readers", async () =>
       connection.abort();
     }
     expect(push).toHaveBeenCalledTimes(2);
+    const manager = { account: { permissions: ["daemon.manage"] } };
+    for (const name of ["conversation-search", "availability", "session-tokens", "session-tokens.watch", "subagents",
+      "subagent-timeline", "sync", "reads", "unreads", "stopped", "parent-origins", "error-dismissals",
+      "subagent-marks", "subagent-archives", "labels", "project-icons"]) {
+      await expect(async () => handlers.get("tasks." + name)!({}, manager as never)).rejects.toThrow("workspace.read");
+    }
     const restricted = { account: { permissions: ["daemon.manage", "workspace.read"] } };
     for (const name of ["tasks.stop", "tasks.read", "tasks.rename", "tasks.unarchive", "tasks.dismiss-error"]) {
       await expect(handlers.get(name)!({ agentIds: [], agentId: "task" }, restricted as never)).rejects.toThrow("workspace.write");

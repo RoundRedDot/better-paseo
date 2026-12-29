@@ -1,3 +1,4 @@
+import { canWriteBoard } from "../board/access";
 import { pluginRoot } from "../../components/focus-ring";
 import { SHEET_EDGE, SHEET_SURFACE_BLEED, sheetFooterStyle, sheetIconRowInset } from "../../ui/tokens/sheet";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -192,7 +193,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
   const stale = !card || questionRequestKey(card) !== state.key;
   const supported = questionFormSupported(questions, card?.provider ?? "", state.permission.name);
   const draftSupported = !questions || questionDraftSupported(questions, state.draft, card?.provider ?? "", state.permission.name);
-  const disabled = state.pending || state.submitted || stale || !supported;
+  const disabled = state.pending || state.submitted || stale || !supported || !canWriteBoard(card?.host);
   const answered = questions?.map((q, i) => !!questionAnswers([q], { selections: { 0: state.draft.selections[i] ?? [] }, texts: { 0: state.draft.texts[i] ?? "" } })) ?? [];
   const allAnswered = answered.length > 0 && answered.every(Boolean);
   const canSubmit = !disabled && draftSupported && allAnswered;
