@@ -9,6 +9,7 @@ vi.mock("react-native", () => import("./helpers/rn-mock"));
 const translate = vi.hoisted(() => ({ rpc: (() => Promise.resolve(null)) as (...args: unknown[]) => Promise<unknown> }));
 const agentCwd = vi.hoisted(() => ({ cwd: undefined as string | undefined }));
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useAgent: (_id: string, pick: (agent: { cwd?: string; workspaceId?: string }) => unknown) => agentCwd.cwd ? pick({ cwd: agentCwd.cwd }) : undefined,
   useWorkspace: () => undefined,
   useRpc: () => translate.rpc, usePaseo: () => null, useSettings: () => ({ data: undefined, status: "loading" }) }));

@@ -24,7 +24,7 @@ import { canWriteBoard, ownsBoard } from "./access";
 import { useSidebarOverviewSupport } from "./sidebar-version";
 import { SidebarOverview } from "./sidebar-overview";
 import { requestSidebarLane } from "./sidebar-lane";
-import { canShowAllHosts, useAllHostsBoard, useAllHostsCounts, useConfiguredHosts } from "./all-hosts";
+import { useAllHostsBoard, useAllHostsCounts, useConfiguredHosts } from "./all-hosts";
 import { useTasksSettings } from "./enabled";
 import { sidebarCountParts, sidebarCountText, type SidebarCountPart } from "./navigation";
 import { encodeBoardParams, hostScope, lastBoardParams, pickedHosts, rememberBoardParams, rememberBoardRoute, requestBoardClear, requestBoardOpen, resolveBoardParams, subscribeBoardParams } from "./params";
@@ -143,7 +143,7 @@ function useBoardCountScope(paseo: PaseoApi, hostId: string, settings: TasksSett
   const home = useHomeDirectory();
   const params = useSyncExternalStore(subscribeBoardParams, () => lastBoardParams(hostId), () => lastBoardParams(hostId));
   const configuredHosts = useConfiguredHosts();
-  const hostFilterShown = canShowAllHosts() && configuredHosts.some((host) => host.serverId !== hostId);
+  const hostFilterShown = configuredHosts.some((host) => host.serverId !== hostId);
   const pickedKey = pickedHosts(params.hosts, configuredHosts.map((host) => host.serverId).concat(hostId), hostFilterShown).join("\u0000");
   const scopeOfHosts = useMemo(() => hostScope(pickedKey ? pickedKey.split("\u0000") : [], hostId), [pickedKey, hostId]);
   const board = settings.board;

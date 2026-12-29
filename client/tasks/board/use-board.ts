@@ -29,7 +29,7 @@ import { carriedSettings, useCarriedTasks } from "./carry";
 import { lingerBoard } from "./prefetch";
 import { cardFilterState, clearedParams, filterToCard, type HostOption } from "./filter-options";
 import { encodeSort, nameCompare, sortLaneCards } from "./sort";
-import { canShowAllHosts, useAllHostsBoard, useConfiguredHosts, type ConfiguredHost } from "./all-hosts";
+import { useAllHostsBoard, useConfiguredHosts, type ConfiguredHost } from "./all-hosts";
 import { hostBadgeOf, useHostAppearanceSharing, useHostBadges } from "./host-badges";
 import {
   boardClearCount,
@@ -333,7 +333,7 @@ export function useBoard(
   paramsRef.current = rawParams;
   // The host filter shows with another configured host, on a Paseo that lends the board other hosts.
   const configuredHosts = useConfiguredHosts();
-  const hostFilterShown = canShowAllHosts() && configuredHosts.some((host) => host.serverId !== hostId);
+  const hostFilterShown = configuredHosts.some((host) => host.serverId !== hostId);
   const pickedKey = pickedHosts(rawParams.hosts, configuredHosts.map((host) => host.serverId).concat(hostId), hostFilterShown).join("\u0000");
   // What the board shows and the filter controls read: the picks of hosts it can show.
   const params = useMemo<BoardParams>(() => {

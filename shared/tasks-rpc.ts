@@ -1,4 +1,4 @@
-import { defineRpc, type PluginSubscriptionContract } from "@getpaseo/plugin";
+import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { tasksSettingsSchema } from "./tasks-settings";
 
@@ -336,19 +336,11 @@ export const tasksSessionTokensRpc = defineRpc({
 const sessionTokensWatchInput = z.object({ agentId: z.string().min(1) });
 const sessionTokensWatchEvent = z.object({ tokens: sessionTokensSchema.nullable() });
 
-/**
- * The same figure pushed while a client holds it (Paseo 0.16+ on both ends):
- * the server sends the current figure, then each change. A client whose host
- * refuses it polls `tasks.session-tokens` instead.
- *
- * A literal rather than `defineSubscription`: the host supplies
- * `@getpaseo/plugin`, and one before 0.16 has no such export to call.
- */
-export const tasksSessionTokensWatch: PluginSubscriptionContract<typeof sessionTokensWatchInput, typeof sessionTokensWatchEvent> = {
+export const tasksSessionTokensWatch = defineSubscription({
   name: "tasks.session-tokens.watch",
   input: sessionTokensWatchInput,
   event: sessionTokensWatchEvent,
-};
+});
 
 /**
  * The Tasks chunk an install built (`scripts/build-client.mjs`): the code the

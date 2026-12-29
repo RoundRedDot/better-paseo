@@ -11,7 +11,7 @@ const input = vi.hoisted(() => ({ hover: false }));
 vi.mock("../../client/ui/use-input-capabilities", () => ({
   useInputCapabilities: () => ({ hover: input.hover, touch: !input.hover, compact: false, native: !input.hover }),
 }));
-vi.mock("react-native", async () => ({ ...await import("./helpers/rn-mock"), UIManager: { hasViewManagerConfig: () => true } }));
+vi.mock("react-native", () => import("./helpers/rn-mock"));
 vi.mock("../../client/ui/use-copy", () => ({ useCopy: () => ({ copy }) }));
 const hostMarkdownControl = vi.hoisted(() => ({
   available: false,
@@ -41,7 +41,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
 const openExternalUrl = vi.hoisted(() => vi.fn(async () => {}));
 // The SDK keeps its RPC callback stable while context and contract are unchanged.
 const emptyRpc = vi.hoisted(() => async () => null);
-vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: (rpc?: { name?: string }) => rpc?.name === "file.text" ? readText : rpc?.name === "file.reveal" ? openPath : emptyRpc, usePaseo: () => null, openExternalUrl }));
+vi.mock("@getpaseo/plugin/client", () => ({ useWorkspaceLayout: () => ({ open: vi.fn() }), useSettings: () => ({ data: undefined }), useRpc: (rpc?: { name?: string }) => rpc?.name === "file.text" ? readText : rpc?.name === "file.reveal" ? openPath : emptyRpc, usePaseo: () => null, openExternalUrl }));
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");
@@ -635,7 +635,7 @@ describe("search decoration in Markdown", () => {
     const marks = renderer.root.findAll((node) => typeof node.type === "string" && (node.type === "mark" || node.props.style?.backgroundColor === "#FBE7A1"));
     expect(marks.length).toBeGreaterThanOrEqual(4);
     expect(native(renderer)).toHaveLength(0);
-    if (platform === "ios") expect(renderer.root.findAll((node) => String(node.type) === "RNUITextViewChild" && node.props.text === "Sche").length).toBeGreaterThan(0);
+    if (platform === "ios") expect(marks.some((node) => node.children.includes("Sche"))).toBe(true);
     await act(async () => renderer.update(React.createElement(MarkdownView, { text: source, tokens, variant: "compact" })));
     expect(renderer.root.findAll((node) => String(node.type) === "mark")).toHaveLength(0);
     await act(async () => renderer.unmount());

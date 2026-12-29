@@ -24,7 +24,7 @@ const folder = vi.hoisted(() => ({
 }));
 vi.mock("@getpaseo/plugin/client", async (original) => ({
   ...await original<object>(),
-  useWorkspaceLayout: undefined,
+  ...await import("./helpers/sample-layout"),
   useRpc: () => folder.reveal,
 }));
 vi.mock("../../client/ui/use-input-capabilities", async (original) => ({

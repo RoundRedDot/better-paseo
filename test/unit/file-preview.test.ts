@@ -25,11 +25,8 @@ const state = vi.hoisted(() => ({
   open: vi.fn(),
   error: vi.fn(),
   workspaceId: "",
-  layout: false,
   hover: false,
-  htmlFrame: true,
   post: vi.fn(),
-  documentFrame: true,
   copy: vi.fn(async (_text: string) => {}),
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
@@ -41,8 +38,8 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   const DocumentFrame = (props: Record<string, unknown>) => React.createElement("HostDocumentFrame", props);
   return {
     Icon: "Icon", TextInput: rn.TextInput, ScrollView: rn.ScrollView,
-    get HtmlFrame() { return state.htmlFrame ? HtmlFrame : undefined; },
-    get DocumentFrame() { return state.documentFrame ? DocumentFrame : undefined; },
+    HtmlFrame,
+    DocumentFrame,
     copyText: state.copy, useToast: () => ({ show: state.show, error: state.error, success() {} }),
   };
 });
@@ -56,8 +53,8 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useAgent: (_id: string, select: (agent: { workspaceId: string; cwd: string }) => unknown) =>
     state.workspaceId ? select({ workspaceId: state.workspaceId, cwd: "/repo" }) : undefined,
   useWorkspace: (id: string, select: (workspace: { directory: string }) => unknown) => id ? select({ directory: "/repo" }) : undefined,
-  useWorkspaceLayout: (id: string) => state.layout ? { open: (target: unknown, options?: unknown) => state.open(id, target, options) } : null,
-  get useFileUrl() { return state.documentFrame ? () => ({ status: "ready", url: "blob:test" }) : undefined; },
+  useWorkspaceLayout: (id: string) => ({ open: (target: unknown, options?: unknown) => state.open(id, target, options) }),
+  useFileUrl: () => ({ status: "ready", url: "blob:test" }),
   useIsLocalDaemon: () => state.local,
   useHostRpc: (rpc: { name: string }) => state.hostRpc ? rpc.name === "file.text" ? state.remote : rpc.name === "file.image" ? state.remoteImage : undefined : undefined,
   useRpc: (rpc?: { name?: string }) => {
@@ -213,10 +210,7 @@ describe("file links in the timeline", () => {
     state.open.mockClear();
     state.error.mockClear();
     state.workspaceId = "";
-    state.layout = false;
     state.hover = false;
-    state.htmlFrame = true;
-    state.documentFrame = true;
     resetTextFiles();
     resetEnhancerPreferences();
   });
@@ -347,20 +341,6 @@ describe("file links in the timeline", () => {
     expect(state.copy).toHaveBeenCalledWith("internal/bridge/config.go");
     expect(state.read).not.toHaveBeenCalled();
     expect(state.browser).not.toHaveBeenCalled();
-  });
-
-  it("still previews remote code files when HtmlFrame is unavailable, while keeping HTML fallback to copy", async () => {
-    platform.__rnMockOS = "web";
-    state.hover = true;
-    state.htmlFrame = false;
-    state.remote.mockResolvedValueOnce({ path: "/resolved/internal/bridge/config.go", text: "package bridge\n", error: null });
-    act(() => { renderer = TestRenderer.create(remoteSidebar("secondary")); });
-    await pressLink("/repo/page.html");
-    expect(state.copy).toHaveBeenCalledWith("/repo/page.html");
-    expect(state.remote).not.toHaveBeenCalled();
-    await pressLink("/repo/internal/bridge/config.go");
-    expect(state.remote).toHaveBeenCalledWith("secondary", { cwd: "/repo", path: "/repo/internal/bridge/config.go" });
-    expect(texts(renderer!.root.findByProps({ testID: "sidebar-file-panel" }))).toContain("package bridge");
   });
 
   it.each(["plan", "absent"])("opens the sidebar at a Markdown heading or reports a missing one (%s)", async (anchor) => {
@@ -853,7 +833,7 @@ describe("file links in the timeline", () => {
     act(() => panel.unmount());
   });
 
-  it("falls back to opening HTML in the host browser when blockDetails is off or HtmlFrame is unavailable on desktop", async () => {
+  it("falls back to opening HTML in the host browser when blockDetails is off or the file is oversized on desktop", async () => {
     state.hover = true;
     updateEnhancerPreferences({ blockDetails: false });
     render("[Preview](/tmp/report.HTM)");
@@ -863,21 +843,11 @@ describe("file links in the timeline", () => {
 
     act(() => renderer?.unmount());
     state.browser.mockClear();
-    state.htmlFrame = false;
     updateEnhancerPreferences({ blockDetails: true });
-    render("[Preview](/tmp/report.HTM)");
-    await pressLink("/tmp/report.HTM");
-    expect(state.browser).toHaveBeenCalledWith({ cwd: "", path: "/tmp/report.HTM", browser: true });
-    expect(state.read).not.toHaveBeenCalled();
-
-    // Large (>20 MiB) desktop HTML falls back to opening in the default browser instead of erroring.
-    act(() => renderer?.unmount());
-    state.browser.mockClear();
-    state.htmlFrame = true;
     state.read.mockResolvedValueOnce({ path: "/tmp/huge.html", text: null, bytes: 21 * 1024 * 1024, error: "Too large to preview", errorKind: "too_large" });
     render("[Huge](/tmp/huge.html)");
     await pressLink("/tmp/huge.html");
-    expect(state.show).toHaveBeenCalledTimes(3);
+    expect(state.show).toHaveBeenCalledTimes(2);
     expect(state.browser).toHaveBeenCalledWith({ cwd: "", path: "/tmp/huge.html", browser: true });
   });
 
@@ -945,9 +915,8 @@ describe("file links in the timeline", () => {
     expect(reveal).not.toHaveBeenCalled();
   });
 
-  const renderChat = (href: string, layout = true, hover = true, text = `[Source](${href})`) => {
+  const renderChat = (href: string, hover = true, text = `[Source](${href})`) => {
     state.workspaceId = "chat-workspace";
-    state.layout = layout;
     state.hover = hover;
     updateEnhancerPreferences({ blockDetails: true });
     platform.__rnMockOS = "web";
@@ -960,7 +929,7 @@ describe("file links in the timeline", () => {
 
   it.each(["macos/Resources/AppIcon.icns", "macos/Resources/Model.usdz", "renders/demo.mp4", "renders/demo.webm"])("opens an inline workspace path beside the chat (%s)", async (relative) => {
     const path = "/repo/" + relative;
-    renderChat(relative, true, true, "See `" + relative + "`");
+    renderChat(relative, true, "See `" + relative + "`");
     await pressLink(path);
     expect(state.read).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", path, workspaceDirectory: "/repo", skipContentInWorkspace: true });
     expect(state.open).toHaveBeenCalledExactlyOnceWith(
@@ -982,7 +951,7 @@ describe("file links in the timeline", () => {
 
   it.each(["renders/demo.mp4", "renders/demo.MOV"])("opens workspace video links in the file panel on touch-only devices (%s)", async (relative) => {
     const path = "/repo/" + relative;
-    renderChat(relative, true, false);
+    renderChat(relative, false);
     await pressLink(path);
     expect(state.read).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", path, workspaceDirectory: "/repo", skipContentInWorkspace: true });
     expect(state.open).toHaveBeenCalledExactlyOnceWith(
@@ -996,7 +965,7 @@ describe("file links in the timeline", () => {
   it("opens an inline workspace video path in the file panel on touch-only devices", async () => {
     const relative = "renders/demo.mp4";
     const path = "/repo/" + relative;
-    renderChat(relative, true, false, "See `" + relative + "`");
+    renderChat(relative, false, "See `" + relative + "`");
     await pressLink(path);
     expect(state.read).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", path, workspaceDirectory: "/repo", skipContentInWorkspace: true });
     expect(state.open).toHaveBeenCalledExactlyOnceWith(
@@ -1009,7 +978,7 @@ describe("file links in the timeline", () => {
   it("opens an outside-workspace video link in the file panel on touch-only devices", async () => {
     const path = "/tmp/output.mp4";
     state.read.mockResolvedValueOnce({ path, text: null, bytes: 0, error: "Not a text file type", errorKind: "unsupported", inWorkspace: false });
-    renderChat(path, true, false, `[Clip](${path})`);
+    renderChat(path, false, `[Clip](${path})`);
     await pressLink(path);
     expect(state.open).toHaveBeenCalledExactlyOnceWith(
       "chat-workspace", { panelId: "paseo/file", params: { path } }, { placement: { type: "beside" } },
@@ -1025,7 +994,7 @@ describe("file links in the timeline", () => {
   ] as const)("opens a home-relative video in the file panel from %s", async (kind, target) => {
     const path = "/home/alice/.gemini/antigravity-cli/brain/session/scratch/videos/run.mp4";
     state.read.mockResolvedValueOnce({ path, text: null, bytes: 42, error: "Not a text file type", errorKind: "unsupported", inWorkspace: false });
-    renderChat(target, true, true, kind === "inline code" ? "See `" + target + "`" : "[Video](" + target + ")");
+    renderChat(target, true, kind === "inline code" ? "See `" + target + "`" : "[Video](" + target + ")");
     await pressLink(target);
     expect(state.read).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", path, workspaceDirectory: "/repo", skipContentInWorkspace: true });
     expect(state.open).toHaveBeenCalledExactlyOnceWith(
@@ -1053,7 +1022,7 @@ describe("file links in the timeline", () => {
 
   it("opens an inline workspace image using skipContentInWorkspace so unique workspace paths still resolve (M2)", async () => {
     const path = "/repo/docs/assets/avatar.png";
-    renderChat("docs/assets/avatar.png", true, true, "See `docs/assets/avatar.png`");
+    renderChat("docs/assets/avatar.png", true, "See `docs/assets/avatar.png`");
     await pressLink(path);
     expect(state.read).toHaveBeenCalledExactlyOnceWith({
       cwd: "/repo", path, workspaceDirectory: "/repo", skipContentInWorkspace: true,
@@ -1068,7 +1037,7 @@ describe("file links in the timeline", () => {
     state.read.mockResolvedValueOnce({
       path: "/repo/assets/preview.png", text: null, bytes: 0, error: null, inWorkspace: true,
     });
-    renderChat("preview.png", true, true, "[Preview](preview.png)");
+    renderChat("preview.png", true, "[Preview](preview.png)");
     await pressLink("/repo/preview.png");
     expect(state.read).toHaveBeenCalledExactlyOnceWith({
       cwd: "/repo", path: "/repo/preview.png", workspaceDirectory: "/repo", skipContentInWorkspace: true,
@@ -1082,7 +1051,7 @@ describe("file links in the timeline", () => {
     state.read.mockResolvedValueOnce({
       path: "/repo/preview.png", text: null, bytes: 0, error: "Multiple matching files in workspace", errorKind: "ambiguous", inWorkspace: false,
     });
-    renderChat("preview.png", true, true, "[Preview](preview.png)");
+    renderChat("preview.png", true, "[Preview](preview.png)");
     await pressLink("/repo/preview.png");
     expect(state.open).not.toHaveBeenCalled();
     expect(state.error).toHaveBeenCalledTimes(1);
@@ -1123,7 +1092,6 @@ describe("file links in the timeline", () => {
 
   it.each(["foreign", "other-agent", "details"])("does not route a %s image into this chat's workspace", async (scope) => {
     state.workspaceId = "chat-workspace";
-    state.layout = true;
     state.hover = true;
     platform.__rnMockOS = "web";
     updateEnhancerPreferences({ blockDetails: true });
@@ -1229,7 +1197,6 @@ describe("file links in the timeline", () => {
 
   it("does not fall through to file.text for an image on a touch-only chat when the task sidebar is closed", async () => {
     state.hover = false;
-    state.layout = true;
     updateEnhancerPreferences({ blockDetails: true });
     const path = "/repo/out/preview.png";
     let open: ReturnType<typeof useFilePreview>;
@@ -1257,17 +1224,14 @@ describe("file links in the timeline", () => {
   });
 
   it.each([
-    [true, false, "docs/avatar.png", "/repo/docs/avatar.png"],
-    [false, true, "docs/avatar.png", "/repo/docs/avatar.png"],
-    [true, false, "/tmp/output.png", "/tmp/output.png"],
-    [false, true, "/tmp/output.png", "/tmp/output.png"],
-  ] as const)("keeps image path actions with layout=%s hover=%s (%s)", async (layout, hover, href, path) => {
-    renderChat(href, layout, hover);
+    ["docs/avatar.png", "/repo/docs/avatar.png"],
+    ["/tmp/output.png", "/tmp/output.png"],
+  ] as const)("keeps image path actions on touch devices (%s)", async (href, path) => {
+    renderChat(href, false);
     await pressLink(path);
     expect(state.read).not.toHaveBeenCalled();
     expect(state.open).not.toHaveBeenCalled();
-    if (hover) expect(reveal).toHaveBeenCalled();
-    else expect(state.copy).toHaveBeenCalledWith("Source");
+    expect(state.copy).toHaveBeenCalledWith("Source");
   });
 
   it.each([
@@ -1310,7 +1274,7 @@ describe("file links in the timeline", () => {
   });
 
   it("keeps touch-only workspace files without line numbers in the details panel instead of replacing chat", async () => {
-    renderChat("/repo/index.ts", true, false);
+    renderChat("/repo/index.ts", false);
     await pressLink("/repo/index.ts");
     expect(state.open).not.toHaveBeenCalled();
     expect(readDetails("file-agent").openId).toBe("file-agent:file:/repo/index.ts");
@@ -1318,7 +1282,6 @@ describe("file links in the timeline", () => {
 
   it("opens a bare inline-code filename resolved by the daemon inside the workspace beside pane", async () => {
     state.workspaceId = "chat-workspace";
-    state.layout = true;
     state.hover = true;
     updateEnhancerPreferences({ blockDetails: true });
     platform.__rnMockOS = "web";
@@ -1341,7 +1304,6 @@ describe("file links in the timeline", () => {
 
   it("opens a tool row's workspace file in the beside pane when workspace layouts are available", async () => {
     state.workspaceId = "chat-workspace";
-    state.layout = true;
     state.hover = true;
     updateEnhancerPreferences({ blockDetails: true });
     platform.__rnMockOS = "web";
@@ -1369,7 +1331,6 @@ describe("file links in the timeline", () => {
 
   it("still opens the file after a hover preview closes and unmounts ToolPreviewPath", async () => {
     state.workspaceId = "chat-workspace";
-    state.layout = true;
     state.hover = true;
     updateEnhancerPreferences({ blockDetails: true });
     platform.__rnMockOS = "web";
@@ -1408,7 +1369,6 @@ describe("file links in the timeline", () => {
 
   it("uses metadataOnly for PDF on native iPad with trackpad and reveals outside-workspace PDFs instead of transferring base64", async () => {
     state.workspaceId = "chat-workspace";
-    state.layout = true;
     state.hover = true;
     updateEnhancerPreferences({ blockDetails: true });
     platform.__rnMockOS = "ios";
@@ -1441,18 +1401,6 @@ describe("file links in the timeline", () => {
     );
     act(() => renderer?.unmount());
 
-    // On a host with useWorkspaceLayout but without DocumentFrame/useFileUrl, workspace PDFs do not open in paseo/file.
-    state.open.mockClear();
-    state.readPdf.mockClear();
-    state.documentFrame = false;
-    renderChat("/repo/docs/spec.pdf");
-    await pressLink("/repo/docs/spec.pdf");
-    expect(state.open).not.toHaveBeenCalled();
-    expect(state.readPdf).not.toHaveBeenCalled();
-    expect(reveal).toHaveBeenCalledWith("/repo/docs/spec.pdf", expect.any(Function));
-    act(() => renderer?.unmount());
-    state.documentFrame = true;
-    reveal.mockClear();
 
     state.open.mockClear();
     state.readPdf.mockResolvedValueOnce({ path: "/tmp/report.pdf", base64: "JVBERi0xLjQK", bytes: 9, error: null, inWorkspace: false });
@@ -1474,13 +1422,6 @@ describe("file links in the timeline", () => {
       createUrl.mockRestore();
       revokeUrl.mockRestore();
     }
-  });
-
-  it("keeps a workspace file in the details panel on a host without workspace layouts", async () => {
-    renderChat("/repo/index.ts#L12", false);
-    await pressLink("/repo/index.ts#L12");
-    expect(state.open).not.toHaveBeenCalled();
-    expect(readDetails("file-agent").openId).toBe("file-agent:file:/repo/index.ts");
   });
 
   it.each([

@@ -9,6 +9,7 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   useToast: () => ({ show() {}, error() {} }),
 }));
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useSettings: () => ({ data: undefined }),
   useRpc: () => async () => null,
   usePaseo: () => null,

@@ -19,6 +19,7 @@ vi.mock("react-native", async () => {
   } } };
 });
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useSettings: () => ({ status: "loading" }),
   usePaseo: () => providerHost,
   useRpc: (rpc?: { name?: string }) => rpc?.name === "provider.family" ? familyRpc : translateRpc,

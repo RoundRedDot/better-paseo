@@ -69,16 +69,9 @@ export function contributeTasks(client: PluginClientContext): () => void {
   const unsubscribeChunk = subscribeChunk(startData);
   let language = resolveTasksLanguage();
 
-  // The pinned SDK predates the host's action registry.
   type OpenContext = Pick<PluginClientContext, "openScreen">;
-  type Remove = () => void;
-  const actions = client as PluginClientContext & {
-    addAction?(item: { id: string; title: string; icon?: string; context: "global"; run?(context: OpenContext): void }): Remove;
-    addKeybinding?(item: { action: string; combo: string; when?: { scope: string } }): Remove;
-    addCommandCenterItem(item: { id: string; action: string; keywords: string[] }): Remove;
-  };
-  const native = Platform.OS === "web" && typeof actions.addAction === "function" && typeof actions.addKeybinding === "function";
-  setHostShortcuts(native);
+  const web = Platform.OS === "web";
+  setHostShortcuts(web);
   const open = (context: OpenContext) => {
     const chunk = chunkNow();
     if (chunk) chunk.prefetchBoardFromCommand();
@@ -90,9 +83,9 @@ export function contributeTasks(client: PluginClientContext): () => void {
     const label = { title: BOARD_STRINGS[language].openBoard, icon: "SquareKanban", context: "global" as const };
     if (useHost) {
       const action = "tasks.open";
-      const removeAction = actions.addAction!({ ...label, id: action, run: open });
-      const removeBinding = actions.addKeybinding!({ action, combo: "Mod+Shift+Y" });
-      const removeCommand = actions.addCommandCenterItem({ ...command, action });
+      const removeAction = client.addAction({ ...label, id: action, run: open });
+      const removeBinding = client.addKeybinding({ action, combo: "Mod+Shift+Y" });
+      const removeCommand = client.addCommandCenterItem({ ...command, action });
       return () => { removeCommand(); removeBinding(); removeAction(); };
     }
     const unbind = bindTasksShortcut(deviceTasksStore, () => {
@@ -104,8 +97,8 @@ export function contributeTasks(client: PluginClientContext): () => void {
   };
   const registerBoard = () => {
     const removeSidebar = client.addSidebarHeaderItem({ id: "tasks", title: BOARD_STRINGS[language].name, Component: TasksSidebarEntry });
-    const removeNavigation = registerBoardNavigation(actions, language);
-    const store = native ? deviceTasksStore() : null;
+    const removeNavigation = registerBoardNavigation(client, language);
+    const store = web ? deviceTasksStore() : null;
     let useHost = usesHostShortcut(store?.current()?.openShortcut);
     let removeCommands = registerCommands(useHost);
     const unsubscribe = store?.subscribe(() => {

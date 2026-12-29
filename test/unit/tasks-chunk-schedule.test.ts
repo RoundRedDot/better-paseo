@@ -219,6 +219,7 @@ it("switches between one native Tasks action and the existing device binding wit
   store.load(deviceBoardPreferences(DEFAULT_TASKS_SETTINGS.board));
   const hooks = new Map<string, { run?(context: { openScreen(route: unknown): void }): void; onSelect?: unknown; combo?: string }>();
   const add = (key: string) => (item: object) => {
+    if ("when" in item || ("id" in item && key === "action" && item.id !== "tasks.open")) return () => {};
     expect(hooks.has(key)).toBe(false);
     hooks.set(key, item);
     return () => { hooks.delete(key); };

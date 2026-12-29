@@ -8,11 +8,7 @@ import "./helpers/quiet-renderer";
 // opens the preview the desktop shows on hover, and the preview carries the
 // copy actions the long press used to run.
 
-// The host registers the UITextView pair iOS prose selects through.
-vi.mock("react-native", async () => ({
-  ...(await import("./helpers/rn-mock")),
-  UIManager: { hasViewManagerConfig: (name: string) => name === "RNUITextView" },
-}));
+vi.mock("react-native", () => import("./helpers/rn-mock"));
 const clipboard = vi.hoisted(() => ({ copyText: vi.fn(async (_text: string) => {}), show: vi.fn(), error: vi.fn() }));
 const motion = vi.hoisted(() => ({ reduced: false }));
 vi.mock("../../client/ui/use-reduced-motion", () => ({ useReducedMotion: () => motion.reduced }));
@@ -22,6 +18,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     copyText: clipboard.copyText, useToast: () => ({ show: clipboard.show, error: clipboard.error }) };
 });
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useAgent: () => undefined, useWorkspace: () => undefined,
   useRpc: () => () => Promise.resolve(null), usePaseo: () => ({}),
   useSettings: () => ({ status: "loading" }),
@@ -97,8 +94,6 @@ function textOf(node: ReactTestInstance | string): string {
   const native = nativeProseText(node);
   if (native !== undefined) return native;
   if (typeof node === "string") return node;
-  // A run of iOS prose carries its text as a prop.
-  if ((node.type as unknown) === "RNUITextViewChild") return String(node.props.text);
   return node.children.map(textOf).join("");
 }
 
@@ -360,9 +355,9 @@ describe("dragging the long-press preview", () => {
 
 describe("selecting text in the long-press preview", () => {
   const roots = (node: ReactTestInstance) =>
-    node.findAll((child) => (child.type as unknown) === "RNUITextView");
+    node.findAll((child) => String(child.type) === "Text" && child.props.selectable, { deep: false });
 
-  it("puts a cursor in the command and its output on iOS", () => {
+  it("makes selectable text for the command and its output on iOS", () => {
     const renderer = render(React.createElement(ToolCallout, { data: shell, tokens, compact: true }));
     act(() => row(renderer).props.onLongPress());
     const texts = roots(panel(renderer)).map((root) => ({ text: textOf(root), selectable: root.props.selectable }));
@@ -373,7 +368,7 @@ describe("selecting text in the long-press preview", () => {
     act(() => renderer.unmount());
   });
 
-  it("puts a cursor in a Read row's file on iOS", () => {
+  it("makes selectable text for a Read row's file on iOS", () => {
     const read = classifyTool({ name: "Read", status: "completed", detail: { type: "read", filePath: "/w/a.ts", content: "const value = 1;" } });
     const renderer = render(React.createElement(ToolCallout, { data: read, tokens, compact: true }));
     act(() => row(renderer).props.onLongPress());
@@ -383,7 +378,6 @@ describe("selecting text in the long-press preview", () => {
 
   it("keeps the opened row's body on plain selectable Text", () => {
     const renderer = render(React.createElement(ToolCallout, { data: shell, tokens, compact: true, expanded: true }));
-    expect(roots(renderer.root)).toHaveLength(0);
     const command = renderer.root.find((node) =>
       (node.type as unknown) === "Text" && node.props.selectable === true && textOf(node) === "$ printf full-command");
     expect(command).toBeDefined();
@@ -394,7 +388,6 @@ describe("selecting text in the long-press preview", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "android";
     const renderer = render(React.createElement(ToolCallout, { data: shell, tokens, compact: true }));
     act(() => row(renderer).props.onLongPress());
-    expect(roots(panel(renderer))).toHaveLength(0);
     const output = panel(renderer).find((node) =>
       (node.type as unknown) === "Text" && node.props.selectable === true && textOf(node) === "full-output");
     expect(output).toBeDefined();
@@ -448,17 +441,13 @@ describe("wrapping lines in the long-press preview", () => {
   });
 
   it("keeps a command's line breaks in the native text, with stripes on", () => {
-    // The UITextView takes its text from its child runs only; a bare string
-    // beside them never reaches it, and every line ran into the next.
     const lines = classifyTool({ name: "Bash", status: "completed", detail: {
       type: "shell", command: "cat ids.txt", output: "short line one\nprofiles_ids=a,b\nshort line three\n",
     } });
     const renderer = render(React.createElement(ToolCallout, { data: lines, tokens, compact: true }));
     act(() => row(renderer).props.onLongPress());
-    const runs = (node: ReactTestInstance): string => node.children.map((child) => typeof child === "string" ? ""
-      : (child.type as unknown) === "RNUITextViewChild" ? String(child.props.text) : runs(child)).join("");
-    const output = panel(renderer).findAll((node) => (node.type as unknown) === "RNUITextView")
-      .map(runs).find((text) => text.includes("profiles_ids"));
+    const output = panel(renderer).findAll((node) => String(node.type) === "Text" && node.props.selectable)
+      .map(textOf).find((text) => text.includes("profiles_ids"));
     expect(output).toBe("short line one\nprofiles_ids=a,b\nshort line three");
     act(() => renderer.unmount());
   });

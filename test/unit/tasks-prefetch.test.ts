@@ -51,6 +51,9 @@ const host = vi.hoisted(() => ({
   paseo: null as unknown,
 }));
 vi.mock("@getpaseo/plugin/client", () => ({
+  useHosts: () => [],
+  useActionScope: () => null,
+  useActionHandler: vi.fn(),
   usePaseo: () => host.paseo,
   useRpc: (contract: { name: string }) => (input: { agentIds?: string[] }) => Promise.resolve(contract.name === "tasks.availability" ? { entries: input.agentIds!.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) } : contract.name === "settings.agent-updates" ? { state: "idle", entries: [], error: null } : { stop: false }),
   useSettings: () => (host.settings ? { status: "ready", values: host.settings, revision: "1", saving: false, saveError: null } : { status: "loading" }),
@@ -400,6 +403,8 @@ describe("Tasks board prefetch", () => {
   it("turning the board off drops the warm data at once", async () => {
     const commands: { onSelect(context: unknown): void }[] = [];
     const cleanup = contributeTasks({
+      addAction: () => () => {},
+      addKeybinding: () => () => {},
       addScreen: () => () => {},
       addSidebarHeaderItem: () => () => {},
       addSettingsScreen: () => () => {},
@@ -422,12 +427,18 @@ describe("Tasks board prefetch", () => {
   });
 
   it("the Command Center item sends the board's requests before the screen mounts", async () => {
-    const commands: { onSelect(context: { openScreen: () => void }): void }[] = [];
+    const actions = new Map<string, (context: { openScreen: () => void }) => void>();
+    const addCommandCenterItem = vi.fn(() => () => {});
     const cleanup = contributeTasks({
+      addAction: ({ id, run }: { id: string; run?: (context: { openScreen: () => void }) => void }) => {
+        if (run) actions.set(id, run);
+        return () => actions.delete(id);
+      },
+      addKeybinding: () => () => {},
       addScreen: () => () => {},
       addSidebarHeaderItem: () => () => {},
       addSettingsScreen: () => () => {},
-      addCommandCenterItem: (item: { onSelect(context: { openScreen: () => void }): void }) => (commands.push(item), () => {}),
+      addCommandCenterItem,
       openSettings: vi.fn(),
       rpc: (contract: { name: string }) => Promise.resolve(contract.name === "tasks.error-dismissals" ? { entries: [] } : { status: "ready", access: "owner", values: { ...DEFAULT_TASKS_SETTINGS, enabled: true } }),
     } as never);
@@ -438,7 +449,8 @@ describe("Tasks board prefetch", () => {
       const openScreen = vi.fn(() => {
         expect(boardCalls(before)).toContain("projects.list");
       });
-      await act(async () => commands[0]!.onSelect({ openScreen }));
+      expect(addCommandCenterItem).toHaveBeenCalledWith(expect.objectContaining({ action: "tasks.open" }));
+      await act(async () => actions.get("tasks.open")!({ openScreen }));
       expect(openScreen).toHaveBeenCalledTimes(1);
       await settle();
       const warmed = fake.calls.length;

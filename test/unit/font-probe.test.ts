@@ -3,9 +3,7 @@ import TestRenderer, { act } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "./helpers/quiet-renderer";
 
-vi.mock("react-native", async () => ({
-  ...await import("./helpers/rn-mock"), UIManager: { hasViewManagerConfig: () => true },
-}));
+vi.mock("react-native", () => import("./helpers/rn-mock"));
 vi.mock("@getpaseo/plugin/client/ui", () => ({ copyText: vi.fn() }));
 
 import { CommandFontProbe } from "../../client/debug/font-probe";
@@ -104,9 +102,8 @@ describe("command font probe rendering", () => {
     const probe = renderer.root.findByProps({ testID: "command-font-probe" });
     expect(StyleSheet.flatten(probe.props.style)).toMatchObject({ position: "absolute", opacity: 0 });
     expect(probe.props.importantForAccessibility).toBe("no-hide-descendants");
-    const textNodes = renderer.root.findAll((node) => (node.type as unknown) ===
-      (platform === "ios" ? "RNUITextViewChild" : "Text"));
-    expect(textNodes.map((node) => platform === "ios" ? node.props.text : node.props.children))
+    const textNodes = renderer.root.findAll((node) => (node.type as unknown) === "Text");
+    expect(textNodes.map((node) => node.props.children))
       .toEqual(["iiiiiiii", "WWWWWWWW"]);
     for (const node of textNodes) expect(StyleSheet.flatten(node.props.style).fontFamily).toBe(tokens.fontMono);
     act(() => {

@@ -6,8 +6,6 @@ import "./helpers/quiet-renderer";
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 
 const uiState = vi.hoisted(() => ({
-  htmlFrame: true,
-  documentFrame: true,
   fileUrlState: { status: "ready" as const, url: "blob:workspace-pdf" } as
     | { status: "loading" }
     | { status: "ready"; url: string }
@@ -25,8 +23,8 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     ScrollView: rn.ScrollView,
     TextInput: rn.TextInput,
     Markdown,
-    get HtmlFrame() { return uiState.htmlFrame ? HtmlFrame : undefined; },
-    get DocumentFrame() { return uiState.documentFrame ? DocumentFrame : undefined; },
+    HtmlFrame,
+    DocumentFrame,
     copyText: uiState.copy,
     useToast: () => ({ show() {}, error() {}, success() {} }),
   };
@@ -65,8 +63,6 @@ afterEach(() => {
   renderer = null;
   detailsApi.close("frame-agent");
   delete platform.__rnMockOS;
-  uiState.htmlFrame = true;
-  uiState.documentFrame = true;
   uiState.fileUrlState = { status: "ready", url: "blob:workspace-pdf" };
   uiState.copy.mockClear();
   resetEnhancerPreferences();
@@ -123,20 +119,6 @@ describe("HtmlFrame code fences (html / svg)", () => {
     expect(String(frames[0]!.props.html)).toContain("<circle cx=\"5\" cy=\"5\" r=\"4\"/>");
   });
 
-  it("falls back to SyntaxHighlightBlock when the host lacks HtmlFrame", () => {
-    uiState.htmlFrame = false;
-    platform.__rnMockOS = "web";
-    const md = "```html\n<p>Fallback</p>\n```";
-    act(() => {
-      renderer = TestRenderer.create(
-        React.createElement(BlockPlacementContext.Provider, { value: { agentId: "frame-agent", at: 1, kind: "activity" } },
-          React.createElement(MarkdownView, { text: md, tokens, variant: "document" })),
-      );
-    });
-    expect(renderer!.root.findAll((n) => n.props.testID === "html-code-card")).toHaveLength(0);
-    expect(renderer!.root.findAll((n) => String(n.type) === "HostHtmlFrame")).toHaveLength(0);
-  });
-
   it("offers a details window for Mermaid diagrams when blockDetails is enabled", () => {
     platform.__rnMockOS = "ios";
     updateEnhancerPreferences({ blockDetails: true });
@@ -180,18 +162,10 @@ describe("DocumentFrame PDF file panel registration", () => {
 
   it("renders DocumentFrame inside PdfFilePanel once useFileUrl resolves", () => {
     act(() => {
-      renderer = TestRenderer.create(React.createElement(PdfFilePanel, { file: { path: "docs/spec.pdf" } }));
+      renderer = TestRenderer.create(React.createElement(PdfFilePanel, { file: { path: "docs/spec.pdf" } } as React.ComponentProps<typeof PdfFilePanel>));
     });
     const frames = renderer!.root.findAll((n) => String(n.type) === "HostDocumentFrame");
     expect(frames).toHaveLength(1);
     expect(frames[0]!.props.url).toBe("blob:workspace-pdf");
-  });
-
-  it("skips registration on hosts without addFilePanel or DocumentFrame", () => {
-    expect(registerPdfFilePanel({})).toBeUndefined();
-    uiState.documentFrame = false;
-    const addFilePanel = vi.fn();
-    expect(registerPdfFilePanel({ addFilePanel })).toBeUndefined();
-    expect(addFilePanel).not.toHaveBeenCalled();
   });
 });

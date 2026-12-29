@@ -102,13 +102,6 @@ afterEach(async () => {
 
 describe("Tasks server session tokens subscription", () => {
   // Sharing, change-only sends and the release are `createSessionTokenWatch`'s (session-tokens-server.test.ts).
-  it("refuses a call without a subscriber, as a host before 0.16 would make it", async () => {
-    const handlers = await registerHandlers();
-    const handler = handlers.get("tasks.session-tokens.watch") as unknown as (input: unknown, context: unknown) => void;
-    expect(() => handler({ agentId: "agent-a" }, { paseo: {} })).toThrow(/subscription/);
-    expect(() => handler({ agentId: "agent-a" }, undefined)).toThrow(/subscription/);
-  });
-
   it("keeps polling the active session after the first scoped token subscriber leaves", async () => {
     const provider = await import("../../server/tasks/provider-subagents");
     const { registerTasksServer } = await import("../../server/tasks/register");

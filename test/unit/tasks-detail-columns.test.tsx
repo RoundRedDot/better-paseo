@@ -22,9 +22,9 @@ vi.mock("react-native", async () => {
   };
 });
 const family = vi.hoisted(() => vi.fn(async () => ({ codex: false })));
-vi.mock("@getpaseo/plugin/client", () => {
+vi.mock("@getpaseo/plugin/client", async () => {
   const paseo = {};
-  return { useRpc: (rpc?: { name?: string }) => rpc?.name === "provider.family" ? family : vi.fn(), usePaseo: () => paseo };
+  return { ...await import("./helpers/sample-layout"), useRpc: (rpc?: { name?: string }) => rpc?.name === "provider.family" ? family : vi.fn(), usePaseo: () => paseo };
 });
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("react-native");

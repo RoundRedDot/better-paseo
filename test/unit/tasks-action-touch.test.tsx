@@ -12,7 +12,7 @@ vi.mock("react-native", async () => {
   const rn = await import("./helpers/rn-mock");
   return { ...rn, Platform: { ...rn.Platform, get OS() { return rn.Platform.OS; }, get isPad() { return device.tablet; } } };
 });
-vi.mock("@getpaseo/plugin/client", async (original) => ({ ...await original<object>(), useWorkspaceLayout: undefined }));
+vi.mock("@getpaseo/plugin/client", async (original) => ({ ...await original<object>(), ...await import("./helpers/sample-layout") }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({
   Icon: (props: Record<string, unknown>) => React.createElement("Icon", props),
   copyText: async () => {},

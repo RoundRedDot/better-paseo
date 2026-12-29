@@ -70,7 +70,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
         React.createElement("SidebarRow", { label: props.label, active: props.active, onPress: props.onPress }, props.trailing),
     };
   })();
-  return { ...fromReactNative, ...fromUi };
+  return { ...fromReactNative, ...fromUi, ProviderIcon: "ProviderIcon" };
 });
 const host = vi.hoisted(() => ({
   toast: vi.fn(),
@@ -125,6 +125,8 @@ const shortcuts = vi.hoisted(() => ({
   focused: true,
 }));
 vi.mock("@getpaseo/plugin/client", () => ({
+  useHosts: () => [],
+  useWorkspaceLayout: (_id: string, select?: (layout: { tabs: never[] }) => boolean) => select ? select({ tabs: [] }) : { open: vi.fn() },
   useActionScope: (scope: string, { active }: { active: boolean }) => shortcuts.focused && active ? scope : null,
   useActionHandler: (action: string, handler: BoardActionHandler, { scope }: { scope: string | null }) => {
     // Paseo checks the installation's action ids even when the scope is inactive.
@@ -10878,6 +10880,8 @@ describe("Tasks Command Center item", () => {
     const noop = () => () => {};
     const client = {
       addScreen: noop,
+      addAction: noop,
+      addKeybinding: noop,
       addSidebarHeaderItem: noop,
       addSettingsScreen: noop,
       openSettings: noop,

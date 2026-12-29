@@ -54,7 +54,7 @@ function toJsonValue(value: unknown): JsonValue {
 export default function contribute(hostContext: PluginClientContext) {
   const { client, stop: stopLog } = startPerformanceLog(hostContext);
   loadMark("contribute.start");
-  setHostI18n(client.i18n ?? null);
+  setHostI18n(client.i18n);
   setLocaleRpcClient((contract, input) => client.rpc(contract as never, input as never));
   // The daemon's preferences, asked for before anything else: iOS and Android
   // have no local copy, and a row's settings hook would ask only once rows
@@ -343,11 +343,11 @@ export default function contribute(hostContext: PluginClientContext) {
     stopLoadTrace();
     stopPreferenceRead();
     stopPreferenceWatch();
-    removePdfFilePanel?.();
-    removeHtmlFilePanel?.();
-    removeMarkdownFilePanel?.();
-    removeTextFilePanel?.();
-    removeImageFilePanel?.();
+    removePdfFilePanel();
+    removeHtmlFilePanel();
+    removeMarkdownFilePanel();
+    removeTextFilePanel();
+    removeImageFilePanel();
     removeTasks();
     removeSettings();
     removePerfCommand();

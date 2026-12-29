@@ -25,6 +25,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
 });
 const hostRpcState = vi.hoisted(() => ({ supported: true }));
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useAgent: () => undefined,
   useWorkspace: () => undefined,
   useRpc: () => () => Promise.resolve(null),

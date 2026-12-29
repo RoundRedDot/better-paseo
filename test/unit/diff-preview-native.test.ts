@@ -3,9 +3,7 @@ import TestRenderer, { act } from "react-test-renderer";
 import { describe, expect, it, vi } from "vitest";
 import "./helpers/quiet-renderer";
 
-vi.mock("react-native", async () => ({
-  ...await import("./helpers/rn-mock"), UIManager: { hasViewManagerConfig: () => true },
-}));
+vi.mock("react-native", () => import("./helpers/rn-mock"));
 vi.mock("@getpaseo/plugin/client", () => ({ useRpc: () => async () => null }));
 vi.mock("@getpaseo/plugin/client/ui", async () => ({
   Icon: (await import("./helpers/rn-mock")).View,
@@ -14,7 +12,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => ({
 
 import { DiffPreview } from "../../client/components/tool-output";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
-import { ProseSelectionContext } from "../../client/ui/prose-text";
+import { ProseSelectionContext, SelectableText } from "../../client/ui/prose-text";
 import { HoverPreviewBody } from "../../client/ui/hover-preview";
 import { DIFF_TEXT_CHUNK_LINES } from "../../client/ui/text-chunks";
 
@@ -24,20 +22,22 @@ const tokens = buildThemeTokens({ surface0: "#fff", surface1: "#eee", surface2: 
   foreground: "#111", foregroundMuted: "#666", accent: "#06c", accentForeground: "#fff",
   statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20" });
 
-describe("diff preview native text fragments", () => {
-  it("keeps a large preview's first native attributed string bounded and preserves its markers", async () => {
+function textOf(node: TestRenderer.ReactTestInstance): string {
+  return node.children.map((child) => typeof child === "string" ? child : textOf(child)).join("");
+}
+
+describe("diff preview selectable text", () => {
+  it("keeps a large preview's first selectable block bounded and preserves its markers", async () => {
     const lines = ["@@ -1,400 +1,400 @@", ...Array.from({ length: 400 }, (_, index) => `+const value${index} = ${index};`)];
     let renderer!: ReturnType<typeof TestRenderer.create>;
     await act(async () => {
       renderer = TestRenderer.create(React.createElement(HoverPreviewBody, null,
         React.createElement(DiffPreview, { text: lines.join("\n"), filename: "x.ts", style: {}, tokens, running: true })));
     });
-    const roots = renderer.root.findAll((node) => (node.type as unknown) === "RNUITextView");
+    const roots = renderer.root.findAllByType(SelectableText);
     expect(roots.length).toBeGreaterThanOrEqual(1);
     expect(roots.length).toBeLessThan(Math.ceil(lines.length / DIFF_TEXT_CHUNK_LINES));
-    const fragments = roots[0]!.findAll((node) => (node.type as unknown) === "RNUITextViewChild");
-    expect(fragments.map((node) => node.props.text).join("")).toBe(lines.slice(0, DIFF_TEXT_CHUNK_LINES).join("\n"));
-    expect(roots[0]!.findAll((node) => (node.type as unknown) === "Text")).toHaveLength(0);
+    expect(textOf(roots[0]!)).toBe(lines.slice(0, DIFF_TEXT_CHUNK_LINES).join("\n"));
     act(() => renderer.unmount());
   });
   it.each([
@@ -51,10 +51,8 @@ describe("diff preview native text fragments", () => {
       renderer = TestRenderer.create(React.createElement(ProseSelectionContext.Provider, { value: true },
         React.createElement(DiffPreview, { text, filename, style: {}, tokens })));
     });
-    const root = renderer.root.find((node) => (node.type as unknown) === "RNUITextView");
-    const fragments = root.findAll((node) => (node.type as unknown) === "RNUITextViewChild");
-    expect(fragments.map((node) => node.props.text).join("")).toBe(text);
-    expect(root.findAll((node) => (node.type as unknown) === "Text")).toHaveLength(0);
+    const root = renderer.root.find((node) => String(node.type) === "Text" && node.props.selectable);
+    expect(textOf(root)).toBe(text);
     act(() => renderer.unmount());
   });
 });

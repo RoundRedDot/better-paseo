@@ -101,6 +101,7 @@ vi.mock("@getpaseo/plugin/client", async () => {
   // A pane's host: its own API object and RPC caller, as the plugin host provides per daemon.
   const HostContext = ReactModule.createContext<{ api: PaseoApi; rpc: typeof mocks.rpc } | null>(null);
   return {
+    useWorkspaceLayout: () => ({ open: vi.fn() }),
     HostContext,
     useAgent: () => undefined,
     useWorkspace: () => undefined,

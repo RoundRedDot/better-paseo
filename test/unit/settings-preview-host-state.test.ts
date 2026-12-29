@@ -15,6 +15,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
 });
 const host = vi.hoisted(() => ({ inPanel: false, agentCalls: 0 }));
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useAgent: () => {
     host.agentCalls++;
     if (!host.inPanel) throw new Error("Plugin state hooks must run inside a workspace panel");

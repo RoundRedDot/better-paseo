@@ -311,10 +311,6 @@ describe("session tokens watcher over the host's subscribe", () => {
     second.unmount();
   });
 
-  it("is null on a host without subscriptions", () => {
-    expect(sessionTokensWatcher({})).toBeNull();
-  });
-
   it("hands on each event's tokens and releases the handle", async () => {
     const fake = host();
     const seen: Array<SessionTokens | null> = [];

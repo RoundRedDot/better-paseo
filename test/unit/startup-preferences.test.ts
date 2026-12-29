@@ -73,6 +73,7 @@ function fakeClient(read: () => unknown, readTranslation?: () => unknown) {
         entry.removed = true;
       };
     },
+    addFilePanel: () => () => {},
     addTimelineRenderer: () => () => {},
     addComposerPillItem: () => () => {},
     addSlashCommand: () => () => {},

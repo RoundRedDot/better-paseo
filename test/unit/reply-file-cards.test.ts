@@ -35,6 +35,7 @@ const host = vi.hoisted(() => ({
 }));
 const agent = { cwd: "/repo", workspaceId: "", provider: "codex", status: "idle" };
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useAgent: (_id: string, select: (value: typeof agent) => unknown) => select(agent),
   usePaseo: () => host,
   useRpc: (rpc: { name?: string }) => async (input: unknown) => {

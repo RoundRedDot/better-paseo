@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { View, Text, StyleSheet, Image } from "react-native";
-import { HostProviderIcon } from "./host-icons";
+import { ProviderIcon } from "@getpaseo/plugin/client/ui";
 import { fontUi, radiusV2 } from "./theme-tokens";
 import { MARK_IDS, MONO_MARKS, useMarkBitmap } from "./marks";
 import { unselectable } from "./selection";
@@ -97,7 +97,7 @@ export function ProviderLogo({ provider, byId, hostId, size = 14, showLabel = fa
   const normalized = normalizeProvider(provider);
   const config = PROVIDER_CONFIGS[normalized];
   const custom = byId && provider !== normalized && provider !== "minimax-code";
-  const id = useMemo(() => custom && HostProviderIcon ? undefined : markId(normalized), [custom, normalized]);
+  const id = useMemo(() => custom ? undefined : markId(normalized), [custom, normalized]);
   const uri = useMarkBitmap(id);
   const foreground = color ?? (config.neutral && neutralColor ? neutralColor : config.brandColor);
   // A monochrome mark is rasterised white, so the brand hue arrives as a tint.
@@ -105,8 +105,8 @@ export function ProviderLogo({ provider, byId, hostId, size = 14, showLabel = fa
 
   return (
     <View style={styles.row}>
-      {!id && HostProviderIcon ? (
-        <HostProviderIcon provider={provider} hostId={hostId} size={size} color={foreground} />
+      {!id ? (
+        <ProviderIcon provider={provider} hostId={hostId} size={size} color={foreground} />
       ) : uri ? (
         <Image
           source={{ uri }}

@@ -20,7 +20,7 @@ const DEFAULT_TASKS_SETTINGS = { ...STOCK_SETTINGS, enabled: false, board: { ...
 const state = vi.hoisted(() => ({ current: null as unknown, previews: [] as Array<Record<string, unknown>>, language: "en" as "en" | "zh", rpc: vi.fn(async (): Promise<unknown> => ({ state: "idle" })), copyText: vi.fn(async () => {}), agents: vi.fn(async (): Promise<unknown> => ({ state: "idle", entries: [], error: null })), openTerminal: vi.fn(async (): Promise<unknown> => ({ status: "opened" })), editors: vi.fn(async (): Promise<unknown> => ({ apps: [] })) }));
 vi.mock("react-native", async () => import("./helpers/rn-mock"));
 const surfacePaseo = vi.hoisted(() => ({}));
-vi.mock("@getpaseo/plugin/client", () => ({ usePaseo: () => surfacePaseo, useSettings: (definition: { id: string }) => definition.id === "title-generation" || definition.id === "timeline-translation" ? { status: "loading", saving: false, saveError: null, save: vi.fn(async () => true), reset: vi.fn(async () => true), reload: vi.fn() } : state.current, useRpc: (definition: { name: string }) => definition.name === "file.editors" ? state.editors : definition.name === "settings.agent-updates" ? state.agents : definition.name === "settings.open-terminal" ? state.openTerminal : state.rpc }));
+vi.mock("@getpaseo/plugin/client", () => ({ defineTranslations: vi.fn(), useTranslation: () => ({ locale: state.language }), usePaseo: () => surfacePaseo, useSettings: (definition: { id: string }) => definition.id === "title-generation" || definition.id === "timeline-translation" ? { status: "loading", saving: false, saveError: null, save: vi.fn(async () => true), reset: vi.fn(async () => true), reload: vi.fn() } : state.current, useRpc: (definition: { name: string }) => definition.name === "file.editors" ? state.editors : definition.name === "settings.agent-updates" ? state.agents : definition.name === "settings.open-terminal" ? state.openTerminal : state.rpc }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   // The plugin imports all of these from `client/ui` now; where both mocks name a key, the UI one wins.
   const fromReactNative = await (async () => {
@@ -32,7 +32,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     SettingsSelect: "SettingsSelect", TextInput: "TextInput",
     SidebarRow: () => { throw new Error("SidebarRow must render inside a sidebar item"); },
   }))();
-  return { ...fromReactNative, ...fromUi };
+  return { ...fromReactNative, ...fromUi, ProviderIcon: "ProviderIcon" };
 });
 vi.mock("../../client/tasks/i18n", () => ({ useTasksLanguage: () => state.language, resolveTasksLanguage: () => state.language }));
 vi.mock("../../client/tasks/chunk/load", async () => import("../../client/tasks/settings/tasks-panel"));

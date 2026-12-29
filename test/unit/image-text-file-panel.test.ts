@@ -50,7 +50,7 @@ vi.mock("../../client/components/image-viewer", () => ({ ImageViewer: () => null
 it.each(["web", "ios", "android"])("offers image and text viewers without expanding chat permissions on %s", (os) => {
   platform.__rnMockOS = os;
   const remove = vi.fn();
-  type Panel = { id: string; title: string; files: { extensions: string[]; filenames?: string[] }; Component: React.ComponentType<any> };
+  type Panel = { id: string; title: unknown; files: { extensions: readonly string[]; filenames?: readonly string[] }; Component: React.ComponentType<any> };
   const addFilePanel = vi.fn((_panel: Panel) => remove);
   const cleanup = registerImageFilePanel({ addFilePanel });
   const cleanupText = registerTextFilePanel({ addFilePanel });

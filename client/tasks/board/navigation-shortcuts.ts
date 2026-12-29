@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import * as plugin from "@getpaseo/plugin/client";
+import { useActionHandler, useActionScope, type PluginClientContext } from "@getpaseo/plugin/client";
 import type { TasksLanguage } from "../i18n";
 import { remoteText } from "../../i18n/overlay";
 import { supportsHostShortcuts } from "../open-shortcut";
@@ -13,18 +13,10 @@ const MOVES = {
 } as const;
 type Move = keyof typeof MOVES;
 
-// The build SDK predates the scoped actions introduced in Paseo 0.20.
-interface ActionHooks {
-  useActionScope(name: string, options: { active: boolean }): object | null;
-  useActionHandler(id: string, handler: () => void | { handled: false }, options: { scope: object | null }): void;
-}
-const hooks = "useActionScope" in plugin && typeof plugin.useActionScope === "function" &&
-  "useActionHandler" in plugin && typeof plugin.useActionHandler === "function" ? plugin as unknown as ActionHooks : null;
-
 // A carried board can mount before registration. Never run its old letters on
 // a host that owns these bindings: the user may have changed or cleared them.
 export function hostOwnsNavigation(): boolean {
-  return hooks !== null && supportsHostShortcuts();
+  return supportsHostShortcuts();
 }
 
 export function isBoardMoveKey(key: string): boolean {
@@ -47,15 +39,12 @@ export function useBoardNavigationReady(): boolean {
   return useSyncExternalStore(subscribe, () => registered);
 }
 
-export function registerBoardNavigation(client: {
-  addAction?(item: { id: string; title: string; context: "global" }): () => void;
-  addKeybinding?(item: { action: string; combo: string; when: { scope: string } }): () => void;
-}, language: TasksLanguage) {
+export function registerBoardNavigation(client: Pick<PluginClientContext, "addAction" | "addKeybinding">, language: TasksLanguage) {
   if (!hostOwnsNavigation()) return;
   const removals = Object.entries(MOVES).map(([key, move]) => {
     const title = language === "zh" ? move.zh : language === "en" ? move.en : remoteText(language, `boardNav.${key}`, move.en);
-    const removeAction = client.addAction!({ id: move.id, title, context: "global" });
-    const removeBinding = client.addKeybinding!({ action: move.id, combo: key.toUpperCase(), when: { scope: SCOPE } });
+    const removeAction = client.addAction({ id: move.id, title, context: "global" });
+    const removeBinding = client.addKeybinding({ action: move.id, combo: key.toUpperCase(), when: { scope: SCOPE } });
     return () => { removeBinding(); removeAction(); };
   });
   // useActionHandler checks the registered id during render, even for an inactive scope.
@@ -67,11 +56,11 @@ export function registerBoardNavigation(client: {
 }
 
 export function BoardNavigationHandlers({ active, move }: { active: boolean; move(key: Move): boolean }) {
-  const scope = hooks!.useActionScope(SCOPE, { active });
+  const scope = useActionScope(SCOPE, { active });
   const run = (key: Move) => move(key) ? undefined : { handled: false as const };
-  hooks!.useActionHandler(MOVES.h.id, () => run("h"), { scope });
-  hooks!.useActionHandler(MOVES.j.id, () => run("j"), { scope });
-  hooks!.useActionHandler(MOVES.k.id, () => run("k"), { scope });
-  hooks!.useActionHandler(MOVES.l.id, () => run("l"), { scope });
+  useActionHandler(MOVES.h.id, () => run("h"), { scope });
+  useActionHandler(MOVES.j.id, () => run("j"), { scope });
+  useActionHandler(MOVES.k.id, () => run("k"), { scope });
+  useActionHandler(MOVES.l.id, () => run("l"), { scope });
   return null;
 }

@@ -28,6 +28,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     copyText: async () => {}, useToast: () => ({ show() {}, error() {} }) };
 });
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useAgent: () => undefined, useWorkspace: () => undefined,
   useRpc: () => () => Promise.resolve(null), usePaseo: () => ({}),
   useSettings: () => ({ status: "loading" }),

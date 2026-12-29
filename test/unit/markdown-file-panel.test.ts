@@ -43,7 +43,6 @@ it.each(["web", "ios", "android"])("renders workspace documents on %s", async (o
   platform.__rnMockOS = os;
   const cleanup = vi.fn();
   const addFilePanel = vi.fn((_panel: { Component: React.ComponentType<any> }) => cleanup);
-  expect(registerMarkdownFilePanel({})).toBeUndefined();
   expect(registerMarkdownFilePanel({ addFilePanel })).toBe(cleanup);
   const panel = addFilePanel.mock.calls[0]![0];
   expect(panel).toMatchObject({ id: "markdown-preview", title: "Markdown", files: { extensions: ["md", "markdown", "mdx", "mdown", "mkd"] } });

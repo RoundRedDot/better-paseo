@@ -58,12 +58,15 @@ const folder = vi.hoisted(() => ({
   paseo: {},
 }));
 const workspace = vi.hoisted(() => ({ useLayout: undefined as ReturnType<typeof vi.fn> | undefined }));
-vi.mock("@getpaseo/plugin/client", async (original) => ({
-  ...await original<object>(),
-  get useWorkspaceLayout() { return workspace.useLayout; },
-  useRpc: () => folder.reveal,
-  usePaseo: () => folder.paseo,
-}));
+vi.mock("@getpaseo/plugin/client", async (original) => {
+  const { useWorkspaceLayout } = await import("./helpers/sample-layout");
+  return {
+    ...await original<object>(),
+    get useWorkspaceLayout() { return workspace.useLayout ?? useWorkspaceLayout; },
+    useRpc: () => folder.reveal,
+    usePaseo: () => folder.paseo,
+  };
+});
 
 // A test can stand in for a desktop's fine pointer, which hovers.
 const pointer = vi.hoisted(() => ({ hover: false }));
@@ -83,6 +86,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   const react = await import("react");
   const rn = await import("./helpers/rn-mock");
   return {
+    ProviderIcon: "ProviderIcon",
     Icon: (props: Record<string, unknown>) => react.createElement("Icon", props),
     Modal: Object.assign(
       (props: Record<string, unknown> & { children?: React.ReactNode }) => props.open ? react.createElement("Modal", props, props.children) : null,
@@ -5454,9 +5458,6 @@ describe("TaskDetailCards", () => {
       await act(async () => desk.update(bar(base, false)));
       expect(hint()).toBeUndefined();
       expect(useLayout).not.toHaveBeenCalled();
-      workspace.useLayout = undefined;
-      await act(async () => desk.update(bar(base)));
-      expect(hint()).toBe("已打开");
     } finally {
       workspace.useLayout = undefined;
       vi.unstubAllGlobals();

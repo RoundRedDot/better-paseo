@@ -19,6 +19,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   };
 });
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useAgent: () => undefined,
   useWorkspace: () => undefined,
   useRpc: () => () => Promise.resolve(null),

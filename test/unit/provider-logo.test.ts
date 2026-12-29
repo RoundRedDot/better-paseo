@@ -5,6 +5,7 @@ import "./helpers/quiet-renderer";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 vi.mock("@getpaseo/plugin/client/ui", () => ({
+  ProviderIcon: "ProviderIcon",
   Icon: (props: Record<string, unknown>) => React.createElement("Icon", props),
   copyText: vi.fn(async () => {}),
   useToast: () => ({ show: vi.fn(), error: vi.fn() }),
@@ -45,15 +46,13 @@ it("loads Claude and Oh My Pi on a new mount after an earlier request failed", a
   act(() => renderer.unmount());
 });
 
-it("keeps the bundled family mark on hosts without ProviderIcon", () => {
+it("uses the host icon for a custom provider instead of its bundled family mark", () => {
   seedMarkBitmaps(MARK_BITMAPS);
   let renderer!: ReturnType<typeof create>;
   act(() => {
     renderer = create(React.createElement(ProviderLogo, { provider: "codex-work", byId: true, color: "#333" }));
   });
-  const image = renderer.root.findByType("Image" as never);
-  expect(image.props.source.uri).toBe(MARK_BITMAPS["lobe:codex"]);
-  expect(StyleSheet.flatten(image.props.style).tintColor).toBe("#333");
+  expect(renderer.root.findByType("ProviderIcon" as never).props).toMatchObject({ provider: "codex-work", color: "#333" });
   act(() => renderer.unmount());
 });
 

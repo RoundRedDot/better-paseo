@@ -28,6 +28,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
 const stablePaseo = vi.hoisted(() => ({}));
 const stableRpc = vi.hoisted(() => () => Promise.resolve(null));
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useAgent: () => undefined,
   useWorkspace: () => undefined,
   useRpc: () => stableRpc,

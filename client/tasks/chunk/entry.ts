@@ -60,7 +60,6 @@ export function startTasksData(client: PluginClientContext): () => void {
   setProjectIconsLoader((projectIds) => client.rpc(tasksProjectIconsRpc, { projectIds }).then((result) => result.icons));
   // A running task's session tokens, read by the server from the provider's session files.
   setSessionTokensLoader((agentId) => client.rpc(tasksSessionTokensRpc, { agentId }).then((result) => result.tokens));
-  // Pushed as it changes where the host takes plugin subscriptions (Paseo 0.16+).
   setSessionTokensWatcher(sessionTokensWatcher(client));
   // A provider subagent's prompt and reply for its details, which the server reads off the daemon.
   setSubagentTimelineLoader((input) => client.rpc(tasksSubagentTimelineRpc, input));

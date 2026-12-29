@@ -13,6 +13,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     Modal: rn.View, TextInput: rn.TextInput, useToast: () => ({ error() {} }) };
 });
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useSettings: () => ({ data: undefined }), useRpc: () => async () => null, usePaseo: () => null,
   openExternalUrl: vi.fn(async () => {}),
 }));

@@ -247,7 +247,7 @@ const PRESSED: TextStyle = { opacity: 0.6 };
  *
  * The favicon is a fixed-size view inside the run: React Native Web lays it
  * out `inline-flex`, Android as an inline attachment. iOS reaches this only
- * on its plain-text fallback (`RNUITextView` runs), which cannot hold a view,
+ * on its plain-text fallback,
  * so it keeps the label alone there; its native prose places the favicon
  * itself (`native-prose-source.ts`).
  */

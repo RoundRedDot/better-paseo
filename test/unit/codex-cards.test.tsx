@@ -18,6 +18,7 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
 const statCalls: unknown[] = [];
 const paseoHost = {};
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useSettings: () => ({ data: undefined }),
   usePaseo: () => paseoHost,
   useRpc: (rpc: { name: string }) => async (input: unknown) => {

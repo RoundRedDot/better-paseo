@@ -17,6 +17,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     copyText: state.copy, useToast: () => ({ show() {}, error() {}, success() {} }) };
 });
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useAgent: () => undefined, useWorkspace: () => undefined,
   useRpc: ({ name }: { name: string }) => name === "translation.translate" ? state.translate : state.otherRpc,
   usePaseo: () => state.paseo, useSettings: () => ({ status: "loading" }),

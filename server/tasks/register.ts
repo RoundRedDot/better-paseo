@@ -628,13 +628,10 @@ export function registerTasksServer(
       context?.paseo ? (await withWorkspaceApi(context.paseo, refresh).catch(() => null))?.agent : null;
     return { tokens: agent ? await tokens.read(agent) : null };
   });
-  // The same figure pushed to clients that subscribe (Paseo 0.16+); older ones keep asking.
   const tokenWatch = createSessionTokenWatch(tokens);
   server.handle(tasksSessionTokensWatch, ({ agentId }, context) => {
     const account = requireTaskRead(context);
-    // A host before 0.16 registers this as a plain RPC, with no push or signal.
-    const { paseo, push, signal } = context ?? {};
-    if (typeof push !== "function" || !signal) throw new Error("tasks.session-tokens.watch is a subscription; this host does not serve subscriptions");
+    const { paseo, push, signal } = context;
     // Returning a promise would close the subscription as soon as setup finishes.
     const start = (api: PaseoApi | undefined) => {
       if (disposed || signal.aborted) return;

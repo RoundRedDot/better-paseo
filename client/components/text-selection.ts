@@ -13,7 +13,7 @@ import { Platform, type TextProps } from "react-native";
  *   `ProseText` and `SelectableText` add it themselves.
  * - iOS: native Markdown takes the opaque accent as its tint
  *   (`textSelectionTint`). A plain selectable `Text` there offers one Copy and
- *   draws no range, and `RNUITextView` has no colour prop.
+ *   draws no range.
  */
 
 const STYLE_ELEMENT_ID = "better-paseo-text-selection";

@@ -1,7 +1,6 @@
 import React, { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import type { PluginTheme } from "@getpaseo/plugin";
-import * as pluginClient from "@getpaseo/plugin/client";
+import { useFileText, type PluginClientContext, type PluginFilePanelProps as PanelProps } from "@getpaseo/plugin/client";
 import { TEXT_PREVIEW_MIB } from "../../shared/text-file-rpc";
 import { useThemeTokens, type ExtendedThemeTokens } from "../components/theme-tokens";
 import { resolveLanguage } from "../i18n/settings-strings";
@@ -9,13 +8,6 @@ import { useEnhancerPreferences } from "../preferences";
 import { previewKind } from "./text-formats";
 import { DiagramView, JsonTree, TableView } from "./text-views";
 import { SourcePreviewLines } from "../ui/preview-lines";
-
-type FileHandle = { path: string; size: number; watch(listener: () => void): () => void };
-type PanelProps = { params?: { lineStart?: number }; file: FileHandle; theme: PluginTheme; workspaceId: string };
-type UseFileText = (file: FileHandle) =>
-  | { status: "loading" }
-  | { status: "ready"; text: string }
-  | { status: "error"; error: Error };
 
 export type DocumentProps = {
   lineStart?: number;
@@ -26,20 +18,16 @@ export type DocumentProps = {
   text: string;
 };
 
-export function registerDocumentPanel(client: unknown, config: {
+export function registerDocumentPanel(client: Pick<PluginClientContext, "addFilePanel">, config: {
   id: string;
   title: string;
   files: { extensions: string[] };
   maxMiB?: number;
   Content: React.ComponentType<DocumentProps>;
 }) {
-  if (!client || typeof client !== "object" || !("addFilePanel" in client) ||
-      typeof client.addFilePanel !== "function") return;
-  if (!("useFileText" in pluginClient) || typeof pluginClient.useFileText !== "function") return;
-  const useFileText = pluginClient.useFileText as UseFileText;
   const { Content, maxMiB = 1, ...panel } = config;
 
-  function Reader({ file, params, workspaceId, tokens, zh }: Omit<PanelProps, "theme"> & Pick<DocumentProps, "tokens" | "zh">) {
+  function Reader({ file, params, workspaceId, tokens, zh }: Pick<PanelProps, "file" | "params" | "workspaceId"> & Pick<DocumentProps, "tokens" | "zh">) {
     const state = useFileText(file);
     if (state.status !== "ready") {
       return <Text style={{ padding: 16, color: tokens.foregroundMuted }}>
@@ -49,7 +37,7 @@ export function registerDocumentPanel(client: unknown, config: {
     return <Content lineStart={params?.lineStart} path={file.path} workspaceId={workspaceId} tokens={tokens} zh={zh} text={state.text} />;
   }
 
-  const unregister: () => void = client.addFilePanel({
+  return client.addFilePanel({
     ...panel,
     icon: "FileText",
     Component({ file, params, theme, workspaceId }: PanelProps) {
@@ -66,7 +54,6 @@ export function registerDocumentPanel(client: unknown, config: {
       return <Reader params={params} key={file.path} file={file} workspaceId={workspaceId} tokens={tokens} zh={zh} />;
     },
   });
-  return unregister;
 }
 
 function TextContent(props: DocumentProps) {
@@ -100,7 +87,7 @@ function PlainText({ text, tokens, path }: DocumentProps) {
   </ScrollView>;
 }
 
-export function registerTextFilePanel(client: unknown) {
+export function registerTextFilePanel(client: Pick<PluginClientContext, "addFilePanel">) {
   return registerDocumentPanel(client, {
     maxMiB: TEXT_PREVIEW_MIB,
     id: "text-preview", title: "Text",

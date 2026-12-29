@@ -1,12 +1,12 @@
 import React, { useState } from "react";
 import { Image, Platform, Pressable, Text } from "react-native";
-import type { PluginTheme } from "@getpaseo/plugin";
+import { useFileUrl, type PluginClientContext } from "@getpaseo/plugin/client";
 import { ImageViewer } from "../components/image-viewer";
 import { useThemeTokens, type ExtendedThemeTokens } from "../components/theme-tokens";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { IMAGE_EXTENSIONS } from "../image-file";
 import { useEnhancerPreferences } from "../preferences";
-import { hostHtmlFrame, resolveUseFileUrl } from "./host-frames";
+import { HtmlFrame } from "@getpaseo/plugin/client/ui";
 import { registerDocumentPanel } from "./text-file-panel";
 
 function Picture({ uri, path, tokens, zh }: {
@@ -27,16 +27,12 @@ function Picture({ uri, path, tokens, zh }: {
   </>;
 }
 
-export function registerImageFilePanel(client: unknown) {
-  if (!client || typeof client !== "object" || !("addFilePanel" in client) ||
-      typeof client.addFilePanel !== "function") return;
-  const useFileUrl = resolveUseFileUrl();
-  if (!useFileUrl) return;
+export function registerImageFilePanel(client: Pick<PluginClientContext, "addFilePanel">) {
   const web = Platform.OS === "web";
   const removeImage = client.addFilePanel({
     id: "image-preview", title: "Image", icon: "Image",
     files: { extensions: [...IMAGE_EXTENSIONS].filter(ext => web || ext !== "svg") },
-    Component({ file, theme }: { file: { path: string }; theme: PluginTheme }) {
+    Component({ file, theme }) {
       const preferences = useEnhancerPreferences();
       const tokens = useThemeTokens(theme, preferences);
       const zh = resolveLanguage(preferences.language) === "zh";
@@ -48,15 +44,14 @@ export function registerImageFilePanel(client: unknown) {
     },
   });
   // Native Image cannot decode SVG. Use an image document to keep SVG scripts inert.
-  const Frame = hostHtmlFrame();
-  const removeSvg = !web && Frame ? registerDocumentPanel(client, {
+  const removeSvg = !web ? registerDocumentPanel(client, {
     id: "svg-preview", title: "SVG", files: { extensions: ["svg"] },
     Content({ text }) {
-      return <Frame fill scrollEnabled html={`<!doctype html><style>body{margin:0}img{width:100%;height:100vh;object-fit:contain}</style><img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}">`} />;
+      return <HtmlFrame fill scrollEnabled html={`<!doctype html><style>body{margin:0}img{width:100%;height:100vh;object-fit:contain}</style><img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}">`} />;
     },
   }) : undefined;
   return () => {
-    removeImage?.();
+    removeImage();
     removeSvg?.();
   };
 }

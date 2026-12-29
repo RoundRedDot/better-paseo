@@ -12,7 +12,6 @@ import { useInputCapabilities } from "../../../ui/use-input-capabilities";
 import type { RenderContext } from "./context";
 import { dashKey, ensureLinkHoverStyle, linkHoverProps, linkLabelProps } from "./link-hover";
 import { useFilePreview } from "../../../details/file-preview";
-import { hostHtmlFrame } from "../../../details/host-frames";
 import { fileLinkCardData } from "../../link-card-model";
 
 /**
@@ -54,8 +53,6 @@ export function LocalLink({
   const { reveal: openPath } = useRevealPath(toast);
   const html = isHtmlPath(absolutePath);
   const htmlLink = !foreign && web && capabilities.hover && html;
-  // On older Paseo hosts without HtmlFrame, desktop HTML links keep opening in the default browser.
-  const preferBrowser = htmlLink && hostHtmlFrame() === null;
   if (web) ensureLinkHoverStyle(context.tokens.link);
   // `onPress` on a Text, as for a web link: a View mid sentence would break
   // the line box.
@@ -64,7 +61,7 @@ export function LocalLink({
       selectable
       accessibilityRole="link"
       accessibilityLabel={absolutePath}
-      accessibilityHint={!preferBrowser && preview ? "Opens in Paseo" : htmlLink ? "Opens in the default browser" : touchFirst ? "Copies the link text" : !reveal ? "Copies the path" : "Opens or reveals the path"}
+      accessibilityHint={preview ? "Opens in Paseo" : htmlLink ? "Opens in the default browser" : touchFirst ? "Copies the link text" : !reveal ? "Copies the path" : "Opens or reveals the path"}
       onPress={() => {
         const copyLabel = () => void copy(label, { feedback: "toast" });
         const openInBrowser = () => {
@@ -76,7 +73,7 @@ export function LocalLink({
             .catch((error: unknown) => toast.error(String(error)));
         };
         // Text, HTML, SVG, and PDF files open in Paseo; large/unreadable desktop HTML falls back to the default browser.
-        if (!preferBrowser && preview?.(absolutePath, copyLabel, htmlLink ? openInBrowser : undefined, { anchor })) return;
+        if (preview?.(absolutePath, copyLabel, htmlLink ? openInBrowser : undefined, { anchor })) return;
         if (htmlLink) {
           openInBrowser();
           return;

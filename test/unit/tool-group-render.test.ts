@@ -14,6 +14,7 @@ vi.mock("../../client/ui/hover-preview", async (importOriginal) => ({
   usePreviewPanel: () => ({ maximized: paging.maximized, close() {} }),
 }));
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useAgent: () => undefined, useWorkspace: () => undefined,
   useRpc: () => () => Promise.resolve(null), usePaseo: () => ({}),
   useSettings: () => ({ status: "loading" }),

@@ -21,7 +21,8 @@ vi.mock("../../client/web", async (original) => ({
     return () => { if (id) hover.delete(id); };
   },
 }));
-vi.mock("@getpaseo/plugin/client", () => ({
+vi.mock("@getpaseo/plugin/client", async () => ({
+  ...await import("./helpers/sample-layout"),
   useRpc: () => actions.reveal,
   usePaseo: () => ({}),
   useSettings: () => ({ status: "loading" }),

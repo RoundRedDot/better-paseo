@@ -4,14 +4,15 @@ import { MarkdownView } from "../components/markdown/markdown-view";
 import { fileLocation } from "../components/markdown/render/local-path";
 import { selectionColorProps } from "../components/text-selection";
 import { PathContext, type PathContextValue } from "../ui/path-context";
-import { folderOf, useFileLayout } from "./file-preview";
+import { useWorkspaceLayout, type PluginClientContext } from "@getpaseo/plugin/client";
+import { folderOf } from "./file-preview";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useRpc } from "../debug/use-rpc";
 import { markdownHeadingLine, missingHeading } from "./markdown-heading";
 import { textFileRpc, MARKDOWN_EXTENSIONS } from "../../shared/text-file-rpc";
 import { registerDocumentPanel, type DocumentProps } from "./text-file-panel";
 
-export function registerMarkdownFilePanel(client: unknown) {
+export function registerMarkdownFilePanel(client: Pick<PluginClientContext, "addFilePanel">) {
   return registerDocumentPanel(client, {
     id: "markdown-preview",
     title: "Markdown",
@@ -24,25 +25,25 @@ export function registerMarkdownFilePanel(client: unknown) {
 function MarkdownContent({ lineStart, path, workspaceId, tokens, zh, text }: DocumentProps) {
   const scroll = useRef<ScrollView>(null);
   const [source, setSource] = useState(false);
-  const layout = useFileLayout(workspaceId);
+  const layout = useWorkspaceLayout(workspaceId);
   const read = useRpc(textFileRpc);
   const toast = useToast();
   const paths = useMemo<PathContextValue>(() => ({
     cwd: folderOf(path),
     roots: [],
     mode: "relative",
-    openSection: layout ? (target, anchor) => {
+    openSection: (target, anchor) => {
       void read({ path: target, cwd: folderOf(path) }).then((reply) => {
         if (reply.error) return toast.error(reply.error);
         const lineStart = markdownHeadingLine(reply.text ?? "", anchor);
         if (!lineStart) toast.error(missingHeading(anchor, zh));
         layout.open({ panelId: "paseo/file", params: { path: reply.path ?? target, lineStart } });
       }).catch((error: unknown) => toast.error(String(error)));
-    } : undefined,
-    reveal: layout ? (target) => {
+    },
+    reveal: (target) => {
       const { path, lines } = fileLocation(target);
       layout.open({ panelId: "paseo/file", params: { path, ...lines } });
-    } : undefined,
+    },
   }), [path, layout, read, toast, zh]);
   const { foreground, foregroundMuted, border } = tokens.hostTheme.colors;
   return <View style={{ flex: 1, minHeight: 0 }}>

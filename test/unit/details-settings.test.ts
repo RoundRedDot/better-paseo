@@ -11,6 +11,7 @@ vi.mock("@getpaseo/plugin/client", async (original) => {
   const paseo = {};
   return {
     ...await original<object>(),
+    useTranslation: () => ({ locale: "en" }),
     usePaseo: () => paseo,
     useRpc: () => rpc,
     useSettings: () => ({ status: "loading", saving: false, saveError: null, save: async () => true, reset: async () => true }),

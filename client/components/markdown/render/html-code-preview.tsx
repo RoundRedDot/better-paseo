@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
-import { Markdown } from "@getpaseo/plugin/client/ui";
+import { HtmlFrame, Markdown } from "@getpaseo/plugin/client/ui";
 import { CODE_HEADER_HEIGHT, SyntaxHighlightBlock } from "../../syntax-highlight";
 import { space } from "../../theme-tokens";
 import type { RenderContext } from "./context";
@@ -11,7 +11,7 @@ import { BlockPlacementContext, type BlockEntry } from "../../../details/contrac
 import { registerBlock, type BlockRegistration } from "../../../details/block-registry";
 import { detailsApi } from "../../../details/details-store";
 import { PageFrame } from "../../../details/page-frame";
-import { hostHtmlFrame, wrapSvgHtml, type HostHtmlFrameComponent } from "../../../details/host-frames";
+import { wrapSvgHtml } from "../../../details/host-frames";
 import { useEnhancerPreferences } from "../../../preferences";
 import { useInputCapabilities } from "../../../ui/use-input-capabilities";
 import { TimelineCardToolbar, timelineCardSurface } from "../../../ui/timeline-card";
@@ -33,36 +33,10 @@ interface HtmlCodePreviewProps {
 }
 
 /**
- * Renders ```html and ```svg code fences with a live sandboxed `HtmlFrame` preview
- * (when the host exposes Paseo 0.21+ `HtmlFrame`), a Source / Preview toggle, and
- * a full-panel details view for interactive widgets, diagrams, and visualizations.
+ * Renders ```html and ```svg code fences with a live sandboxed `HtmlFrame` preview,
+ * a Source / Preview toggle, and a full-panel details view.
  */
 export function HtmlCodePreview({ code, language, context, closed, showLineNumbers }: HtmlCodePreviewProps) {
-  const HtmlFrame = hostHtmlFrame();
-  if (!HtmlFrame) {
-    return (
-      <SyntaxHighlightBlock
-        code={code}
-        language={language}
-        tokens={context.tokens}
-        compact={context.metrics.codeCompact}
-        showLineNumbers={showLineNumbers}
-        highlight={closed}
-        scrollX
-      />
-    );
-  }
-  return <HtmlCodePreviewCard code={code} language={language} context={context} closed={closed} showLineNumbers={showLineNumbers} HtmlFrame={HtmlFrame} />;
-}
-
-function HtmlCodePreviewCard({
-  code,
-  language,
-  context,
-  closed,
-  showLineNumbers,
-  HtmlFrame,
-}: HtmlCodePreviewProps & { HtmlFrame: HostHtmlFrameComponent }) {
   const { tokens, metrics } = context;
   const placement = useContext(BlockPlacementContext);
   const owner = useContext(HoverPreviewContext);

@@ -1,11 +1,10 @@
 import { DetailChat } from "./detail-chat";
-import { HostProviderIcon } from "../../components/host-icons";
 import { useHomeDirectory } from "../../state/home-directory";
 import React, { useCallback, useMemo, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { createDetailChrome, useDetailChrome, type DetailChrome, type DetailChromeState } from "./detail-chrome";
 import { Animated, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent, type TextStyle, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import * as pluginClient from "@getpaseo/plugin/client";
+import { useWorkspaceLayout } from "@getpaseo/plugin/client";
 import { useCodexProvider } from "../../state/provider-family";
 import { Icon, ScrollView as SheetScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useRevealPath } from "../../use-reveal-path";
@@ -1070,7 +1069,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
           compact={props.compact}
           height={chipHeight}
           font={chipFont}
-          lead={(card.providerMark !== null || !!HostProviderIcon) ? <BrandMark provider={card.provider} hostId={card.host?.id} size={iconSize} tokens={tokens} /> : null}
+          lead={<BrandMark provider={card.provider} hostId={card.host?.id} size={iconSize} tokens={tokens} />}
           // A provider subagent's model comes from its facts line; a line that names neither model nor effort stands in whole.
           text={card.modelLabel ?? (card.thinkingLabel ? null : card.subagent?.subtitle) ?? card.providerLabel}
           tip={pair(cardText.hint.model, card.modelLabel ? `${card.providerLabel} ${card.modelLabel}` : card.providerLabel)}
@@ -2361,16 +2360,14 @@ type TabStatusProps = { card: TaskCard; children(open: boolean): React.ReactElem
 
 function TabStatus({ card, children }: TabStatusProps) {
   const workspaceId = card.location.workspaceId;
-  if (!workspaceId || remoteCard(card) || !("useWorkspaceLayout" in pluginClient)) return children(card.openTab);
-  const useLayout = pluginClient.useWorkspaceLayout;
-  if (!useLayout) return children(card.openTab);
-  return <LocalTabStatus workspaceId={workspaceId} agentId={card.id} useLayout={useLayout}>{children}</LocalTabStatus>;
+  if (!workspaceId || remoteCard(card)) return children(card.openTab);
+  return <LocalTabStatus workspaceId={workspaceId} agentId={card.id}>{children}</LocalTabStatus>;
 }
 
-function LocalTabStatus({ workspaceId, agentId, useLayout, children }: Pick<TabStatusProps, "children"> & {
-  workspaceId: string; agentId: string; useLayout: typeof pluginClient.useWorkspaceLayout;
+function LocalTabStatus({ workspaceId, agentId, children }: Pick<TabStatusProps, "children"> & {
+  workspaceId: string; agentId: string;
 }) {
-  const open = useLayout(workspaceId, (state) => state.tabs.some((tab) =>
+  const open = useWorkspaceLayout(workspaceId, (state) => state.tabs.some((tab) =>
     tab.panelId === "paseo/agent" && tab.params.agentId === agentId));
   return children(open);
 }

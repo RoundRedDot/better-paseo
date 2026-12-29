@@ -6,7 +6,7 @@ import { tasksSessionTokensWatch, type SessionTokens } from "../../../shared/tas
  * The tokens a running task's whole session has used, for the details card's
  * running turn. The plugin server reads them from the provider's session
  * files. While a card shows a running task the server pushes each change
- * (`tasks.session-tokens.watch`, Paseo 0.16+); where the host refuses that,
+ * (`tasks.session-tokens.watch`); where the host refuses that,
  * the card asks again every few seconds (`tasks.session-tokens`).
  */
 export type SessionTokensLoader = (agentId: string) => Promise<SessionTokens | null>;
@@ -100,7 +100,7 @@ function startPoll(agentId: string): () => void {
 /**
  * Takes the server's pushes; polls instead once the subscription is refused
  * or ends. Each card that opens tries again: a refusal may be a passing one
- * (the plugin restarting), and on a daemon before 0.16 it costs no request.
+ * (the plugin restarting).
  */
 function startWatch(agentId: string, watch: SessionTokensWatcher): () => void {
   let live = true;
@@ -171,14 +171,7 @@ export function useSessionTokens(agentId: string, active: boolean): SessionToken
   return useSyncExternalStore(subscribe, get, get);
 }
 
-/**
- * The watcher over `client.subscribe`, or null on a host without it (before
- * Paseo 0.16). A daemon before 0.16 refuses the subscription; so does a
- * plugin server without `tasks.session-tokens.watch`.
- */
-export function sessionTokensWatcher(client: Partial<Pick<PluginClientContext, "subscribe">>): SessionTokensWatcher | null {
-  if (typeof client.subscribe !== "function") return null;
-  const host = client as Pick<PluginClientContext, "subscribe">;
+export function sessionTokensWatcher(client: Pick<PluginClientContext, "subscribe">): SessionTokensWatcher {
   return (agentId, onTokens, onEnd) => {
     let over = false;
     const finish = () => {
@@ -186,7 +179,7 @@ export function sessionTokensWatcher(client: Partial<Pick<PluginClientContext, "
       over = true;
       onEnd();
     };
-    const handle = host.subscribe(tasksSessionTokensWatch, { agentId }, (event) => onTokens(event.tokens), { onClosed: finish });
+    const handle = client.subscribe(tasksSessionTokensWatch, { agentId }, (event) => onTokens(event.tokens), { onClosed: finish });
     handle.ready.catch(finish);
     return () => {
       over = true;

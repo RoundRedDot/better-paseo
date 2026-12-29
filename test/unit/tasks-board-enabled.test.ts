@@ -55,6 +55,7 @@ const host = vi.hoisted(() => ({
   device: { values: {} as Record<string, unknown>, revision: "missing" },
 }));
 vi.mock("@getpaseo/plugin/client", () => ({
+  useHosts: () => [],
   usePaseo: () => host.paseo,
   useRpc: (contract: { name: string }) => (input: { agentIds?: string[] }) => Promise.resolve(contract.name === "tasks.availability" ? { entries: input.agentIds!.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) } : { stop: false }),
   useSettings: (definition: { id: string }) => definition.id === "tasks-device"
@@ -286,6 +287,8 @@ describe("Tasks board screen, opt-in", () => {
     let answer!: (value: unknown) => void;
     const rpc = vi.fn(() => new Promise((resolve) => (answer = resolve)));
     contributeTasks({
+      addAction: () => () => {},
+      addKeybinding: () => () => {},
       addScreen: () => () => {},
       addSidebarHeaderItem: () => () => {},
       addSettingsScreen: () => () => {},
@@ -308,6 +311,8 @@ describe("Tasks board screen, opt-in", () => {
 
   it("reads the settings itself when the startup read failed", async () => {
     contributeTasks({
+      addAction: () => () => {},
+      addKeybinding: () => () => {},
       addScreen: () => () => {},
       addSidebarHeaderItem: () => () => {},
       addSettingsScreen: () => () => {},
@@ -326,6 +331,8 @@ describe("Tasks board screen, opt-in", () => {
     let answer!: (value: unknown) => void;
     const registered: Array<{ id: string; safeAreaBottom?: boolean }> = [];
     contributeTasks({
+      addAction: () => () => {},
+      addKeybinding: () => () => {},
       addScreen: (screen: { id: string; safeAreaBottom?: boolean }) => (registered.push({ id: screen.id, safeAreaBottom: screen.safeAreaBottom }), () => {}),
       addSidebarHeaderItem: () => () => {},
       addSettingsScreen: () => () => {},
@@ -415,7 +422,12 @@ describe("Tasks registrations, opt-in", () => {
     vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/142.0 Electron/39.0 Safari/537.36" });
     const target = new EventTarget();
     vi.stubGlobal("window", target);
-    const press = () => target.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { code: "KeyY", metaKey: true, ctrlKey: false, altKey: false, shiftKey: true, repeat: false, isComposing: false }));
+    const { deviceTasksStore } = await import("../../client/tasks/device-preferences");
+    const { deviceBoardPreferences } = await import("../../client/tasks/device-store");
+    const store = deviceTasksStore();
+    store.load(deviceBoardPreferences(DEFAULT_TASKS_SETTINGS.board));
+    await store.update({ openShortcut: "Mod+Shift+KeyJ" });
+    const press = () => target.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { code: "KeyJ", metaKey: true, ctrlKey: false, altKey: false, shiftKey: true, repeat: false, isComposing: false }));
     resetTasksEnabled();
     const plugin = client(() => Promise.resolve({ status: "ready", access: "owner", values: { enabled: true } }));
     const cleanup = contributeTasks(plugin.value as never);
@@ -451,6 +463,8 @@ describe("Tasks registrations, opt-in", () => {
       };
     };
     const value = {
+      addAction: () => () => {},
+      addKeybinding: () => () => {},
       addScreen: add("screen"),
       addSidebarHeaderItem: add("sidebar"),
       addSettingsScreen: add("settings"),

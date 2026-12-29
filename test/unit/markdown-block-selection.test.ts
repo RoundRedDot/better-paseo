@@ -20,6 +20,7 @@ const translate = vi.hoisted(() => vi.fn());
 const paseo = vi.hoisted(() => ({}));
 const readHome = vi.hoisted(() => async () => ({ home: "/Users/me" }));
 vi.mock("@getpaseo/plugin/client", () => ({
+  useWorkspaceLayout: () => ({ open: vi.fn() }),
   useSettings: () => ({ data: undefined }),
   usePaseo: () => paseo,
   useRpc: (definition?: { name?: string }) => definition?.name === "translation.translate" ? translate

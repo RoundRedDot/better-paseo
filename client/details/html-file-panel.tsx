@@ -1,29 +1,14 @@
 import React, { useCallback, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { selectionColorProps } from "../components/text-selection";
-import * as pluginClient from "@getpaseo/plugin/client";
+import { useFileText, type PluginClientContext, type PluginFilePanelProps as PanelProps } from "@getpaseo/plugin/client";
 import { hostLanguage, useHostLanguageVersion } from "../i18n/host-language";
-import { hostHtmlFrame, type HostHtmlFrameComponent } from "./host-frames";
+import { HtmlFrame } from "@getpaseo/plugin/client/ui";
 
 const MAX_HTML_BYTES = 20 * 1024 * 1024;
 
-type FileHandle = { size: number; watch(listener: () => void): () => void };
-type PanelProps = {
-  file: FileHandle;
-  theme: { colors: { foreground: string; foregroundMuted: string; border: string } };
-};
-type UseFileText = (file: FileHandle) =>
-  | { status: "loading" }
-  | { status: "ready"; text: string }
-  | { status: "error"; error: Error };
-
-export function registerHtmlFilePanel(client: unknown) {
-  if (!client || typeof client !== "object" ||
-      !("addFilePanel" in client) || typeof client.addFilePanel !== "function") return;
-  const Frame = hostHtmlFrame();
-  if (!Frame || !("useFileText" in pluginClient) || typeof pluginClient.useFileText !== "function") return;
-  const useFileText = pluginClient.useFileText as UseFileText;
-  const unregister: () => void = client.addFilePanel({
+export function registerHtmlFilePanel(client: Pick<PluginClientContext, "addFilePanel">) {
+  return client.addFilePanel({
     id: "html-preview",
     title: "HTML",
     icon: "FileText",
@@ -39,17 +24,12 @@ export function registerHtmlFilePanel(client: unknown) {
           {zh ? "HTML 预览仅支持 20 MiB 以内的文件" : "HTML preview supports files up to 20 MiB."}
         </Text>;
       }
-      return <HtmlContent {...props} Frame={Frame} useFileText={useFileText} zh={zh} />;
+      return <HtmlContent {...props} zh={zh} />;
     },
   });
-  return unregister;
 }
 
-function HtmlContent({ file, theme, Frame, useFileText, zh }: PanelProps & {
-  Frame: HostHtmlFrameComponent;
-  useFileText: UseFileText;
-  zh: boolean;
-}) {
+function HtmlContent({ file, theme, zh }: PanelProps & { zh: boolean }) {
   const state = useFileText(file);
   const [source, setSource] = useState(false);
   const { foreground, foregroundMuted, border } = theme.colors;
@@ -70,6 +50,6 @@ function HtmlContent({ file, theme, Frame, useFileText, zh }: PanelProps & {
     </View>
     {source
       ? <ScrollView style={{ flex: 1 }}><Text selectable {...selectionColorProps()} style={{ color: foreground, padding: 12, fontFamily: "monospace" }}>{state.text}</Text></ScrollView>
-      : <Frame html={state.text} fill scrollEnabled testID="html-file-frame" />}
+      : <HtmlFrame html={state.text} fill scrollEnabled testID="html-file-frame" />}
   </View>;
 }

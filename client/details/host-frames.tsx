@@ -1,26 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { Platform, Text, View } from "react-native";
-import * as pluginClient from "@getpaseo/plugin/client";
-import * as pluginUi from "@getpaseo/plugin/client/ui";
+import { useFileUrl, type PluginClientContext, type PluginFilePanelProps } from "@getpaseo/plugin/client";
+import { DocumentFrame, Loading, type HtmlFrameHandle, type HtmlFrame } from "@getpaseo/plugin/client/ui";
 import { space } from "../components/theme-tokens";
 import { TYPE } from "../ui/tokens/typography";
 
-export type HostHtmlFrameHandle = pluginUi.HtmlFrameHandle;
-export type HostHtmlFrameComponent = typeof pluginUi.HtmlFrame;
-
-function asComponent<P>(value: unknown): React.ComponentType<P> | null {
-  if (typeof value === "function") return value as React.ComponentType<P>;
-  if (typeof value === "object" && value !== null && "$$typeof" in value) return value as React.ComponentType<P>;
-  return null;
-}
-
-export function hostHtmlFrame() {
-  return "HtmlFrame" in pluginUi ? pluginUi.HtmlFrame ?? null : null;
-}
-
-export function hostDocumentFrame() {
-  return "DocumentFrame" in pluginUi ? pluginUi.DocumentFrame ?? null : null;
-}
+export type HostHtmlFrameHandle = HtmlFrameHandle;
+export type HostHtmlFrameComponent = typeof HtmlFrame;
 
 /** Converts an SVG snippet into a self-contained HTML document suitable for `HtmlFrame`. */
 export function wrapSvgHtml(svg: string, dark: boolean): string {
@@ -60,53 +46,13 @@ export function usePdfBlobUrl(base64: string | null): string | null {
   return url;
 }
 
-/** Paseo `useFileUrl` hook for `addFilePanel` components. */
-type FileUrlState = { status: "loading" } | { status: "ready"; url: string } | { status: "error"; error: Error };
-type FileHandleLike = { path?: string; url?: () => Promise<string>; watch?: (cb: (e: { type: string }) => void) => () => void };
-
-function useFallbackFileUrl(_file: FileHandleLike): FileUrlState {
-  return { status: "error", error: new Error("PDF preview is unavailable on this Paseo host.") };
-}
-
-let pdfFilePanelRegistered = false;
-
-export function isPdfFilePanelRegistered(): boolean {
-  return pdfFilePanelRegistered;
-}
-
-export function resolveUseFileUrl(): ((file: FileHandleLike) => FileUrlState) | null {
-  if (!("useFileUrl" in pluginClient)) return null;
-  const clientModule: Record<string, unknown> = pluginClient;
-  const candidate = clientModule.useFileUrl;
-  return typeof candidate === "function" ? (candidate as (file: FileHandleLike) => FileUrlState) : null;
-}
-
-/** Plugin file panel (`addFilePanel`) for workspace `.pdf` files rendered through Paseo's `DocumentFrame`. */
-export function PdfFilePanel({ file, theme }: { file: FileHandleLike; theme?: { colors?: { foregroundMuted?: string } } }) {
-  const DocumentFrame = hostDocumentFrame();
-  const uiModule: Record<string, unknown> = pluginUi;
-  const Loading = "Loading" in pluginUi ? asComponent<Record<string, never>>(uiModule.Loading) : null;
-  const useFileUrlHook = resolveUseFileUrl() ?? useFallbackFileUrl;
-  const state = useFileUrlHook(file);
-  const muted = theme?.colors?.foregroundMuted ?? "#666";
-  if (!DocumentFrame) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: space.lg }}>
-        <Text style={{ color: muted, fontSize: TYPE.label.size }}>PDF preview is unavailable on this Paseo host.</Text>
-      </View>
-    );
-  }
-  if (state.status === "loading") {
-    return Loading ? <Loading /> : (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: space.lg }}>
-        <Text style={{ color: muted, fontSize: TYPE.label.size }}>Loading…</Text>
-      </View>
-    );
-  }
+export function PdfFilePanel({ file, theme }: PluginFilePanelProps) {
+  const state = useFileUrl(file);
+  if (state.status === "loading") return <Loading />;
   if (state.status === "error") {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: space.lg }}>
-        <Text style={{ color: muted, fontSize: TYPE.label.size }}>{state.error.message}</Text>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: TYPE.label.size }}>{state.error.message}</Text>
       </View>
     );
   }
@@ -117,34 +63,12 @@ export function PdfFilePanel({ file, theme }: { file: FileHandleLike; theme?: { 
   );
 }
 
-/** Registers the PDF `DocumentFrame` file panel when the host exposes `addFilePanel`. */
-interface FilePanelHost {
-  addFilePanel(contribution: {
-    id: string;
-    title: string;
-    icon?: string;
-    files: { extensions: string[] };
-    Component: React.ComponentType<{ file: FileHandleLike; theme?: { colors?: { foregroundMuted?: string } } }>;
-  }): () => void;
-}
-
-function isFilePanelHost(client: unknown): client is FilePanelHost {
-  return Boolean(client && typeof client === "object" && "addFilePanel" in client && typeof client.addFilePanel === "function");
-}
-
-export function registerPdfFilePanel(client: unknown): (() => void) | undefined {
-  if (!isFilePanelHost(client)) return undefined;
-  if (!hostDocumentFrame() || !resolveUseFileUrl()) return undefined;
-  const cleanup = client.addFilePanel({
+export function registerPdfFilePanel(client: Pick<PluginClientContext, "addFilePanel">) {
+  return client.addFilePanel({
     id: "pdf-preview",
     title: "PDF",
     icon: "FileText",
     files: { extensions: ["pdf"] },
     Component: PdfFilePanel,
   });
-  pdfFilePanelRegistered = true;
-  return () => {
-    pdfFilePanelRegistered = false;
-    cleanup();
-  };
 }

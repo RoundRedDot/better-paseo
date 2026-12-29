@@ -1,7 +1,6 @@
-import { HostProviderIcon } from "../../components/host-icons";
 import React from "react";
 import { View } from "react-native";
-import { normalizeProvider, ProviderLogo, providerBrand } from "../../components/provider-logo";
+import { ProviderLogo, providerBrand } from "../../components/provider-logo";
 import { mix } from "../../components/theme-tokens";
 import { contrastRatio, type TaskTokens } from "./tokens";
 import { hostForeground } from "../board/host-badges";
@@ -60,7 +59,7 @@ export function brandTint(provider: string): string | null {
  * every mark is a silhouette in that one colour.
  */
 export function BrandMark(props: { provider: string; size: number; tokens: TaskTokens; mono?: string; hostId?: string }) {
-  if (!props.mono && (props.provider === "pi" || (!HostProviderIcon && normalizeProvider(props.provider) === "pi"))) {
+  if (!props.mono && props.provider === "pi") {
     return <PiMark size={props.size} />;
   }
   const brand = providerBrand(props.provider);
