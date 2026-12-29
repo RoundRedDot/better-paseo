@@ -64,7 +64,7 @@ interface Store<V extends Value = LastMessage> {
 const hasReply = (page: Awaited<ReturnType<Timeline["refetch"]>>) => lastReplyMessage(page.entries) !== null;
 const readLastReply: TimelineRead = (timeline, current) =>
   readTimelineTail(timeline, TAIL_LIMIT, current, hasReply).then((page) => {
-    if (page.error) return { state: "error" };
+    if (page.error || page.historyFailed) return { state: "error" };
     return lastReplyMessage(page.entries, page.epoch) ?? { state: "none" };
   });
 
@@ -202,7 +202,7 @@ export function createLiveLastMessageStore(api: LiveApi) {
         notify();
         return;
       }
-      entry.value = lastReplyMessage(page.entries, page.epoch) ?? { state: "none" };
+      entry.value = page.historyFailed ? { state: "error" } : lastReplyMessage(page.entries, page.epoch) ?? { state: "none" };
       const tail = page.entries.at(-1);
       entry.raw = tail?.item.type === "assistant_message" ? tail.item.text : "";
       entry.tail = tail ? { type: tail.item.type, seqStart: tail.seqStart, seqEnd: tail.seqEnd, turnId: tail.turnId, messageId: tail.item.type === "assistant_message" ? tail.item.messageId : undefined } : null;

@@ -708,6 +708,11 @@ describe("useAllHostsBoard", () => {
       get current() { return current; },
       settle,
       connection: hosts[1]!,
+      async secondBoard() {
+        let second!: TestRenderer.ReactTestRenderer;
+        await act(async () => { second = TestRenderer.create(React.createElement(Probe, { on })); });
+        return () => act(() => second.unmount());
+      },
       set: (next: boolean) => act(async () => renderer.update(React.createElement(Probe, { on: next }))),
       unmount: () => act(() => renderer.unmount()),
     };
@@ -735,6 +740,22 @@ describe("useAllHostsBoard", () => {
       setHostsApiForTests(null);
       setBoardAccess("owner");
     }
+  });
+
+  it("shares one permission watch and stops after the last board unmounts", async () => {
+    const status = vi.fn(async () => ({ currentAccount: { permissions: ["workspace.read"] } }));
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const mounted = await mount(true, { status });
+    const release = await mounted.secondBoard();
+    const initial = status.mock.calls.length;
+    await release();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    await mounted.unmount();
+    await vi.advanceTimersByTimeAsync(15_000);
+    setHostsApiForTests(null);
+    vi.useRealTimers();
+    expect(initial).toBe(1);
+    expect(status).toHaveBeenCalledTimes(2);
   });
 
   it("checks the same borrowed connection again while it stays online", async () => {

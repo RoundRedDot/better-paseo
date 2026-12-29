@@ -10,17 +10,23 @@ export async function readTimelineTail(
   limit: number,
   current: () => boolean,
   enough?: (page: Page) => boolean,
-): Promise<Page> {
+): Promise<Page & { historyFailed?: boolean }> {
   const tail = await timeline.refetch({ direction: "tail", projection: "projected", limit });
   let page = tail;
   let entries = tail.entries;
   while (current() && !page.error && page.hasOlder && entries.length < limit && !enough?.(page)) {
     const cursor = page.startCursor;
     if (!cursor) throw new Error("Missing timeline cursor");
-    page = await timeline.refetch({ direction: "before", projection: "projected", cursor, limit: limit - entries.length });
-    if (page.error || page.reset || page.gap || page.staleCursor || page.epoch !== tail.epoch ||
+    try {
+      page = await timeline.refetch({ direction: "before", projection: "projected", cursor, limit: limit - entries.length });
+    } catch {
+      // A failed history request leaves a valid tail cursor for live replies.
+      return { ...tail, historyFailed: true };
+    }
+    if (page.error) return { ...tail, historyFailed: true };
+    if (page.reset || page.gap || page.staleCursor || page.epoch !== tail.epoch ||
         !page.entries.length || (page.startCursor && page.startCursor.seq >= cursor.seq)) {
-      throw new Error(page.error || "Timeline changed during pagination");
+      throw new Error("Timeline changed during pagination");
     }
     entries = [...page.entries, ...entries];
   }

@@ -1132,6 +1132,10 @@ it("shares only board presentation and code with workspace readers", async () =>
         { status: "ready", access: expected, scoped: true, values: { enabled: true } });
     }
     expect(await access({}, {} as never)).toMatchObject({ access: "owner" });
+    const restricted = { account: { permissions: ["daemon.manage", "workspace.read"] } };
+    for (const name of ["tasks.stop", "tasks.read", "tasks.rename", "tasks.unarchive"]) {
+      await expect(handlers.get(name)!({ agentIds: [], agentId: "task" }, restricted as never)).rejects.toThrow("workspace.write");
+    }
   } finally {
     stop();
   }

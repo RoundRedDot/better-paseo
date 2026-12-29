@@ -1,4 +1,4 @@
-import { useEffect, useInsertionEffect, useMemo, useRef, useState } from "react";
+import { useInsertionEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import * as pluginClient from "@getpaseo/plugin/client";
 import type { HostScope, TaskHost, TaskHostBadge, TaskHostConnection } from "../model";
@@ -275,6 +275,69 @@ function useSameList<T>(list: readonly T[] | null, same: (a: T, b: T) => boolean
 // which explicitly report unsupported_capability. Other failures keep writes off.
 type AccountApi = PaseoApi & { access?: { status(): Promise<{ currentAccount: { permissions: string[] } }> } };
 
+// Borrowed APIs have no account-change subscription. The sidebar and all
+// boards share one check per live connection until its last observer leaves.
+interface AccessWatch {
+  writable: boolean;
+  listeners: Set<() => void>;
+  timer: ReturnType<typeof setInterval>;
+}
+const accessWatches = new WeakMap<AccountApi, AccessWatch>();
+
+function observeAccess(api: AccountApi, listener: () => void) {
+  let watch = accessWatches.get(api);
+  if (!watch) {
+    let pending = false;
+    const refresh = async () => {
+      if (pending) return;
+      pending = true;
+      let writable: boolean;
+      try {
+        const { currentAccount } = await api.access!.status();
+        writable = currentAccount.permissions.includes("workspace.write");
+      } catch (error) {
+        writable = (error as { code?: string })?.code === "unsupported_capability";
+        if (!writable && accessWatches.get(api) === watch) console.warn("Could not read workspace access", error);
+      } finally {
+        pending = false;
+      }
+      if (!watch || accessWatches.get(api) !== watch || watch.writable === writable) return;
+      watch.writable = writable;
+      for (const notify of watch.listeners) notify();
+    };
+    watch = { writable: false, listeners: new Set(), timer: setInterval(refresh, 15_000) };
+    accessWatches.set(api, watch);
+    void refresh();
+  }
+  const current = watch;
+  current.listeners.add(listener);
+  return () => {
+    current.listeners.delete(listener);
+    if (current.listeners.size === 0) {
+      clearInterval(current.timer);
+      accessWatches.delete(api);
+    }
+  };
+}
+
+function useRemoteWrites(targets: readonly AccountApi[]) {
+  const store = useMemo(() => {
+    let snapshot = new Set<AccountApi>();
+    return {
+      subscribe(listener: () => void) {
+        const releases = targets.map((api) => observeAccess(api, listener));
+        return () => releases.forEach((release) => release());
+      },
+      read() {
+        const allowed = (api: AccountApi) => accessWatches.get(api)?.writable === true;
+        if (targets.some((api) => allowed(api) !== snapshot.has(api))) snapshot = new Set(targets.filter(allowed));
+        return snapshot;
+      },
+    };
+  }, [targets]);
+  return useSyncExternalStore(store.subscribe, store.read, store.read);
+}
+
 function useRemotes(others: readonly ConfiguredHost[], seen: ReadonlyMap<string, PaseoApi>, badges: ReturnType<typeof useHostBadges>) {
   const sources = (canShowAllHosts() ? others : NO_HOSTS).flatMap((host) => {
     const online = host.status === "online";
@@ -285,36 +348,10 @@ function useRemotes(others: readonly ConfiguredHost[], seen: ReadonlyMap<string,
   });
   // A fresh card API on reconnect invalidates the previous account's result.
   const targets = useSameList(sources.flatMap(({ cards, online }) => online && cards.access ? [cards] : []), Object.is)!;
-  const [writes, setWrites] = useState(() => new Map<AccountApi, boolean>());
-  useEffect(() => {
-    let live = true;
-    // Borrowed APIs have no account-change subscription. Recheck while connected.
-    const pending = new Set<AccountApi>();
-    const refresh = async (api: AccountApi) => {
-      if (pending.has(api)) return;
-      pending.add(api);
-      let allowed: boolean;
-      try {
-        const { currentAccount } = await api.access!.status();
-        allowed = currentAccount.permissions.includes("workspace.write");
-      } catch (error) {
-        allowed = (error as { code?: string })?.code === "unsupported_capability";
-        if (!allowed && live) console.warn("Could not read workspace access", error);
-      } finally {
-        pending.delete(api);
-      }
-      if (live) setWrites((previous) => previous.get(api) === allowed ? previous :
-        new Map([...previous].filter(([key]) => targets.includes(key))).set(api, allowed));
-    };
-    if (!targets.length) return;
-    const check = () => targets.forEach((api) => void refresh(api));
-    check();
-    const timer = setInterval(check, 15_000);
-    return () => { live = false; clearInterval(timer); };
-  }, [targets]);
+  const writes = useRemoteWrites(targets);
   const next = sources.map(({ host, online, api, cards }) => ({
     host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host),
-      host.activeConnection, cards, cards.access ? online && writes.get(cards) === true : undefined),
+      host.activeConnection, cards, cards.access ? online && writes.has(cards) : undefined),
     api,
   }));
   return useSameList(next, sameRemote)!;

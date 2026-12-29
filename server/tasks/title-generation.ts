@@ -9,6 +9,7 @@ import { LOCALE_PROMPT_NAMES, type SupportedLocale } from "../../shared/i18n";
 import { resolveHelperRestrictions, restrictedHelperConfig, runRestrictedHelper } from "../helper-restrictions";
 import { pluginDataDir } from "../plugin-data";
 import { taskIssueError, taskUpdateIssue } from "./availability";
+import { requireTaskWrite } from "./access";
 import { workspaceApi } from "./provider-subagents";
 
 const generatedTitle = z.string().trim().min(1).max(80).refine((title) => !/[\r\n]/.test(title), "Expected a single-line title.");
@@ -340,8 +341,14 @@ export function registerTitleGeneration(server: PluginServerContext, rename: Dep
   const generator = createTitleGenerator({ settings, rename, canRename, deleteHelper, directory: join(pluginDataDir(), "title-helper") });
   // Older clients still report their UI locale. It must not override other sessions.
   server.handle(titleLanguageRpc, () => ({ ok: true as const }));
-  server.handle(titleUpdateRpc, async (input, { paseo }) => generator.request(input, await workspaceApi(paseo)));
-  server.handle(titleUndoRpc, async (input, { paseo }) => generator.undo(input, await workspaceApi(paseo)));
+  server.handle(titleUpdateRpc, async (input, context) => {
+    requireTaskWrite(context);
+    return generator.request(input, await workspaceApi(context.paseo));
+  });
+  server.handle(titleUndoRpc, async (input, context) => {
+    requireTaskWrite(context);
+    return generator.undo(input, await workspaceApi(context.paseo));
+  });
   // Not awaited: the title takes longer than the host's 30-second hook limit.
   server.addHook("agent.turn.before", async (event, context) => {
     if (!context?.paseo) return;

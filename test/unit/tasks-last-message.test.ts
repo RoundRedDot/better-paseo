@@ -502,7 +502,7 @@ it("finds the latest reply across byte-limited pages in both detail stores", asy
   }
 });
 
-it("replays a live reply received while the previous page is still loading", async () => {
+it.each(["success", "reject", "error"])("replays a live reply while the previous page is loading (%s)", async (outcome) => {
   const cursor = { epoch: "e1", seq: 3 };
   let finish!: (page: unknown) => void;
   const live = liveApi([
@@ -515,7 +515,8 @@ it("replays a live reply received while the previous page is still loading", asy
   await flush();
   expect(live.refetch).toHaveBeenCalledTimes(2);
   live.emit(4, "Newest");
-  finish(snapshot("Earlier", 2));
+  finish(outcome === "reject" ? Promise.reject(new Error("history offline")) :
+    outcome === "error" ? { error: "history offline" } : snapshot("Earlier", 2));
   await flush();
   expect(store.read("a")).toMatchObject({ state: "ready", text: "Newest", position: { seq: 4 } });
   expect(live.refetch).toHaveBeenCalledTimes(2);

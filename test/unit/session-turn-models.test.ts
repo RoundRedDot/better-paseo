@@ -107,8 +107,18 @@ it("uses the managed Codex home for a named account", async () => {
     JSON.stringify({ type: "event_msg", timestamp: "2026-12-01T10:00:06Z", payload: { type: "task_complete" } }),
   ].join("\n") + "\n");
   const reader = createSessionModelReader({ paseoHome: dir, providers: async () => ({
+    codex: { env: { CODEX_HOME: join(dir, "inherited") } },
+    inherited: { extends: "codex" },
     [provider]: { extends: "codex", instanceSettings: { codexHome: { mode: "managed" } } },
   }) });
   expect(await reader.read({ provider, cwd: "/repo", createdAt: "2026-12-01T10:00:00Z", persistence: { sessionId: "thread-1" } }))
     .toMatchObject([{ model: "work-model" }]);
+  const inherited = join(dir, "inherited", "sessions", "2026", "12", "01");
+  await mkdir(inherited, { recursive: true });
+  await writeFile(join(inherited, "rollout-thread-1.jsonl"), [
+    JSON.stringify({ type: "turn_context", payload: { model: "base-model" } }),
+    JSON.stringify({ type: "event_msg", timestamp: "2026-12-01T10:00:06Z", payload: { type: "task_complete" } }),
+  ].join("\n") + "\n");
+  expect(await reader.read({ provider: "inherited", cwd: "/repo", createdAt: "2026-12-01T10:00:00Z", persistence: { sessionId: "thread-1" } }))
+    .toMatchObject([{ model: "base-model" }]);
 });

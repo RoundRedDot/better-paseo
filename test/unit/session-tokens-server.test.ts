@@ -274,11 +274,13 @@ describe("session token watch", () => {
 
 it("keeps token counts separate when two Claude instances share a session ID", async () => {
   const config = { providers: {
+    claude: { env: { CLAUDE_CONFIG_DIR: join(dir, "inherited") } },
+    inherited: { extends: "claude" },
     work: { extends: "claude", instanceSettings: { configDir: { mode: "custom", path: join(dir, "work") } } },
     other: { extends: "claude", env: { CLAUDE_CONFIG_DIR: join(dir, "other") } },
   } };
   const tokens = createSessionTokenReader({ claudeDir, providers: async () => config.providers });
-  for (const [provider, total] of [["work", 7], ["other", 11]] as const) {
+  for (const [provider, total] of [["work", 7], ["other", 11], ["inherited", 13]] as const) {
     const project = join(dir, provider, "projects", claudeProjectName(claudeAgent().cwd));
     await mkdir(project, { recursive: true });
     await writeFile(join(project, SESSION + ".jsonl"), claudeLine("m", { input_tokens: total }));

@@ -115,7 +115,7 @@ export function createQuestionContextStore(api: Api) {
         notify();
       };
       readTimelineTail(api.agents.ref(agentId).timeline, TAIL_LIMIT, () => entries.get(key)?.ticket === ticket)
-        .then((page) => land(page.error ? { state: "error" } : questionContextText(page.entries, permission) ?? { state: "none" }))
+        .then((page) => land(page.error || page.historyFailed ? { state: "error" } : questionContextText(page.entries, permission) ?? { state: "none" }))
         .catch(() => land({ state: "error" }));
     },
     subscribe(listener: () => void) {

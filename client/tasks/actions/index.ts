@@ -347,8 +347,8 @@ export function useStopControl(options: {
   const language = useTasksLanguage();
 
   const server = useServerActions();
-  const available = useSyncExternalStore(server.subscribe, () => server.capabilities()?.stop === true);
-  const restored = useSyncExternalStore(server.subscribe, server.restored);
+  const available = useSyncExternalStore(server.subscribe, () => ownsBoard() && server.capabilities()?.stop === true);
+  const restored = useSyncExternalStore(server.subscribe, () => ownsBoard() ? server.restored() : NO_STOPS);
   const [phases, setPhases] = useState<Record<string, StopPhase>>({});
   const [stoppedManually, setStoppedManually] = useState<ReadonlySet<string>>(() => new Set());
   const stoppedRpcRef = useRef(stoppedRpc);
@@ -613,7 +613,7 @@ export function useReadControl(options: {
   const language = useTasksLanguage();
 
   const server = useServerActions();
-  const available = useSyncExternalStore(server.subscribe, () => server.capabilities()?.read === true);
+  const available = useSyncExternalStore(server.subscribe, () => ownsBoard() && server.capabilities()?.read === true);
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
   const pendingRef = useRef<ReadonlySet<string>>(pendingIds);
   /** Reads the daemon accepted, until their card leaves review. */

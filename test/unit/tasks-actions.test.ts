@@ -1,4 +1,5 @@
 import React from "react";
+import { setBoardAccess } from "../../client/tasks/board/access";
 import TestRenderer, { act, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./helpers/quiet-renderer";
@@ -766,6 +767,16 @@ describe("Tasks stop control", () => {
     expect(seen[0]).toEqual({ stop: true, read: true, restored: 1 });
     expect(mocks.capabilities).toHaveBeenCalledTimes(2);
     act(() => again.unmount());
+
+    setBoardAccess("read");
+    try {
+      seen.length = 0;
+      const restricted = await mountBoth();
+      act(() => restricted.unmount());
+      expect(seen[0]).toEqual({ stop: false, read: false, restored: 0 });
+    } finally {
+      setBoardAccess("owner");
+    }
 
     mocks.paseo = {};
     seen.length = 0;

@@ -1,3 +1,4 @@
+import { requireTaskWrite } from "./access";
 import { sessionHomes } from "../session-home";
 import { constants } from "node:fs";
 import { access, readFile, realpath, stat } from "node:fs/promises";
@@ -664,7 +665,8 @@ export function registerTasksServer(
     return null;
   };
 
-  server.handle(tasksReadSubagentRpc, async (input) => {
+  server.handle(tasksReadSubagentRpc, async (input, context) => {
+    requireTaskWrite(context);
     const key = subagentReadKey(input.parentAgentId, input);
     return withSubagentLock(key, async () => {
       const issue = subagentOccurrenceIssue(input);
@@ -677,7 +679,8 @@ export function registerTasksServer(
       }
     });
   });
-  server.handle(tasksUnreadSubagentRpc, async (input) => {
+  server.handle(tasksUnreadSubagentRpc, async (input, context) => {
+    requireTaskWrite(context);
     const key = subagentReadKey(input.parentAgentId, input);
     return withSubagentLock(key, async () => {
       const issue = subagentOccurrenceIssue(input);
@@ -690,7 +693,8 @@ export function registerTasksServer(
       }
     });
   });
-  server.handle(tasksArchiveSubagentRpc, async (input) => {
+  server.handle(tasksArchiveSubagentRpc, async (input, context) => {
+    requireTaskWrite(context);
     const key = subagentReadKey(input.parentAgentId, input);
     return withSubagentLock(key, async () => {
       const issue = subagentOccurrenceIssue(input);
@@ -703,7 +707,8 @@ export function registerTasksServer(
       }
     });
   });
-  server.handle(tasksUnarchiveSubagentRpc, async (input) => {
+  server.handle(tasksUnarchiveSubagentRpc, async (input, context) => {
+    requireTaskWrite(context);
     const key = subagentReadKey(input.parentAgentId, input);
     return withSubagentLock(key, async () => {
       const issue = subagentOccurrenceIssue(input, true);
@@ -720,7 +725,8 @@ export function registerTasksServer(
   server.handle(tasksSubagentArchivesRpc, async () => ({
     archives: (await subagentMarks.snapshot()).archives,
   }));
-  server.handle(tasksReadRpc, async ({ agentIds, failures }) => {
+  server.handle(tasksReadRpc, async ({ agentIds, failures }, context) => {
+    requireTaskWrite(context);
     const startedRevision = subagentMarks.revision();
     const result = await markRead(host, agentIds);
     if (result.ok) {
@@ -748,7 +754,8 @@ export function registerTasksServer(
     return result;
   });
 
-  server.handle(tasksUnreadRpc, async ({ agentIds }) => {
+  server.handle(tasksUnreadRpc, async ({ agentIds }, context) => {
+    requireTaskWrite(context);
     if (!agentIds.every((agentId) => AGENT_ID_PATTERN.test(agentId))) return { ok: false, error: "Invalid agent ID." };
     for (const agentId of agentIds) {
       await reads.clear(agentId);
@@ -758,7 +765,8 @@ export function registerTasksServer(
     return { ok: true, error: null };
   });
   // Opened from the board: the agent was seen, so its unread mark goes. Opening it elsewhere in Paseo reaches no hook.
-  server.handle(tasksUnreadClearRpc, async ({ agentIds }) => {
+  server.handle(tasksUnreadClearRpc, async ({ agentIds }, context) => {
+    requireTaskWrite(context);
     if (!agentIds.every((agentId) => AGENT_ID_PATTERN.test(agentId))) return { ok: false, error: "Invalid agent ID." };
     for (const agentId of agentIds) await unreads.clear(agentId);
     return { ok: true, error: null };
@@ -779,7 +787,9 @@ export function registerTasksServer(
     };
   });
   server.handle(tasksLabelsRpc, async () => ({ labels: await readLabels(host) }));
-  server.handle(tasksRenameRpc, async ({ agentId, title }, { paseo: embedded }) => {
+  server.handle(tasksRenameRpc, async ({ agentId, title }, context) => {
+    requireTaskWrite(context);
+    const { paseo: embedded } = context;
     const paseo = await workspaceApi(embedded);
     const issue = await taskUpdateIssue(await paseo.agents.ref(agentId).refresh(), paseo);
     if (issue) return { ok: false, error: taskIssueError(issue) };
@@ -800,7 +810,9 @@ export function registerTasksServer(
     };
   });
 
-  server.handle(tasksStopRpc, async ({ agentIds }, { paseo: embedded }) => {
+  server.handle(tasksStopRpc, async ({ agentIds }, context) => {
+    requireTaskWrite(context);
+    const { paseo: embedded } = context;
     const paseo = await workspaceApi(embedded);
     const cli = await resolveCli();
     const results: Array<{ agentId: string; ok: boolean; error: string | null }> = [];
@@ -818,7 +830,9 @@ export function registerTasksServer(
 
     return { results };
   });
-  server.handle(tasksUnarchiveRpc, async ({ agentId }, { paseo: embedded }) => {
+  server.handle(tasksUnarchiveRpc, async ({ agentId }, context) => {
+    requireTaskWrite(context);
+    const { paseo: embedded } = context;
     const paseo = await workspaceApi(embedded);
     const cli = await resolveCli();
     if (!cli) return { ok: false, error: "Paseo CLI is unavailable." };

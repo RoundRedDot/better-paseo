@@ -45,6 +45,9 @@ export async function sessionHome(provider: string, options: SessionHomes) {
     const dir = choice.mode === "managed" ? join(expand(home), "providers", provider) : expand(choice.path);
     return { family, dir };
   }
+  // An explicit instance directory overrides the base provider's environment.
+  const inherited = entry.extends && providerConfig.parse(providers?.[family] ?? {}).env?.[variable];
+  if (inherited !== undefined) return inherited ? { family, dir: expand(inherited) } : null;
   const dir = (claude ? options.claudeDir : options.codexDir) ?? process.env[variable] ?? join(homedir(), "." + family);
   return { family, dir };
 }
