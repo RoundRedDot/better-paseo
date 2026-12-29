@@ -7,7 +7,7 @@ import { resolveLocaleDomain, remotePlural, remoteText } from "../../i18n/overla
 const en = {
   questions: {
     question: (n: number) => `Question ${n}`, answered: (n: number, total: number) => `Answered ${n} / ${total}`, next: "Next",
-    title: "Answer questions", single: "Select one", multiple: "Select multiple", text: "Your answer", other: "Other answer",
+    title: "Answer questions", single: "Select one", multiple: "Select multiple", text: "Your answer", other: "Other answer", resize: "Resize answer field",
     optional: "Optional; you may submit an empty answer", submit: "Submit answers", close: "Close", sent: "Answer submitted", expandPreview: "Show more", collapsePreview: "Show less",
     changed: "This request changed or closed. Close this dialog and view the current question.",
     unsupported: "This request cannot be answered reliably through the host form protocol. No answer will be submitted here.",
@@ -286,7 +286,7 @@ export type CardStrings = typeof en;
 const zh: CardStrings = {
   questions: {
     question: (n) => `问题 ${n}`, answered: (n, total) => `已回答 ${n} / ${total}`, next: "下一个",
-    title: "回答问题", single: "单选", multiple: "多选", text: "填写回答", other: "其他回答",
+    title: "回答问题", single: "单选", multiple: "多选", text: "填写回答", other: "其他回答", resize: "调整输入框高度",
     optional: "此项可选，可以提交空答案", submit: "提交答案", close: "关闭", sent: "回答已提交", expandPreview: "展开全文", collapsePreview: "收起",
     changed: "问题已变更或关闭，请关闭弹窗后重新查看当前问题。",
     unsupported: "宿主表单协议无法可靠表达此请求，当前弹窗不会提交答案。",

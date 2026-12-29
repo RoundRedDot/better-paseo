@@ -2,7 +2,7 @@ import { canWriteBoard } from "../board/access";
 import { pluginRoot } from "../../components/focus-ring";
 import { SHEET_EDGE, SHEET_SURFACE_BLEED, sheetFooterStyle, sheetIconRowInset } from "../../ui/tokens/sheet";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { questionRequestKey, type QuestionDialogState, type QuestionDialogStore } from "../actions/question-dialog";
@@ -266,12 +266,14 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
               })}
               {questionTextInput(q) ? <QuestionTextInput testID={`task-question-input-${index}`} accessibilityLabel={q.question} placeholder={q.placeholder ?? (q.options.length ? words.other : words.text)}
                 value={state.draft.texts[index] ?? ""} editable={!disabled} secureTextEntry={q.isSecret} multiline={!q.isSecret}
-                borderColor={colors.border} focusColor={colors.foregroundMuted}
+                placeholderTextColor={colors.foregroundMuted} borderColor={colors.border} focusColor={colors.foregroundMuted}
+                minHeight={taskControlHeight(44, scale)} resizeLabel={words.resize} wrapStyle={bleed ? { marginHorizontal: bleed.marginHorizontal } : undefined}
                 onFocusChange={setInputFocused} onReveal={revealInput}
                 autoCorrect={!q.isSecret} autoCapitalize="none"
                 onChangeText={(value) => props.store.change({ texts: { ...state.draft.texts, [index]: value }, selections: q.multiSelect ? state.draft.selections : { ...state.draft.selections, [index]: [] } })}
-                style={{ minHeight: taskControlHeight(44, scale), borderWidth: 1, borderRadius: 8, backgroundColor: colors.surface0, color: colors.foreground,
-                  fontSize: Math.round(F.base * scale), lineHeight: Math.round(HOST_LINE.base * scale), padding: 12, ...bleed, textAlignVertical: "top" }} /> : null}
+                style={{ borderWidth: 1, borderRadius: 8, backgroundColor: colors.surface0, color: colors.foreground,
+                  fontSize: Math.round(F.base * scale), lineHeight: Math.round(HOST_LINE.base * scale), padding: 12, ...(!q.isSecret ? { paddingRight: 24 } : null),
+                  ...(bleed ? { paddingHorizontal: bleed.paddingHorizontal } : null), textAlignVertical: "top" }} /> : null}
               {q.allowEmpty && q.options.length === 0 ? <Text style={meta}>{words.optional}</Text> : null}
             </View>);
             }}</TranslationGroup> : null}
@@ -341,9 +343,19 @@ function questionTranslationFields(questions: NonNullable<QuestionDialogState["p
   return fields;
 }
 
-function QuestionTextInput({ borderColor, focusColor, onFocusChange, onReveal, style, ...props }: React.ComponentProps<typeof TextInput> & { borderColor: string; focusColor: string; onFocusChange(focused: boolean): void; onReveal(): void }) {
+const RESIZE_STEP = 40;
+
+function QuestionTextInput({ borderColor, focusColor, minHeight, resizeLabel, wrapStyle, onFocusChange, onReveal, style, ...props }: React.ComponentProps<typeof TextInput> & {
+  borderColor: string; focusColor: string; minHeight: number; resizeLabel: string; wrapStyle?: StyleProp<ViewStyle>; onFocusChange(focused: boolean): void; onReveal(): void;
+}) {
   const [focused, setFocused] = useState(false);
+  // Undefined until the user drags: the field keeps its natural height until then.
+  const [height, setHeight] = useState<number>();
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const measured = useRef(minHeight);
+  const drag = useRef<{ y: number; height: number } | null>(null);
+  const maxHeight = Math.max(minHeight, Math.round(useWindowDimensions().height * 0.6));
+  const clamp = (value: number) => Math.min(maxHeight, Math.max(minHeight, Math.round(value)));
   useEffect(() => {
     if (!focused || Platform.OS === "web") return;
     const subscription = Keyboard.addListener("keyboardDidHide", () => {
@@ -354,8 +366,33 @@ function QuestionTextInput({ borderColor, focusColor, onFocusChange, onReveal, s
     const shown = Keyboard.addListener("keyboardDidShow", onReveal);
     return () => { subscription.remove(); shown.remove(); };
   }, [focused, onFocusChange, onReveal]);
-  return <TextInput {...props} ref={input} onFocus={() => { setFocused(true); onFocusChange(true); onReveal(); }} onBlur={() => { setFocused(false); onFocusChange(false); }}
-    style={[style, Platform.OS === "web" ? { outlineStyle: "none" } as object : null, { borderColor: focused ? focusColor : borderColor }]} />;
+  const testID = props.testID;
+  return <View style={wrapStyle}>
+    <TextInput {...props} ref={input} onFocus={() => { setFocused(true); onFocusChange(true); onReveal(); }} onBlur={() => { setFocused(false); onFocusChange(false); }}
+      onLayout={(event) => { measured.current = event.nativeEvent.layout.height; }}
+      style={[style, { minHeight }, height === undefined ? null : { height }, Platform.OS === "web" ? { outlineStyle: "none" } as object : null, { borderColor: focused ? focusColor : borderColor }]} />
+    {props.multiline ? <View testID={testID ? `${testID}-resize` : undefined} accessible accessibilityRole="adjustable" accessibilityLabel={resizeLabel} hitSlop={8}
+      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+      onAccessibilityAction={(event) => {
+        const delta = event.nativeEvent.actionName === "increment" ? RESIZE_STEP : event.nativeEvent.actionName === "decrement" ? -RESIZE_STEP : 0;
+        if (delta) setHeight(clamp((height ?? measured.current) + delta));
+      }}
+      onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true} onResponderTerminationRequest={() => false}
+      onResponderGrant={(event) => { drag.current = { y: event.nativeEvent.pageY, height: height ?? measured.current }; }}
+      onResponderMove={(event) => {
+        const start = drag.current;
+        const y = event.nativeEvent.pageY;
+        if (start) setHeight(clamp(start.height + y - start.y));
+      }}
+      onResponderRelease={() => { drag.current = null; }} onResponderTerminate={() => { drag.current = null; }}
+      style={[{ position: "absolute", right: 1, bottom: 1, width: 22, height: 22, alignItems: "center", justifyContent: "center" },
+        Platform.OS === "web" ? { cursor: "ns-resize", userSelect: "none" } as object : null]}>
+      <View pointerEvents="none" style={{ width: 10, height: 10, alignItems: "center", justifyContent: "center", gap: 3, transform: [{ rotate: "-45deg" }] }}>
+        <View style={{ width: 10, height: 1.5, borderRadius: 1, backgroundColor: focusColor }} />
+        <View style={{ width: 5, height: 1.5, borderRadius: 1, backgroundColor: focusColor }} />
+      </View>
+    </View> : null}
+  </View>;
 }
 
 function QuestionPreview({ text, language, color, accent, background }: { text: string; language: TasksLanguage; color: string; accent: string; background: string }) {
