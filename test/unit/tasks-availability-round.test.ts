@@ -12,6 +12,17 @@ function fixture() {
 }
 
 describe("availability round agent pages", () => {
+  it("shares one scan across disposable APIs from the same session only", async () => {
+    const { fake, agents, read } = fixture();
+    const batch = (index: number, session: string) =>
+      read({ ...fake.paseo }, [agents[index]!.id], "round", ["workspace.read", "daemon.read"], session);
+    await batch(0, "one");
+    await batch(101, "one");
+    await batch(206, "one");
+    expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(2);
+    await batch(0, "two");
+    expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(4);
+  });
   it("remembers a failed list for concurrent and later batches until the round expires", async () => {
     const { fake, agents, read } = fixture();
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000);

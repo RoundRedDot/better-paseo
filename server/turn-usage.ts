@@ -240,7 +240,7 @@ export function registerTurnUsageServer(
     const turns = await Promise.all([...new Set(agentIds)].map(async (agentId): Promise<LastTurn | null> => {
       await ending.get(agentId);
       const turns = await ledger.read(agentId);
-      if (scoped && turns.length) await paseo.agents.ref(agentId).refresh();
+      const current = scoped && turns.length ? await callerAgent(paseo, agentId) : null;
       // Hook reads for an older turn can finish after the newest turn is written.
       let last: RecordedTurn | undefined;
       let lastCosted: RecordedTurn | undefined;
@@ -251,8 +251,8 @@ export function registerTurnUsageServer(
       let error = last?.error;
       if (last && !error && last.usage?.inputTokens === 0 && last.usage.outputTokens === 0) {
         try {
-          const source = (scoped ? paseo : await workspaceApi(paseo)).agents.ref(agentId);
-          const snapshot = await source.refresh();
+          const source = (current?.api ?? await workspaceApi(paseo)).agents.ref(agentId);
+          const snapshot = current ? current.source : await source.refresh();
           if (snapshot?.agent.provider === "claude" && canAutoReadTimeline(snapshot.agent)) {
             error = turnError("claude", { kind: "completed" }, await readTurnTail(source.timeline, last.turnId));
           }

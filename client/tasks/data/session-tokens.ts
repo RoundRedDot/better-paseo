@@ -34,6 +34,9 @@ export function setSessionTokensLoader(next: SessionTokensLoader | null): void {
  */
 export function setSessionTokensWatcher(next: SessionTokensWatcher | null): void {
   watcher = next;
+  if (!watcher && !loader) {
+    for (const id of [...known.keys()]) publish(id, null);
+  }
   for (const [agentId, feed] of [...polls]) {
     feed.stop();
     feed.stop = startFeed(agentId);

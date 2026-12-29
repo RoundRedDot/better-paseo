@@ -1482,7 +1482,14 @@ interface TaskStore {
   requestProjectIcon(projectId: string): void;
 }
 
-const stores = new WeakMap<PaseoApi, TaskStore>();
+let stores = new WeakMap<PaseoApi, TaskStore>();
+
+// The same client can outlive its permissions. Retire the entire store:
+// in-flight work still addresses the old one, never a new role's snapshot.
+export function resetTaskStores(): void {
+  releaseTasksHolds();
+  stores = new WeakMap();
+}
 /** Daemons of other hosts (`getPaseoClient`), read for the all-hosts board without this plugin's server. */
 const remoteApis = new WeakSet<PaseoApi>();
 /** An API that routes agent handles by host (`routeAgentsApi`), to the board's own API whose store it shares. */
@@ -6318,7 +6325,7 @@ export function useTasks(paseo: PaseoApi, options: TasksOptions, beforeRelease?:
   const subscribe = useMemo(() => (listener: () => void) => {
     const release = store.subscribe(listener, { board: true, done: options.includeDone, historyScan: "board" });
     return () => {
-      beforeRelease?.(paseo);
+      if (stores.get(baseApi(paseo)) === store) beforeRelease?.(paseo);
       release();
     };
   }, [store, paseo, options.includeDone, beforeRelease]);

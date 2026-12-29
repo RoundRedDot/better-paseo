@@ -47,6 +47,10 @@ describe("task operation availability", () => {
     expect(result.entries[0]!.availability.blocked.archive).toBeUndefined();
     expect(result.entries[0]!.availability.blocked.permission).toBeUndefined();
     expect(result.entries[0]!.availability.blocked.autoTitle).toBeDefined();
+    const hub = await f.read(f.api, ["a"], undefined, [...granted, "hub.execute"]);
+    expect(f.snapshot).toHaveBeenCalledOnce();
+    expect(f.listModels).not.toHaveBeenCalled();
+    expect(hub.entries[0]!.availability.blocked.autoTitle?.code).toBe("unsupported");
     f.refresh.mockRejectedValue(new Error("outside session scope"));
     await expect(f.read(f.api, ["a"], undefined, granted)).rejects.toThrow("outside session scope");
   });

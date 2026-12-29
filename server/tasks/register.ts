@@ -544,7 +544,9 @@ export function registerTasksServer(
   const availability = createTaskAvailability(titleSettings, host.available, async () => (await resolveCli()) !== null, host.connect);
   server.handle(tasksAvailabilityRpc, async (input, context) => {
     const account = requireTaskRead(context);
-    return availability(account ? context.paseo : await workspaceApi(context.paseo), input.agentIds, input.roundId, account?.permissions);
+    const session = (context as { origin?: { sessionId?: string } }).origin?.sessionId;
+    return availability(account ? context.paseo : await workspaceApi(context.paseo), input.agentIds, input.roundId,
+      account?.permissions, account && session ? JSON.stringify([account.id, session]) : undefined);
   });
   server.handle(conversationSearchRpc, async (input, context) => {
     const api = requireTaskRead(context) ? (await callerAgent(context.paseo, input.parentAgentId ?? input.agentId)).api : await workspaceApi(context.paseo);
@@ -639,17 +641,29 @@ export function registerTasksServer(
       // A shared watch can replay a figure read by another subscriber.
       // Check the caller's live workspace access before sending each change.
       let version = 0;
+      let retry: ReturnType<typeof setTimeout> | undefined;
       const release = tokenWatch.watch(agentId, api, (next) => {
+        clearTimeout(retry);
         const ticket = ++version;
         const send = async () => {
           if (account && next && !(await callerAgent(paseo, agentId)).source) return;
           if (!signal.aborted && ticket === version) await push({ tokens: next });
         };
-        void send().catch((error) => {
-          if (!signal.aborted) console.warn("[better-paseo] token update unavailable", error);
-        });
+        // The shared reader only emits changes. Retry an undelivered value
+        // for this subscriber, superseding it on a newer figure or release.
+        const deliver = () => {
+          void send().catch((error) => {
+            if (signal.aborted || ticket !== version) return;
+            console.warn("[better-paseo] token update unavailable", error);
+            retry = setTimeout(deliver, 5_000);
+          });
+        };
+        deliver();
       });
-      signal.addEventListener("abort", release, { once: true });
+      signal.addEventListener("abort", () => {
+        clearTimeout(retry);
+        release();
+      }, { once: true });
     };
     // A caller API expires when that subscriber leaves. Only the stable
     // workspace connection can drive a loop shared with later subscribers.

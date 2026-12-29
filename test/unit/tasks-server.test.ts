@@ -183,6 +183,16 @@ describe("Tasks server session tokens subscription", () => {
       await Promise.resolve();
       expect(check).toHaveBeenCalledOnce();
       expect(denied).not.toHaveBeenCalled();
+      const flaky = vi.fn(async () => ({ agent: { id: "agent-a" } })).mockRejectedValueOnce(new Error("temporary failure"));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const retry = subscribe(flaky);
+        await vi.advanceTimersByTimeAsync(5_001);
+        expect(flaky).toHaveBeenCalledTimes(2);
+        expect(retry).toHaveBeenCalledWith({ tokens: { total: 12, cached: 2 } });
+      } finally {
+        vi.useRealTimers();
+      }
     } finally {
       controller.abort();
       stop();

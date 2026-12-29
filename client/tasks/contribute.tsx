@@ -240,6 +240,7 @@ export function contributeTasks(client: PluginClientContext): () => void {
         const parsed = tasksSettingsSchema.safeParse(result.values);
         if (!parsed.success) return failAccess();
         const changed = boardRole() !== result.access;
+        if (changed && refresh) clearConnectionCarry();
         setBoardAccess(result.access, parsed.data, result.scoped);
         if (!ownsBoard()) {
           stopData?.();

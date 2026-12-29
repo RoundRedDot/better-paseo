@@ -234,8 +234,12 @@ describe("session tokens pushed by the server", () => {
     setSessionTokensWatcher(fake.watcher);
     const release = retainSessionTokens("stop-a");
     expect(fake.live()).toHaveLength(1);
+    fake.open[0]!.send({ total: 23, cached: 4 });
+    expect(readSessionTokens("stop-a")?.total).toBe(23);
     setSessionTokensLoader(null);
     setSessionTokensWatcher(null);
+    fake.open[0]!.send({ total: 42, cached: 4 });
+    expect(readSessionTokens("stop-a")).toBeNull();
     expect(fake.live()).toEqual([]);
     release();
   });

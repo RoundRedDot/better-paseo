@@ -1,7 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { lastTurnsRpc } from "../../../shared/turn-usage-rpc";
 import { tasksLabelsRpc, tasksParentOriginsRpc, tasksProjectIconsRpc, tasksReadsRpc, tasksSessionTokensRpc, tasksSubagentArchivesRpc, tasksSubagentMarksRpc, tasksSubagentTimelineRpc, tasksSubagentsRpc, tasksSyncRpc, tasksUnreadClearRpc, tasksUnreadsRpc } from "../../../shared/tasks-rpc";
-import { setLabelDefinitionsLoader, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentArchiveMarksLoader, setSubagentLoader, setTasksSyncLoader, setSubagentMarksLoader, setUnreadClearer, setUnreadMarksLoader } from "../data";
+import { resetTaskStores, setLabelDefinitionsLoader, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentArchiveMarksLoader, setSubagentLoader, setTasksSyncLoader, setSubagentMarksLoader, setUnreadClearer, setUnreadMarksLoader } from "../data";
 
 import { sessionTokensWatcher, setSessionTokensLoader, setSessionTokensWatcher } from "../data/session-tokens";
 import { setSubagentTimelineLoader } from "../data/subagent-timeline";
@@ -27,6 +27,7 @@ export { BetterPaseoSettingsPage } from "../../settings-page";
 
 /** Points the data layer at this host's plugin server; returns the cleanup. */
 export function startTasksData(client: PluginClientContext): () => void {
+  resetTaskStores();
   const stopErrorDismissals = startErrorDismissals(client);
   // Host colours and icons set on one device show on the others (`host-appearance-sync.ts`).
   const stopHostAppearanceSync = startHostAppearanceSync(client);
@@ -65,6 +66,7 @@ export function startTasksData(client: PluginClientContext): () => void {
   setSubagentTimelineLoader((input) => client.rpc(tasksSubagentTimelineRpc, input));
   setConversationSearchLoader((input) => client.rpc(conversationSearchRpc, input));
   return () => {
+    resetTaskStores();
     stopErrorDismissals();
     stopHostAppearanceSync();
     setLastTurnLoader(null);

@@ -315,6 +315,29 @@ describe("turn errors", () => {
     expect((await asked).turns).toEqual([{ agentId: "agent-a", endedAt: 1000, error: limit }]);
   });
 
+  it("reads a projectless zero-usage error through the opted-in client after the caller check", async () => {
+    const server = register(() => ({ inputTokens: 0, outputTokens: 0 }));
+    await server.end("turn-1", "completed", 1000);
+    const provider = await import("../../server/tasks/provider-subagents");
+    const refresh = vi.fn(async () => null);
+    const caller = { agents: { ref: () => ({ refresh }) } };
+    const capable = { agents: { ref: () => ({
+      refresh: async () => ({ project: null, agent: { id: "agent-a", provider: "claude", status: "idle", capabilities: { supportsStreaming: true } } }),
+      timeline: { refetch: async () => ({ entries: [{ turnId: "turn-1", item: reply(limit) }], error: null }) },
+    }) } };
+    const api = vi.spyOn(provider, "workspaceApi").mockResolvedValue(capable as never);
+    try {
+      const read = () => server.handlers.get("turns.last")!({ agentIds: ["agent-a"] },
+        { account: { permissions: ["workspace.read", "daemon.manage"] }, paseo: caller });
+      expect(await read()).toEqual({ turns: [{ agentId: "agent-a", endedAt: 1000, error: limit }] });
+      refresh.mockRejectedValueOnce(new Error("outside session scope"));
+      await expect(read()).rejects.toThrow("outside session scope");
+      expect(api).toHaveBeenCalledOnce();
+    } finally {
+      api.mockRestore();
+    }
+  });
+
   it("returns recorded times, tokens, cost and errors without reading a cold Claude tail", async () => {
     const server = register(() => ({ inputTokens: 0, outputTokens: 0, totalCostUsd: 0.02 }));
     server.start("turn-1", 900);
