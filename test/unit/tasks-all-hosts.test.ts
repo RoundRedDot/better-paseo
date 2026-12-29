@@ -721,7 +721,7 @@ describe("useAllHostsBoard", () => {
   it.each(["owner", "read"] as const)("follows the target host's write access on the %s board and after reconnect", async (role) => {
     setBoardAccess(role);
     let writable = role === "read";
-    const status = vi.fn(async () => ({ currentAccount: { permissions: writable ? ["workspace.read", "workspace.write"] : ["workspace.read"] } }));
+    const status = vi.fn(async () => ({ currentAccount: { id: "test", permissions: writable ? ["workspace.read", "workspace.write"] : ["workspace.read"] } }));
     const mounted = await mount(true, { status });
     const remote = () => mounted.current.tasks.byId.get("studio-1")!.host;
     try {
@@ -743,7 +743,7 @@ describe("useAllHostsBoard", () => {
   });
 
   it("shares one permission watch and stops after the last board unmounts", async () => {
-    const status = vi.fn(async () => ({ currentAccount: { permissions: ["workspace.read"] } }));
+    const status = vi.fn(async () => ({ currentAccount: { id: "test", permissions: ["workspace.read"] } }));
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const mounted = await mount(true, { status });
     const release = await mounted.secondBoard();
@@ -759,18 +759,40 @@ describe("useAllHostsBoard", () => {
   });
 
   it("checks the same borrowed connection again while it stays online", async () => {
-    const status = vi.fn(async () => ({ currentAccount: { permissions: ["workspace.read"] } }));
+    const status = vi.fn(async () => ({ currentAccount: { id: "test", permissions: ["workspace.read"] } }));
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const mounted = await mount(true, { status });
     try {
       const remote = () => mounted.current.tasks.byId.get("studio-1")!.host;
       expect(canWriteBoard(remote())).toBe(false);
-      status.mockResolvedValue({ currentAccount: { permissions: ["workspace.read", "workspace.write"] } });
+      status.mockResolvedValue({ currentAccount: { id: "test", permissions: ["workspace.read", "workspace.write"] } });
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
       expect(canWriteBoard(remote())).toBe(true);
-      status.mockResolvedValue({ currentAccount: { permissions: ["workspace.read"] } });
+      status.mockResolvedValue({ currentAccount: { id: "test", permissions: ["workspace.read"] } });
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
       expect(canWriteBoard(remote())).toBe(false);
+    } finally {
+      await mounted.unmount();
+      setHostsApiForTests(null);
+      vi.useRealTimers();
+    }
+  });
+
+  it("removes a remote from the board on read revocation and reloads on a new grant", async () => {
+    const status = vi.fn(async () => ({ currentAccount: { id: "test", permissions: ["workspace.read"] } }));
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const mounted = await mount(true, { status });
+    try {
+      const visible = () => mounted.current.tasks.byId.has("studio-1");
+      expect(visible()).toBe(true);
+      status.mockResolvedValue({ currentAccount: { id: "test", permissions: ["daemon.read"] } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      await mounted.settle();
+      expect(visible()).toBe(false);
+      status.mockResolvedValue({ currentAccount: { id: "test", permissions: ["workspace.read"] } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      await mounted.settle();
+      expect(visible()).toBe(true);
     } finally {
       await mounted.unmount();
       setHostsApiForTests(null);
@@ -781,7 +803,9 @@ describe("useAllHostsBoard", () => {
   it.each(["unsupported_capability", "access_denied"])("only treats explicit legacy status as pre-account access (%s)", async (code) => {
     const mounted = await mount(true, { status: async () => { throw Object.assign(new Error(code), { code }); } });
     try {
-      expect(canWriteBoard(mounted.current.tasks.byId.get("studio-1")!.host)).toBe(code === "unsupported_capability");
+      const card = mounted.current.tasks.byId.get("studio-1");
+      if (code === "access_denied") expect(card).toBeUndefined();
+      else expect(canWriteBoard(card!.host)).toBe(true);
     } finally {
       await mounted.unmount();
       setHostsApiForTests(null);

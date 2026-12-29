@@ -421,7 +421,10 @@ export function registerTasksServer(
 
   const errorDismissals = createErrorDismissals();
   server.handle(tasksErrorDismissalsRpc, async () => ({ entries: await errorDismissals.list() }));
-  server.handle(tasksDismissErrorRpc, ({ agentId, error }) => errorDismissals.dismiss(agentId, error));
+  server.handle(tasksDismissErrorRpc, async ({ agentId, error }, context) => {
+    requireTaskWrite(context);
+    return errorDismissals.dismiss(agentId, error);
+  });
   // Host colours and icons the user's devices set, shared between them (`host-appearance-rpc.ts`).
   const hostAppearances = createHostAppearances();
   server.handle(hostAppearancesRpc, async () => ({ records: await hostAppearances.list() }));
@@ -447,6 +450,8 @@ export function registerTasksServer(
       void context.push({}).catch(() => watchers.delete(notify));
     };
     watchers.set(notify, account.id);
+    // A channel reattaches the subscription on reconnect without resolving ready again.
+    notify();
     context.signal.addEventListener("abort", () => watchers.delete(notify), { once: true });
   });
   if ("paseo" in server) {
@@ -831,9 +836,8 @@ export function registerTasksServer(
     return { results };
   });
   server.handle(tasksUnarchiveRpc, async ({ agentId }, context) => {
-    requireTaskWrite(context);
-    const { paseo: embedded } = context;
-    const paseo = await workspaceApi(embedded);
+    const account = requireTaskWrite(context);
+    const paseo = account ? context.paseo : await workspaceApi(context.paseo);
     const cli = await resolveCli();
     if (!cli) return { ok: false, error: "Paseo CLI is unavailable." };
     if (!AGENT_ID_PATTERN.test(agentId)) return { ok: false, error: "Invalid agent ID." };
@@ -841,18 +845,27 @@ export function registerTasksServer(
     const { issue, archivedWorkspaceId } = await readState();
     if (issue) {
       if (!archivedWorkspaceId) return { ok: false, error: taskIssueError(issue) };
-      const daemon = await host.connect();
-      if (!daemon) return { ok: false, error: "Could not reach the Paseo daemon." };
+      if (account && !account.permissions.includes("workspace.manage") && !account.permissions.includes("hub.execute")) {
+        throw new Error("Restoring the workspace requires workspace.manage or hub.execute");
+      }
+      // Account-aware hosts expose recovery on the caller-scoped workspace.
+      const workspace = account ? paseo.workspaces.ref(archivedWorkspaceId) as unknown as {
+        inspectRecovery(): ReturnType<NonNullable<HostDaemon["inspectWorkspaceRecovery"]>>;
+        restore(): Promise<void>;
+      } : null;
+      const daemon = workspace ? null : await host.connect();
       let recoveryError: string | null = null;
       try {
-        if (!daemon.inspectWorkspaceRecovery || !daemon.restoreWorkspace) return { ok: false, error: "This Paseo cannot restore workspaces." };
-        const recovery = await daemon.inspectWorkspaceRecovery(archivedWorkspaceId);
+        if (!workspace && !daemon) return { ok: false, error: "Could not reach the Paseo daemon." };
+        if (!workspace && (!daemon?.inspectWorkspaceRecovery || !daemon.restoreWorkspace)) return { ok: false, error: "This Paseo cannot restore workspaces." };
+        const recovery = workspace ? await workspace.inspectRecovery() : await daemon!.inspectWorkspaceRecovery!(archivedWorkspaceId);
         if (recovery.kind === "unavailable") {
           recoveryError = recovery.message;
         } else {
           if (issue.code === "directory_missing" && recovery.action !== "restore") return { ok: false, error: taskIssueError(issue) };
           try {
-            await daemon.restoreWorkspace(archivedWorkspaceId);
+            if (workspace) await workspace.restore();
+            else await daemon!.restoreWorkspace!(archivedWorkspaceId);
           } catch (error) {
             recoveryError = error instanceof Error ? error.message : String(error);
           }
@@ -860,7 +873,7 @@ export function registerTasksServer(
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) };
       } finally {
-        await daemon.close().catch(() => {});
+        await daemon?.close().catch(() => {});
       }
       if (recoveryError !== null) {
         // Another Unarchive may have restored the same workspace.

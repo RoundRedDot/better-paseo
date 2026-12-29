@@ -342,6 +342,24 @@ describe("Tasks server stopped record", () => {
 });
 
 describe("Tasks server unarchive RPC", () => {
+  it("checks management access before restoring and uses the caller's workspace", async () => {
+    process.env.PASEO_CLI = await executable(tempRoot);
+    const restore = vi.fn(async () => {});
+    const workspace = { refresh: async () => null, inspectRecovery: async () => ({ kind: "recoverable", action: "unarchive" }), restore };
+    const paseo = { agents: { ref: () => ({ refresh: async () => ({ agent: { cwd: tempRoot, workspaceId: "workspace-a" } }) }) }, workspaces: { ref: () => workspace } };
+    const connect = vi.fn(async () => null);
+    const handlers = await registerHandlers({ available: () => true, connect });
+    const permissions = ["daemon.manage", "workspace.read", "workspace.write"];
+    const run = () => handlers.get("tasks.unarchive")!({ agentId: "agent-a" }, { paseo, account: { permissions } } as never);
+    await expect(run()).rejects.toThrow("workspace.manage");
+    expect(restore).not.toHaveBeenCalled();
+    permissions.push("workspace.manage");
+    execCommand.mockResolvedValueOnce({ stdout: JSON.stringify({ Archived: true }), stderr: "" }).mockResolvedValueOnce({ stdout: "{}", stderr: "" });
+    await expect(run()).resolves.toEqual({ ok: true, error: null });
+    expect(restore).toHaveBeenCalledOnce();
+    expect(connect).not.toHaveBeenCalled();
+  });
+
   it("restores the archived workspace before reloading its agent", async () => {
     process.env.PASEO_CLI = await executable(tempRoot);
     const order: string[] = [];
@@ -1132,8 +1150,15 @@ it("shares only board presentation and code with workspace readers", async () =>
         { status: "ready", access: expected, scoped: true, values: { enabled: true } });
     }
     expect(await access({}, {} as never)).toMatchObject({ access: "owner" });
+    const push = vi.fn(async () => {});
+    for (let index = 0; index < 2; index++) {
+      const connection = new AbortController();
+      await handlers.get("tasks.access.watch")!({}, { account: { id: "fixture" }, signal: connection.signal, push } as never);
+      connection.abort();
+    }
+    expect(push).toHaveBeenCalledTimes(2);
     const restricted = { account: { permissions: ["daemon.manage", "workspace.read"] } };
-    for (const name of ["tasks.stop", "tasks.read", "tasks.rename", "tasks.unarchive"]) {
+    for (const name of ["tasks.stop", "tasks.read", "tasks.rename", "tasks.unarchive", "tasks.dismiss-error"]) {
       await expect(handlers.get(name)!({ agentIds: [], agentId: "task" }, restricted as never)).rejects.toThrow("workspace.write");
     }
   } finally {

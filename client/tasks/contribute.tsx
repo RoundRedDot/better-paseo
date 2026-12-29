@@ -210,8 +210,7 @@ export function contributeTasks(client: PluginClientContext): () => void {
     const closed = () => { if (stopAccess === handle) failAccess(); };
     const handle = client.subscribe(tasksAccessWatch, {}, refresh, { onClosed: closed });
     stopAccess = handle;
-    // Close the gap between the initial RPC and registration of the listener.
-    void handle.ready.then(() => { if (stopAccess === handle) refresh(); }, closed);
+    void handle.ready.catch(closed);
   }
 
   // Older hosts have only an owner and keep using their settings reader.

@@ -273,12 +273,17 @@ function useSameList<T>(list: readonly T[] | null, same: (a: T, b: T) => boolean
 
 // The 0.23 client also exposes access.status() for connections to older daemons,
 // which explicitly report unsupported_capability. Other failures keep writes off.
-type AccountApi = PaseoApi & { access?: { status(): Promise<{ currentAccount: { permissions: string[] } }> } };
+type AccountApi = PaseoApi & { access?: { status(): Promise<{ currentAccount: { permissions: string[]; id: string } }> } };
 
 // Borrowed APIs have no account-change subscription. The sidebar and all
 // boards share one check per live connection until its last observer leaves.
-interface AccessWatch {
+interface RemoteAccess {
+  account: string;
   writable: boolean;
+  api: PaseoApi;
+}
+interface AccessWatch {
+  current?: RemoteAccess;
   listeners: Set<() => void>;
   timer: ReturnType<typeof setInterval>;
 }
@@ -291,21 +296,35 @@ function observeAccess(api: AccountApi, listener: () => void) {
     const refresh = async () => {
       if (pending) return;
       pending = true;
-      let writable: boolean;
+      let account: string | null = null;
+      let writable = false;
       try {
         const { currentAccount } = await api.access!.status();
+        if (currentAccount.permissions.includes("workspace.read")) account = currentAccount.id;
         writable = currentAccount.permissions.includes("workspace.write");
       } catch (error) {
-        writable = (error as { code?: string })?.code === "unsupported_capability";
-        if (!writable && accessWatches.get(api) === watch) console.warn("Could not read workspace access", error);
+        if ((error as { code?: string })?.code === "unsupported_capability") {
+          account = "legacy";
+          writable = true;
+        } else if (accessWatches.get(api) === watch) console.warn("Could not read workspace access", error);
       } finally {
         pending = false;
       }
-      if (!watch || accessWatches.get(api) !== watch || watch.writable === writable) return;
-      watch.writable = writable;
+      if (!watch || accessWatches.get(api) !== watch) return;
+      const previous = watch.current;
+      if (account === null) {
+        if (!previous) return;
+        watch.current = undefined;
+      } else {
+        if (previous && previous.account === account && previous.writable === writable) return;
+        // A re-grant starts with a clean task store, never the old account's cards.
+        const data = previous && previous.account === account ? previous.api : freshRemoteApi(api);
+        markRemoteTasksApi(data);
+        watch.current = { account, writable, api: data };
+      }
       for (const notify of watch.listeners) notify();
     };
-    watch = { writable: false, listeners: new Set(), timer: setInterval(refresh, 15_000) };
+    watch = { listeners: new Set(), timer: setInterval(refresh, 15_000) };
     accessWatches.set(api, watch);
     void refresh();
   }
@@ -320,17 +339,17 @@ function observeAccess(api: AccountApi, listener: () => void) {
   };
 }
 
-function useRemoteWrites(targets: readonly AccountApi[]) {
+function useRemoteAccess(targets: readonly AccountApi[]) {
   const store = useMemo(() => {
-    let snapshot = new Set<AccountApi>();
+    let snapshot = new Map<AccountApi, RemoteAccess | undefined>();
     return {
       subscribe(listener: () => void) {
         const releases = targets.map((api) => observeAccess(api, listener));
         return () => releases.forEach((release) => release());
       },
       read() {
-        const allowed = (api: AccountApi) => accessWatches.get(api)?.writable === true;
-        if (targets.some((api) => allowed(api) !== snapshot.has(api))) snapshot = new Set(targets.filter(allowed));
+        const current = (api: AccountApi) => accessWatches.get(api)?.current;
+        if (targets.some((api) => current(api) !== snapshot.get(api))) snapshot = new Map(targets.map((api) => [api, current(api)]));
         return snapshot;
       },
     };
@@ -348,12 +367,16 @@ function useRemotes(others: readonly ConfiguredHost[], seen: ReadonlyMap<string,
   });
   // A fresh card API on reconnect invalidates the previous account's result.
   const targets = useSameList(sources.flatMap(({ cards, online }) => online && cards.access ? [cards] : []), Object.is)!;
-  const writes = useRemoteWrites(targets);
-  const next = sources.map(({ host, online, api, cards }) => ({
-    host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host),
-      host.activeConnection, cards, cards.access ? online && writes.has(cards) : undefined),
-    api,
-  }));
+  const access = useRemoteAccess(targets);
+  const next = sources.flatMap(({ host, online, api, cards }) => {
+    const grant = access.get(cards);
+    if (cards.access && !grant) return [];
+    return [{
+      host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host),
+        host.activeConnection, grant?.api ?? cards, grant?.writable),
+      api: grant?.api ?? api,
+    }];
+  });
   return useSameList(next, sameRemote)!;
 }
 
