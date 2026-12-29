@@ -1,3 +1,4 @@
+import { antigravityQuota } from "../../../shared/error-reply";
 import type { TasksLanguage } from "../i18n";
 
 /**
@@ -6,7 +7,11 @@ import type { TasksLanguage } from "../i18n";
  */
 export function errorAction(error: string, language: TasksLanguage, hasReset = false): string | null {
   const zh = language === "zh";
-  if (/^Individual quota reached\. Please upgrade your subscription to increase your limits\. Resets in [\dhms]+\.$/i.test(error.trim())) {
+  const quota = antigravityQuota(error);
+  if (quota?.kind === "third-party") {
+    return zh ? "切换到 Gemini 模型，或等待额度重置。" : "Switch to a Gemini model or wait for the limit to reset.";
+  }
+  if (quota) {
     return zh ? "查看账户用量，等待重置或升级订阅。" : "Check account usage, wait for the reset, or upgrade your subscription.";
   }
   if (/credit_balance_exhausted|credit balance is too low|insufficient_quota/i.test(error)) {

@@ -7451,6 +7451,33 @@ describe("Tasks data store", () => {
     }
   });
 
+  it("moves a loaded Antigravity quota failure to review and drops it after the next success", async () => {
+    const now = Date.now();
+    const turn = { agentId: "quota", endedAt: now - 40_000 };
+    const error = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h40m17s.";
+    const loader = vi.fn<LastTurnLoader>().mockResolvedValueOnce([turn]).mockResolvedValueOnce([{ ...turn, error }])
+      .mockResolvedValue([{ ...turn, endedAt: now - 5_000 }]);
+    setLastTurnLoader(loader);
+    const cold = activeAgent(turn.agentId, { provider: "antigravity", status: "idle", lastUserMessageAt: recentIso(60_000),
+      lastUsage: { inputTokens: 12, outputTokens: 8 }, updatedAt: recentIso(40_000) });
+    const warm = { ...cold, capabilities: { ...cold.capabilities, supportsStreaming: true }, updatedAt: recentIso(30_000) };
+    const fake = createFakePaseo({ agents: [cold], workspaces: [workspace()] });
+    const mounted = await mountTasks(fake);
+    try {
+      await settleWorkspaceCheck();
+      await act(async () => fake.upsertAgent(warm));
+      await settleWorkspaceCheck();
+      expect(mounted.current.byId.get(cold.id)).toMatchObject({ lane: "review", status: "failed", error });
+      await act(async () => fake.upsertAgent({ ...warm, lastUserMessageAt: recentIso(10_000), updatedAt: recentIso(5_000) }));
+      await settleWorkspaceCheck();
+      await act(async () => fake.pushAgentSnapshot(cold));
+      expect(mounted.current.byId.get(cold.id)).toMatchObject({ lane: "done", status: "done", error: null });
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+    }
+  });
+
   it.each([false, true])("backfills one cold Claude zero-token turn after a positive snapshot (while ledger read is pending: %s)", async (pending) => {
     const now = Date.now();
     const turn = { agentId: "cold-claude", startedAt: now - 60_000, endedAt: now - 30_000 };

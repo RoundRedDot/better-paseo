@@ -8,7 +8,7 @@ import { z } from "zod";
 import { pluginDataDir } from "./plugin-data";
 import { withWorkspaceApi, workspaceApi } from "./tasks/provider-subagents";
 import { canAutoReadTimeline } from "../shared/auto-read-timeline";
-import { isClaudeErrorReply } from "../shared/error-reply";
+import { antigravityQuota, isClaudeErrorReply } from "../shared/error-reply";
 import { lastTurnsRpc, recordedTurnSchema, turnUsageRpc, turnUsageSchema, type LastTurn, type RecordedTurn, type SessionTurnModel } from "../shared/turn-usage-rpc";
 import { createSessionModelReader, type SessionModelReader } from "./session-turn-models";
 /** A file-name safe agent ID; anything else is neither read nor written. */
@@ -81,11 +81,12 @@ interface TurnItem {
 /** Why a turn stopped short, or undefined when it finished its work. */
 export function turnError(provider: string, outcome: PluginTurnOutcome, timeline: readonly TurnItem[]): string | undefined {
   if (outcome.kind === "failed") return outcome.error?.message?.trim() || undefined;
-  if (outcome.kind !== "completed" || provider !== "claude") return undefined;
+  if (outcome.kind !== "completed" || (provider !== "claude" && provider !== "antigravity")) return undefined;
   const last = timeline.at(-1);
   if (last?.type !== "assistant_message" || typeof last.text !== "string") return undefined;
   const text = last.text.trim();
-  return isClaudeErrorReply(text) ? text : undefined;
+  const failed = provider === "claude" ? isClaudeErrorReply(text) : antigravityQuota(text) !== undefined;
+  return failed ? text : undefined;
 }
 
 /** The host may omit hook timeline items; match the tail to the recorded turn. */
@@ -172,7 +173,7 @@ export function registerTurnUsageServer(
       if (startEntry?.ready) await startEntry.ready;
       const startedAt = startEntry?.at;
       let items: readonly TurnItem[] = timeline ?? [];
-      if (agent.provider === "claude" && outcome.kind === "completed" && items.length === 0) {
+      if ((agent.provider === "claude" || agent.provider === "antigravity") && outcome.kind === "completed" && items.length === 0) {
         try {
           if (paseo) items = await readTurnTail((await workspaceApi(paseo)).agents.ref(agent.id).timeline, turnId);
         } catch {
@@ -251,14 +252,17 @@ export function registerTurnUsageServer(
         if (turn.usage?.totalCostUsd !== undefined && (!lastCosted || turn.endedAt >= lastCosted.endedAt)) lastCosted = turn;
       }
       let error = last?.error;
-      if (last && !error && last.usage?.inputTokens === 0 && last.usage.outputTokens === 0) {
+      // Older ACP turns may end on a quota reply after billable work or with no usage at all.
+      const zeroUsage = last?.usage?.inputTokens === 0 && last.usage.outputTokens === 0;
+      if (last && !error && (zeroUsage || last.turnId.startsWith("acp:"))) {
         try {
           const extra = scoped && !current ? await projectlessAgent(paseo, agentId) : null;
           const api = scoped ? extra?.api ?? paseo : await workspaceApi(paseo);
           const source = api.agents.ref(agentId);
           const snapshot = scoped ? current ?? extra?.source : await source.refresh();
-          if (snapshot?.agent.provider === "claude" && canAutoReadTimeline(snapshot.agent)) {
-            error = turnError("claude", { kind: "completed" }, await readTurnTail(source.timeline, last.turnId));
+          const provider = snapshot?.agent.provider;
+          if (snapshot && (provider === "antigravity" || (provider === "claude" && zeroUsage)) && canAutoReadTimeline(snapshot.agent)) {
+            error = turnError(provider, { kind: "completed" }, await readTurnTail(source.timeline, last.turnId));
           }
         } catch {
           // The recorded timing remains available if the timeline cannot be read.

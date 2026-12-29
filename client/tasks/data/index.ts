@@ -636,7 +636,7 @@ interface TurnTokenLookup {
   failed?: boolean;
 }
 
-interface ColdClaudeTurn {
+interface ColdTurn {
   endedAt: number;
   attempted: boolean;
   zeroResponses: number;
@@ -1609,8 +1609,8 @@ function createStore(api: PaseoApi): TaskStore {
   let iconBatch: Map<string, Array<(icon: ProjectIconData | null) => void>> | null = null;
   const lastTurns = new Map<string, TurnSpan>();
   const turnTokenLookups = new Map<string, TurnTokenLookup>();
-  /** A cold zero-token ledger entry can get one error backfill when its session loads. */
-  const coldClaudeTurns = new Map<string, ColdClaudeTurn>();
+  /** A cold ledger entry can get one error backfill when its session loads. */
+  const coldTurns = new Map<string, ColdTurn>();
   /** The plugin server's error for each agent's latest recorded turn, when it had one. */
   const turnErrors = new Map<string, TurnError>();
   /** The cost each agent's latest costed turn ended on, as the plugin server recorded it. */
@@ -3618,7 +3618,7 @@ function createStore(api: PaseoApi): TaskStore {
     if (!needsTokens) turnTokenLookups.delete(agent.id);
     else if (retryLookup) lookup.failed = false;
     const needsLookup = newLookup || retryLookup;
-    const coldTurn = coldClaudeTurns.get(agent.id);
+    const coldTurn = coldTurns.get(agent.id);
     const canBackfill = coldTurn !== undefined && !coldTurn.attempted && known?.endedAt === coldTurn.endedAt &&
       turnErrors.get(agent.id)?.endedAt !== coldTurn.endedAt &&
       coldTurn.retryAfter !== (recordStamps.get(agent.id) ?? 0) &&
@@ -3657,20 +3657,20 @@ function createStore(api: PaseoApi): TaskStore {
     if (!loader) return;
     const loadBatch = (batch: string[]) => {
       const lookups = new Map(batch.map((id) => [id, turnTokenLookups.get(id)]));
-      const backfills = new Map<string, ColdClaudeTurn>();
-      const coldClaude = new Set(batch.filter((id) => {
+      const backfills = new Map<string, ColdTurn>();
+      const coldAgents = new Set(batch.filter((id) => {
         const agent = entries.get(id)?.agent;
-        if (agent?.provider !== "claude") return false;
+        if (agent?.provider !== "claude" && agent?.provider !== "antigravity") return false;
         if (!canAutoReadTimeline(agent)) return true;
-        const coldTurn = coldClaudeTurns.get(id);
+        const coldTurn = coldTurns.get(id);
         if (coldTurn && !coldTurn.attempted) {
           coldTurn.attempted = true;
           backfills.set(id, coldTurn);
         }
         return false;
       }));
-      const retryBackfill = (id: string, backfill: ColdClaudeTurn, receivedZero = false) => {
-        if (coldClaudeTurns.get(id) !== backfill) return;
+      const retryBackfill = (id: string, backfill: ColdTurn, receivedZero = false) => {
+        if (coldTurns.get(id) !== backfill) return;
         // One retry covers the cold race without polling legitimate zero-token turns.
         if (receivedZero && ++backfill.zeroResponses > 1) return;
         backfill.attempted = false;
@@ -3695,13 +3695,13 @@ function createStore(api: PaseoApi): TaskStore {
             }
             const knownError = turnErrors.get(turn.agentId);
             const zero = !turn.error && turn.tokens?.inputTokens === 0 && turn.tokens.outputTokens === 0;
-            const coldZero = coldClaude.has(turn.agentId) && zero;
+            const coldRead = coldAgents.has(turn.agentId) && !turn.error && (zero || agent?.provider === "antigravity");
             const backfill = backfills.get(turn.agentId);
             const unconfirmed = zero && backfill?.endedAt === turn.endedAt;
             if (unconfirmed) retryBackfill(turn.agentId, backfill, true);
             const errorChanged = turn.error
               ? knownError?.message !== turn.error || knownError.endedAt !== turn.endedAt
-              : knownError !== undefined && (knownError.endedAt < turn.endedAt || !coldZero && !unconfirmed && knownError.endedAt === turn.endedAt);
+              : knownError !== undefined && (knownError.endedAt < turn.endedAt || !coldRead && !unconfirmed && knownError.endedAt === turn.endedAt);
             if (errorChanged) {
               if (turn.error) turnErrors.set(turn.agentId, { endedAt: turn.endedAt, message: turn.error });
               else turnErrors.delete(turn.agentId);
@@ -3709,9 +3709,9 @@ function createStore(api: PaseoApi): TaskStore {
             const costChanged = turn.totalCostUsd !== undefined && turnCosts.get(turn.agentId) !== turn.totalCostUsd;
             if (costChanged) turnCosts.set(turn.agentId, turn.totalCostUsd!);
             if (newer) lastTurns.set(turn.agentId, { startedAt: turn.startedAt ?? null, endedAt: turn.endedAt });
-            if (agent && coldZero && (newer || known.endedAt === turn.endedAt) && knownError?.endedAt !== turn.endedAt &&
-                coldClaudeTurns.get(turn.agentId)?.endedAt !== turn.endedAt) {
-              coldClaudeTurns.set(turn.agentId, { endedAt: turn.endedAt, attempted: false, zeroResponses: 0 });
+            if (agent && coldRead && (newer || known.endedAt === turn.endedAt) && knownError?.endedAt !== turn.endedAt &&
+                coldTurns.get(turn.agentId)?.endedAt !== turn.endedAt) {
+              coldTurns.set(turn.agentId, { endedAt: turn.endedAt, attempted: false, zeroResponses: 0 });
               // The positive snapshot may have arrived while the cold lookup was pending.
               if (canAutoReadTimeline(agent)) requestLastTurnFor(agent);
             }
@@ -5344,7 +5344,7 @@ function createStore(api: PaseoApi): TaskStore {
     iconRequests.clear();
     lastTurns.clear();
     turnTokenLookups.clear();
-    coldClaudeTurns.clear();
+    coldTurns.clear();
     turnErrors.clear();
     turnCosts.clear();
     lastTurnAsked.clear();

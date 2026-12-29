@@ -88,8 +88,16 @@ describe("card error reset times", () => {
 });
 
 describe("other provider card error summaries", () => {
-  it("summarizes the Antigravity quota message without implying a live countdown", () => {
-    const error = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h52m54s.";
+  it("suggests switching to Gemini for the Antigravity third-party limit", () => {
+    const error = "\n⚠ 5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. Resets in 4h21m32s.\n";
+    expect(formatCardError(error, "antigravity", "zh")).toBe("第三方模型 5 小时用量已达上限 · 报错时距重置 4h21m32s");
+    expect(formatCardError(error, "antigravity", "en")).toBe("5-hour third-party usage limit reached · Resets in 4h21m32s at time of error");
+    expect(errorAction(error, "zh")).toBe("切换到 Gemini 模型，或等待额度重置。");
+    expect(errorAction(error, "en")).toBe("Switch to a Gemini model or wait for the limit to reset.");
+  });
+
+  it.each(["", "\n⚠ "])("summarizes the Antigravity quota message with prefix %j", (prefix) => {
+    const error = prefix + "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h52m54s.";
     expect(formatCardError(error, "antigravity", "zh")).toBe("个人额度已用完 · 报错时距重置 4h52m54s");
     expect(formatCardError(error, "antigravity", "en")).toBe("Individual quota reached · Resets in 4h52m54s at time of error");
     expect(errorAction(error, "zh")).toBe("查看账户用量，等待重置或升级订阅。");
