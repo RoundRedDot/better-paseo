@@ -179,6 +179,17 @@ function compensatesRow(compactRowSpacing: boolean, anythingBelow: boolean, rowB
   return compactRowSpacing && anythingBelow && !(hostStacks && rowBelow);
 }
 
+/**
+ * Paseo 0.23+ stacks projected `tool_call`, `thought` and `todo_list` items
+ * with 0pt gap, while `compaction` and tool rows split out of an assistant
+ * message (`external-history:`) keep the host's 16pt item gap.
+ */
+export function isHostStackedToolPayload(data: Pick<LiveToolCallPayload, "callId" | "detail">): boolean {
+  if (data.detail?.type === "compaction") return false;
+  if (typeof data.callId === "string" && data.callId.startsWith("external-history:")) return false;
+  return true;
+}
+
 function BlockPlacement({ agentId, timestamp, kind, children }: {
   agentId: string;
   timestamp: Date;
@@ -224,11 +235,12 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
   // its gap as if it were the newest row. A call already
   // finished as its row mounts is replayed history (see `timeline-order.ts`).
   const rootRef = useRef<View>(null);
+  const stackedByHost = isHostStackedToolPayload(data);
   // Only a stacking host's compensation depends on whether a row comes next.
-  const hostStacks = useHostStacksRows();
-  const { group, anythingBelow, boundaryBelow, rowBelow, copiesBelow, copiesBelowHeight } = useTimelineToolGroup(
+  const hostStacks = useHostStacksRows() && stackedByHost;
+  const { group, anythingBelow, boundaryBelow, rowBelow, copiesBelow, copiesBelowHeight, probeLayout: probeRowLayout } = useTimelineToolGroup(
     agentId, at, view, data.phase === "complete", rootRef, hostStacks && preferences.compactRowSpacing,
-    timestamp.getTime(),
+    timestamp.getTime(), stackedByHost,
   );
   const groupFailed = group?.some((call) => call.status === "failed") ?? false;
   // A merged row's other members draw nothing, each leaving the host's gap
@@ -309,6 +321,10 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
       ref={rootRef}
       {...surfaceProps(itemRootFont(preferences.uiFont), pluginRoot)}
       {...probe.viewProps}
+      onLayout={probeRowLayout ? (event: LayoutChangeEvent) => {
+        probe.viewProps.onLayout?.(event);
+        probeRowLayout();
+      } : probe.viewProps.onLayout}
       style={group === null ? undefined : rowGapStyle(
         wantsCompensation && !immediatelyBeforeFooter,
         (hostStacks ? 0 : copiesBelow) + membersBelow, membersBelow > 0 ? rowHeight : copiesBelowHeight,
@@ -366,10 +382,12 @@ function LiveReasoningRendererBody({
   if (arrivalRef.current.agentId !== agentId) arrivalRef.current = { agentId, at: timestamp.getTime() };
   const at = arrivalRef.current.at;
   const rootRef = useRef<View>(null);
-  useTimelineEntry(agentId, at, "thought", settledKey, rootRef);
+  const probeRowLayout = useTimelineEntry(agentId, at, "thought", settledKey, rootRef);
   const anythingBelow = useHasEntryAfter(agentId, at, "thought", settledKey);
   const hostStacks = useHostStacksRows();
-  const rowBelow = useNextEntryIsRow(agentId, at, "thought", hostStacks && preferences.compactRowSpacing);
+  const rowBelow = useNextEntryIsRow(agentId, at, "thought", hostStacks && preferences.compactRowSpacing, rootRef);
+  const wantsCompensation = compensatesRow(preferences.compactRowSpacing, anythingBelow, rowBelow, hostStacks);
+  const immediatelyBeforeFooter = useIsImmediatelyBeforeHostFooter(rootRef, wantsCompensation);
 
   // Collapsed by default, streaming or not (plan §3.4 item 3); the reader's
   // choice survives the remount into history through the disclosure store.
@@ -408,8 +426,12 @@ function LiveReasoningRendererBody({
       ref={rootRef}
       {...surfaceProps(itemRootFont(preferences.uiFont), pluginRoot)}
       {...probe.viewProps}
+      onLayout={probeRowLayout ? (event: LayoutChangeEvent) => {
+        probe.viewProps.onLayout?.(event);
+        probeRowLayout();
+      } : probe.viewProps.onLayout}
       style={[
-        compensatesRow(preferences.compactRowSpacing, anythingBelow, rowBelow, hostStacks) ? rowGapStyles.compensated : undefined,
+        wantsCompensation && !immediatelyBeforeFooter ? rowGapStyles.compensated : undefined,
         streaming && layout.platform !== "web" ? rowGapStyles.mobileStreamingThought : undefined,
       ]}
     >
@@ -482,18 +504,23 @@ function LiveTodoRendererBody({
   const data = item.data;
   const items = data.items as unknown as TodoTask[];
   const rootRef = useRef<View>(null);
+  const takesEmptyGapsRef = useRef(false);
+  const checkTakesEmptyGaps = useCallback(() => takesEmptyGapsRef.current, []);
   const hostStacks = useHostStacksRows();
   // Folded or open, a checklist is a row among the calls: it gives up its
   // gap as they do, and keeps it above a Codex rule.
-  const { anythingBelow, rowBelow, boundaryBelow } = useChecklistBelow(
-    agentId, timestamp.getTime(), rootRef, hostStacks && preferences.compactRowSpacing,
+  const { anythingBelow, rowBelow, boundaryBelow, probeLayout: probeRowLayout } = useChecklistBelow(
+    agentId, timestamp.getTime(), rootRef, hostStacks && preferences.compactRowSpacing, checkTakesEmptyGaps,
   );
-  const compensated = !boundaryBelow && compensatesRow(preferences.compactRowSpacing, anythingBelow, rowBelow, hostStacks);
+  const wantsCompensation = !boundaryBelow && compensatesRow(preferences.compactRowSpacing, anythingBelow, rowBelow, hostStacks);
   // Paseo hands over one item per change of an update, each with the whole
   // list: only one of them draws, and only the newest update draws open.
   const { role, previous, emptyGaps, measureEmptyGaps } = useTodoTimeline(
-    agentId, timestamp.getTime(), items, rootRef, sequence, compensated ? ROW_GAP_COMPENSATION : 0,
+    agentId, timestamp.getTime(), items, rootRef, sequence, wantsCompensation ? ROW_GAP_COMPENSATION : 0,
   );
+  takesEmptyGapsRef.current = emptyGaps.above > 0 || emptyGaps.below > 0;
+  const immediatelyBeforeFooter = useIsImmediatelyBeforeHostFooter(rootRef, role !== "hidden" && wantsCompensation, items.length);
+  const compensated = wantsCompensation && !immediatelyBeforeFooter;
   const activities = useMemo(
     () => (role === "summary" ? deriveTodoActivities(previous, items) : []),
     [role, previous, items],
@@ -534,6 +561,7 @@ function LiveTodoRendererBody({
       onLayout={(event: LayoutChangeEvent) => {
         probe.viewProps.onLayout?.(event);
         measureEmptyGaps();
+        probeRowLayout?.();
       }}
       style={hostStacks ? (compensated ? rowGapStyles.compensated : undefined) : emptyGapStyle(emptyGaps, compensated ? ROW_GAP_COMPENSATION : 0)}
     >

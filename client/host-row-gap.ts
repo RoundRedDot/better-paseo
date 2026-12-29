@@ -58,6 +58,11 @@ export function useHostStacksRows(): boolean {
   return useSyncExternalStore(subscribe, () => stacked === true, () => stacked === true);
 }
 
+/** Whether the host's row spacing has already been measured. */
+export function useHostRowGapKnown(): boolean {
+  return useSyncExternalStore(subscribe, () => stacked !== null, () => stacked !== null);
+}
+
 /** Tests only: forget the measured answer. */
 export function resetHostRowGap(): void {
   stacked = null;

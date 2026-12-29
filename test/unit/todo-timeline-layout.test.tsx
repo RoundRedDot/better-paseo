@@ -223,3 +223,66 @@ it.each(["ios", "android"] as const)("keeps compact progress rows, checklist and
     }
   } finally { await act(async () => renderer.unmount()); }
 });
+
+it.each([
+  ["web", 0],
+  ["ios", 0],
+  ["android", 0],
+  ["web", 16],
+  ["ios", 16],
+] as const)("discovers unknown host spacing from compact todo rows without overlapping on %s (gap=%i)", async (platform, gap) => {
+  (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+  preferences.compactRowSpacing = true;
+  resetHostRowGap();
+  const agent = `auto-compact-${platform}-${gap}`;
+  const items = [0, 1, 2].map((i) =>
+    todo(agent, `step-${i}`, at + i * 1000, completed.slice(0, i + 1), { compact: platform !== "web", platform }));
+  const list = [
+    ...items.map((row, index) => <View key={row.key} style={{ marginBottom: index === items.length - 1 ? 16 : gap }}>{row}</View>),
+    <View key="reply" style={{ marginBottom: 16 }}><Reply agent={agent} /></View>,
+  ];
+  const mounted = platform === "web" ? list : [...list].reverse();
+  let frames = new Map<ReactTestInstance, Frame>();
+  let renderer!: ReturnType<typeof TestRenderer.create>;
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <View style={{ flexDirection: platform === "web" ? "column" : "column-reverse" }}>{mounted}</View>,
+      {
+        createNodeMock(element) {
+          const ref = (element.props as { ref?: unknown }).ref;
+          const box = () => [...frames].find(([node]) => node.props.ref === ref)?.[1] ?? { left: 0, top: 0, width: 0, height: 0 };
+          return platform === "web"
+            ? { getBoundingClientRect: box }
+            : {
+                measureInWindow(callback: (x: number, y: number, width: number, height: number) => void) {
+                  const b = box();
+                  callback(b.left, b.top, b.width, b.height);
+                },
+              };
+        },
+      },
+    );
+  });
+  try {
+    let signature = "";
+    for (let pass = 0; pass < 8; pass++) {
+      frames = measureHostTree(renderer.root, { width: 600 });
+      const next = JSON.stringify([...frames.values()]);
+      if (next === signature) break;
+      signature = next;
+      await act(async () => {
+        for (const [node, box] of frames) node.props.onLayout?.({ nativeEvent: { layout: box } });
+      });
+      expect(pass).toBeLessThan(7);
+    }
+    const drawn = [...frames]
+      .filter(([node]) => ["old-summary", "checklist", "reply"].includes(node.props.testID))
+      .map(([, box]) => box)
+      .sort((a, b) => a.top - b.top);
+    expect(drawn).toHaveLength(4);
+    const workGap = gap === 0 ? 0 : 4;
+    expect(drawn.slice(1).map((box, i) => box.top - drawn[i]!.top - drawn[i]!.height)).toEqual([workGap, workGap, 4]);
+  } finally {
+    await act(async () => renderer.unmount());
+  }
+});

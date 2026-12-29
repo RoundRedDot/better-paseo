@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Platform } from "react-native";
 import { viewBox, type ViewBox } from "../timeline-order";
-import { hostStacksRows } from "../host-row-gap";
+import { hostStacksRows, noteRowGap } from "../host-row-gap";
 
 /**
  * One checklist per update, not one per change.
@@ -233,6 +233,13 @@ function measureEmptyGaps(agentId: string, self: Entry, taken: EmptyGapTakeBack,
     if (!box || box.height !== 0 || Math.abs(box.left - own.left) > 1 || Math.abs(box.width - own.width) > 1) continue;
     if (box.top < top) above.push(top - box.top);
     else below.push(box.top - bottom);
+  }
+  if (hostStacksRows() === null && taken.above === 0 && taken.below === 0 && own.height >= reserved) {
+    const nearest = Math.min(...above, ...below);
+    if (Number.isFinite(nearest)) {
+      noteRowGap(nearest);
+      if (hostStacksRows()) return NO_TAKE_BACK;
+    }
   }
   // Unmounting a sibling does not remove its cached cell from a virtual list.
   // Giving its gap back resized this row, which could bring the sibling into

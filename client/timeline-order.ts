@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore, type RefOb
 import type { ToolCallView } from "./tools/classify";
 import { pairCodexQuestions } from "./tools/codex-questions";
 import { groupAdjacentTools, toolGroupKey } from "./tools/group";
-import { classifyRowGap, hostStacksRows, noteRowGap } from "./host-row-gap";
+import { classifyRowGap, hostStacksRows, noteRowGap, useHostRowGapKnown } from "./host-row-gap";
 import { isImmediatelyBeforeHostFooter } from "./components/host-footer-dom";
 
 /**
@@ -69,6 +69,8 @@ interface Entry {
   at: number;
   order: number;
   row: boolean;
+  /** True when Paseo 0.23+ stacks this item in its native tool sequence (0pt gap). */
+  stacked: boolean;
   sequence: number;
   replyBoundary?: boolean;
   /**
@@ -106,6 +108,8 @@ interface Entry {
   groupListeners?: Set<() => void>;
   /** A checklist (`useChecklistBelow`): a row that is not a call. */
   checklist?: boolean;
+  /** True while a checklist takes back counted empty-sibling gaps. */
+  takesEmptyGaps?: () => boolean;
   /** What sits under a checklist, kept by `toolSlots` like a run's. */
   checklistBelow?: { rowBelow: boolean; boundaryBelow: boolean };
 }
@@ -471,7 +475,7 @@ const settledPlaces = new Map<string, Array<Position & { key: string }>>();
 function notePlace(agentId: string, key: string, entry: Entry): void {
   const places = settledPlaces.get(agentId) ?? [];
   if (places.some((place) => place.key === key)) return;
-  const place = { key, at: entry.at, order: entry.order, row: entry.row };
+  const place = { key, at: entry.at, order: entry.order, row: entry.row, stacked: entry.stacked };
   places.splice(lowerBound(places.length, (i) => compare(places[i]!, place) > 0), 0, place);
   settledPlaces.set(agentId, places);
 }
@@ -484,8 +488,12 @@ function nextSettledPlace(agentId: string, self: { at: number; order: number }):
   const first = places[index];
   if (!first) return null;
   let row = true;
-  for (let i = index; i < places.length && compare(places[i]!, first) === 0; i++) row &&= places[i]!.row;
-  return { at: first.at, order: first.order, row };
+  let stacked = true;
+  for (let i = index; i < places.length && compare(places[i]!, first) === 0; i++) {
+    row &&= places[i]!.row;
+    stacked &&= places[i]!.stacked;
+  }
+  return { at: first.at, order: first.order, row, stacked };
 }
 
 function noteSettled(agentId: string, entry: Entry): void {
@@ -685,14 +693,57 @@ export function viewCentre(view: unknown): number | null {
  * taking back its copies' gaps, or its merged members' gaps, is skipped for
  * the same reason: it takes back gaps it counts, not gaps it measured.
  */
+interface DomProbeNode {
+  closest?(selector: string): DomProbeNode | null;
+  compareDocumentPosition?(other: unknown): number;
+  contains?(other: unknown): boolean;
+  querySelectorAll?(selector: string): ArrayLike<DomProbeNode>;
+  getBoundingClientRect(): { height: number };
+}
+
+const DOM_FOLLOWING = 4;
+
+/**
+ * On web, skips row pairs separated by a visible host row or turn footer that
+ * the plugin did not register (an ordinary prompt, a collapsed turn summary,
+ * a completed turn footer, or an unclaimed item).
+ */
+function hasVisibleDomContentBetween(aboveView: unknown, belowView: unknown): boolean {
+  const above = aboveView as Partial<DomProbeNode> | null;
+  const below = belowView as Partial<DomProbeNode> | null;
+  if (typeof above?.closest !== "function" || typeof below?.closest !== "function" ||
+    typeof above.compareDocumentPosition !== "function") return false;
+  const aboveRow = above.closest("[data-history-row-id]");
+  const belowRow = below.closest("[data-history-row-id]");
+  const scope = above.closest('[data-testid="agent-chat-scroll"]');
+  if (!aboveRow || !belowRow || !scope || typeof scope.querySelectorAll !== "function") return false;
+  const between = (first: DomProbeNode, target: DomProbeNode, second: DomProbeNode) =>
+    target !== first && target !== second &&
+    !first.contains?.(target) && !second.contains?.(target) &&
+    ((first.compareDocumentPosition?.(target) ?? 0) & DOM_FOLLOWING) !== 0 &&
+    ((target.compareDocumentPosition?.(second) ?? 0) & DOM_FOLLOWING) !== 0;
+  for (const row of Array.from(scope.querySelectorAll("[data-history-row-id]"))) {
+    if (between(aboveRow, row, belowRow) && row.getBoundingClientRect().height > 1) return true;
+  }
+  for (const footer of Array.from(scope.querySelectorAll('[data-testid="turn-footer"]'))) {
+    if (between(above as DomProbeNode, footer, below as DomProbeNode) && footer.getBoundingClientRect().height > 1) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function probeRowGap(agentId: string): void {
   if (hostStacksRows() !== null) return;
   const timeline = timelines.get(agentId);
   if (!timeline) return;
   const placed: { entry: Entry; box: ViewBox }[] = [];
+  const nonStacked: Entry[] = [];
   for (const entry of timeline.entries) {
-    // A checklist takes back the gaps of its update's empty items, which it counts.
-    if (!entry.row || entry.checklist) continue;
+    if (!entry.stacked) {
+      nonStacked.push(entry);
+      continue;
+    }
     const box = entry.measure?.() ?? null;
     if (box !== null && box.height > 0) placed.push({ entry, box });
   }
@@ -705,6 +756,11 @@ export function probeRowGap(agentId: string): void {
     const call = above.entry.tool?.callId;
     if (above.entry.copiesBelow || (call !== undefined && call === below.entry.tool?.callId)) continue;
     if (mergesMembers(timeline, above.entry)) continue;
+    if (above.entry.takesEmptyGaps?.() || below.entry.takesEmptyGaps?.()) continue;
+    const first = compare(above.entry, below.entry) <= 0 ? above.entry : below.entry;
+    const second = first === above.entry ? below.entry : above.entry;
+    if (nonStacked.some((other) => compare(first, other) <= 0 && compare(other, second) <= 0)) continue;
+    if (hasVisibleDomContentBetween(above.entry.view?.(), below.entry.view?.())) continue;
     noteRowGap(below.box.top - (above.box.top + above.box.height));
     if (hostStacksRows() !== null) return;
   }
@@ -722,7 +778,14 @@ function queueRowGapProbe(agentId: string): void {
   publish();
 }
 
-/** For each sorted entry, whether the next strictly later position contains only rows. */
+/** Re-probes once layout gives previously zero-sized views real boxes, then detaches. */
+function useGapProbeLayout(agentId: string, enabled: boolean): (() => void) | undefined {
+  const known = useHostRowGapKnown();
+  const onLayout = useCallback(() => queueRowGapProbe(agentId), [agentId]);
+  return enabled && !known ? onLayout : undefined;
+}
+
+/** For each sorted entry, whether the next strictly later position contains only host-stacked rows. */
 function rowsBelow(ordered: readonly Entry[]): boolean[] {
   const rows = new Array<boolean>(ordered.length);
   let nextIsRow = false;
@@ -734,7 +797,7 @@ function rowsBelow(ordered: readonly Entry[]): boolean[] {
       nextIsRow = allRows;
       allRows = true;
     }
-    allRows = allRows && entry.row;
+    allRows = allRows && entry.stacked;
     rows[index] = nextIsRow;
   }
   return rows;
@@ -787,7 +850,7 @@ function toolNeighbours(ordered: readonly Entry[], measured: Map<Entry, ViewBox 
           beforeBoundary.delete(above.entry);
           // A timestamp tie alone does not prove adjacency across folded turns.
           const gap = box.top - above.box.top - above.box.height;
-          if (entry.row && unordered(above.entry, entry) && classifyRowGap(gap) === true) rowBelow[above.index] = true;
+          if (entry.stacked && above.entry.at === entry.at && classifyRowGap(gap) === true) rowBelow[above.index] = true;
         }
       }
       size = kept;
@@ -1042,8 +1105,10 @@ export function registerTimelineEntry(
   settledKey?: string,
   measure?: () => ViewBox | null,
   callId?: string,
+  view?: () => unknown,
 ): () => void {
-  const entry: Entry = { at, order: KIND_ORDER[kind], row: isRow(kind), sequence: sequence++, replyBoundary: kind === "replyBoundary", settledKey, callId, measure };
+  const row = isRow(kind);
+  const entry: Entry = { at, order: KIND_ORDER[kind], row, stacked: row, sequence: sequence++, replyBoundary: kind === "replyBoundary", settledKey, callId, measure, view };
   return addEntry(agentId, entry);
 }
 
@@ -1163,6 +1228,7 @@ export function useTimelineToolGroup(
   view?: RefObject<unknown>,
   followRowBelow = true,
   stamp: number = at,
+  stacked = true,
 ): {
   group: readonly ToolCallView[] | null;
   boundaryBelow: boolean;
@@ -1171,11 +1237,14 @@ export function useTimelineToolGroup(
   /** Hidden copies of the call right under this row, and the row's height then (`countCopiesBelow`). */
   copiesBelow: number;
   copiesBelowHeight: number;
+  probeLayout?: () => void;
 } {
+  const probeLayout = useGapProbeLayout(agentId, stacked);
   const entry = useMemo<Entry>(() => ({
     at,
     order: KIND_ORDER.tool,
     row: true,
+    stacked,
     sequence: sequence++,
     tool,
     settledKey: settled ? tool.callId : undefined,
@@ -1183,10 +1252,12 @@ export function useTimelineToolGroup(
     stamp,
     measure: view ? () => viewBox(view.current) : undefined,
     view: view ? () => view.current : undefined,
-  }), [agentId, at]);
+  }), [agentId, at, stacked]);
   const single = useMemo(() => [tool], [tool]);
   useLayoutEffect(() => addEntry(agentId, entry), [agentId, entry]);
-  useLayoutEffect(() => queueRowGapProbe(agentId), [agentId, entry]);
+  useLayoutEffect(() => {
+    if (stacked) queueRowGapProbe(agentId);
+  }, [agentId, entry, stacked]);
   useLayoutEffect(() => {
     const restamped = entry.stamp !== stamp;
     entry.stamp = stamp;
@@ -1252,7 +1323,7 @@ export function useTimelineToolGroup(
   const getCopiesHeight = useCallback(() => entry.copiesBelow?.height ?? 0, [entry]);
   const copiesBelow = useSyncExternalStore(subscribe, getCopies, getCopies);
   const copiesBelowHeight = useSyncExternalStore(subscribe, getCopiesHeight, getCopiesHeight);
-  return { group, anythingBelow: Boolean(below), boundaryBelow: below === "boundary", rowBelow, copiesBelow, copiesBelowHeight };
+  return { group, anythingBelow: Boolean(below), boundaryBelow: below === "boundary", rowBelow, copiesBelow, copiesBelowHeight, probeLayout };
 }
 
 /**
@@ -1267,16 +1338,23 @@ export function useChecklistBelow(
   at: number,
   view: RefObject<unknown>,
   followRowBelow = true,
-): { anythingBelow: boolean; rowBelow: boolean; boundaryBelow: boolean } {
+  takesEmptyGaps?: () => boolean,
+): { anythingBelow: boolean; rowBelow: boolean; boundaryBelow: boolean; probeLayout?: () => void } {
+  const probeLayout = useGapProbeLayout(agentId, true);
   const entry = useMemo<Entry>(() => ({
     at,
     order: KIND_ORDER.tool,
     row: true,
+    stacked: true,
     sequence: sequence++,
     checklist: true,
+    takesEmptyGaps,
     measure: () => viewBox(view.current),
+    view: () => view.current,
   }), [agentId, at, view]);
+  entry.takesEmptyGaps = takesEmptyGaps;
   useLayoutEffect(() => addEntry(agentId, entry), [agentId, entry]);
+  useLayoutEffect(() => queueRowGapProbe(agentId), [agentId, entry]);
   const subscribeEntry = useCallback((listener: () => void) => {
     (entry.groupListeners ??= new Set()).add(listener);
     return () => {
@@ -1295,13 +1373,14 @@ export function useChecklistBelow(
   const rowBelow = useSyncExternalStore(subscribeEntry, rowSnapshot, rowSnapshot);
   const boundaryBelow = useSyncExternalStore(subscribeEntry, getBoundaryBelow, getBoundaryBelow);
   const anythingBelow = useHasEntryAfter(agentId, at, "tool");
-  return { anythingBelow, rowBelow, boundaryBelow };
+  return { anythingBelow, rowBelow, boundaryBelow, probeLayout };
 }
 
 interface Position {
   at: number;
   order: number;
   row: boolean;
+  stacked: boolean;
 }
 
 interface TiesByKind {
@@ -1331,8 +1410,9 @@ function timelineLookup(timeline: AgentTimeline): TimelineLookup {
     const position = positions[positions.length - 1];
     if (position && compare(entry, position) === 0) {
       position.row = position.row && entry.row;
+      position.stacked = position.stacked && entry.stacked;
     } else {
-      positions.push({ at: entry.at, order: entry.order, row: entry.row });
+      positions.push({ at: entry.at, order: entry.order, row: entry.row, stacked: entry.stacked });
     }
   }
   const newest = new Map<number, TiesByKind>();
@@ -1362,27 +1442,28 @@ function timelineLookup(timeline: AgentTimeline): TimelineLookup {
 }
 
 /** A tool's completion can stamp it after a reply even when the host lays it above. */
-function renderedRowBelow(ordered: readonly Entry[], expected: Position, reply: ViewBox): boolean {
+function renderedRowBelow(ordered: readonly Entry[], expected: Position, anchor: ViewBox, useStacked = false): boolean {
+  const matches = (entry: Entry) => (useStacked ? entry.stacked : entry.row);
   const inColumn = (box: ViewBox | null | undefined): box is ViewBox =>
-    box != null && box.height > 0 && Math.abs(box.left - reply.left) <= 1 && Math.abs(box.width - reply.width) <= 1;
+    box != null && box.height > 0 && Math.abs(box.left - anchor.left) <= 1 && Math.abs(box.width - anchor.width) <= 1;
   const first = lowerBound(ordered.length, (i) => compare(ordered[i]!, expected) >= 0);
   let foundAbove = false;
   for (let i = first; i < ordered.length && compare(ordered[i]!, expected) === 0; i++) {
     const box = ordered[i]!.measure?.();
     if (!inColumn(box)) continue;
-    if (box.top >= reply.top) return true;
+    if (box.top >= anchor.top) return true;
     foundAbove = true;
   }
   if (!foundAbove) return true;
 
   // The timestamp order disagrees with the layout. Read the first visible
-  // neighbour in this column, skipping the reply itself and empty tool copies.
+  // neighbour in this column, skipping the anchor itself and empty tool copies.
   let nextTop = Infinity;
   let row = false;
   for (const entry of ordered) {
     const box = entry.measure?.();
-    if (!inColumn(box) || box.top <= reply.top || box.top > nextTop) continue;
-    row = box.top === nextTop ? row && entry.row : entry.row;
+    if (!inColumn(box) || box.top <= anchor.top || box.top > nextTop) continue;
+    row = box.top === nextTop ? row && matches(entry) : matches(entry);
     nextTop = box.top;
   }
   return row;
@@ -1391,25 +1472,44 @@ function renderedRowBelow(ordered: readonly Entry[], expected: Position, reply: 
 /**
  * True when the first item after this one is a tool, thought or todo row.
  * Items in the same place count only if every one of them is a row, and an
- * item whose place ties with this one is ambiguous and skipped. Nothing after
- * it (the reply is the newest, or the next row is not mounted) is false: the
- * gap stays.
+ * item whose place ties with this one is ambiguous and skipped unless its
+ * measured box sits directly below a host-stacked row. Nothing after it (the
+ * reply is the newest, or the next row is not mounted) is false: the gap stays.
  */
 export function nextEntryIsRow(agentId: string, at: number, kind: TimelineEntryKind, measure?: () => ViewBox | null): boolean {
   const self = { at, order: KIND_ORDER[kind] };
+  const useStacked = isRow(kind);
+  const timeline = timelines.get(agentId);
+  const lookup = timeline ? timelineLookup(timeline) : undefined;
+  let ownBox: ViewBox | null | undefined;
+  const getOwnBox = () => (ownBox === undefined ? (ownBox = measure?.() ?? null) : ownBox);
+  if (useStacked && lookup) {
+    const first = lowerBound(lookup.ordered.length, (i) => compare(lookup.ordered[i]!, self) >= 0);
+    // Only measure when at least two entries tie at this position.
+    if (first + 1 < lookup.ordered.length && compare(lookup.ordered[first + 1]!, self) === 0) {
+      const anchor = getOwnBox();
+      if (anchor && anchor.height > 0) {
+        for (let i = first; i < lookup.ordered.length && compare(lookup.ordered[i]!, self) === 0; i++) {
+          const entry = lookup.ordered[i]!;
+          if (!entry.stacked) continue;
+          const box = entry.measure?.();
+          if (!box || box.height <= 0 || box.top <= anchor.top || !sharesColumn(anchor, box)) continue;
+          if (classifyRowGap(box.top - anchor.top - anchor.height) === true) return true;
+        }
+      }
+    }
+  }
   // A complete item the list unmounted still comes next: judged by the
   // mounted items alone, a reply at the edge of the mounted window flipped
   // its gap, redrew and changed height every time its neighbour mounted or
   // unmounted while the reader scrolled.
   const remembered = nextSettledPlace(agentId, self);
-  const timeline = timelines.get(agentId);
-  const lookup = timeline ? timelineLookup(timeline) : undefined;
   const positions = lookup?.positions ?? [];
   const mounted = positions[lowerBound(positions.length, (i) => compare(positions[i]!, self) > 0)];
   const next = mounted && (!remembered || compare(mounted, remembered) <= 0) ? mounted : remembered;
-  if (!next?.row) return false;
-  const reply = measure?.();
-  return !reply || reply.height === 0 || !lookup || renderedRowBelow(lookup.ordered, next, reply);
+  if (!(useStacked ? next?.stacked : next?.row)) return false;
+  const anchor = getOwnBox();
+  return !anchor || anchor.height === 0 || !lookup || renderedRowBelow(lookup.ordered, next!, anchor, useStacked);
 }
 
 /**
@@ -1473,16 +1573,26 @@ export function useTimelineEntry(
   kind: TimelineEntryKind,
   settledKey?: string,
   view?: RefObject<unknown>,
-): void {
+): (() => void) | undefined {
+  const probeLayout = useGapProbeLayout(agentId, isRow(kind));
   // Before paint, so a reply that loses its gap to a row arriving below it
   // does not show the gap for a frame first.
   useLayoutEffect(
-    () => registerTimelineEntry(agentId, at, kind, settledKey, view ? () => viewBox(view.current) : undefined),
+    () => registerTimelineEntry(
+      agentId,
+      at,
+      kind,
+      settledKey,
+      view ? () => viewBox(view.current) : undefined,
+      undefined,
+      view ? () => view.current : undefined,
+    ),
     [agentId, at, kind, settledKey, view],
   );
   useLayoutEffect(() => {
     if (isRow(kind)) queueRowGapProbe(agentId);
   }, [agentId, at, kind, settledKey, view]);
+  return probeLayout;
 }
 
 /** Share the tool renderer's decision: a longer answer can itself be the visible copy. */
