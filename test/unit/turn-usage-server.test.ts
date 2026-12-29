@@ -335,6 +335,10 @@ describe("turn errors", () => {
       refresh.mockRejectedValueOnce(new Error("outside session scope"));
       await expect(read()).rejects.toThrow("outside session scope");
       expect(api).toHaveBeenCalledTimes(2);
+      api.mockRejectedValueOnce(new Error("workspace connection closed"));
+      const usage = await server.handlers.get("turns.usage")!({ agentId: "agent-a" },
+        { account: { permissions: ["workspace.read", "daemon.manage"] }, paseo: caller });
+      expect(usage).toMatchObject({ turns: [{ turnId: "turn-1", endedAt: 1000 }] });
     } finally {
       api.mockRestore();
     }

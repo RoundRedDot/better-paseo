@@ -2,7 +2,7 @@ import { useInsertionEffect, useMemo, useRef, useSyncExternalStore } from "react
 import type { PaseoApi } from "@getpaseo/client";
 import * as pluginClient from "@getpaseo/plugin/client";
 import type { HostScope, TaskHost, TaskHostBadge, TaskHostConnection } from "../model";
-import { markRemoteTasksApi, routeAgentsApi, useHostsCountSummary, useHostsTasks, useTaskCounts, type CountLanesSnapshot, type CountScope, type SidebarCounts, type TasksHandle, type TasksOptions } from "../data";
+import { markRemoteTasksApi, revokeRemoteTasksApi, routeAgentsApi, useHostsCountSummary, useHostsTasks, useTaskCounts, type CountLanesSnapshot, type CountScope, type SidebarCounts, type TasksHandle, type TasksOptions } from "../data";
 import { hostCalls, mergeHostCounts, mergeHosts, ownerOf, type CountHostPart, type HostPart } from "../data/all-hosts";
 import { freshRemoteApi, remoteApi } from "../data/remote-api";
 import { hostApi, setHostApi } from "../data/route-owner";
@@ -317,6 +317,7 @@ function observeAccess(api: AccountApi, listener: () => void) {
       }
       if (!watch || accessWatches.get(api) !== watch) return;
       const previous = watch.current;
+      if (previous && account !== previous.account) revokeRemoteTasksApi(previous.api);
       if (account === null) {
         if (!previous) return;
         watch.current = undefined;

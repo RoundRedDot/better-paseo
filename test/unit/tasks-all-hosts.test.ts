@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PaseoApi } from "@getpaseo/client";
 import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
-import { laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useHostsTasks, useTasks, type CountScope, type SidebarCounts, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
+import { holdTasks, releaseTasksHolds, laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useHostsTasks, useTasks, type CountScope, type SidebarCounts, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
 import { setHostsApiForTests, useAllHostsBoard, useAllHostsCounts, type AllHostsBoard, type ConfiguredHost } from "../../client/tasks/board/all-hosts";
 import { canWriteBoard, setBoardAccess } from "../../client/tasks/board/access";
 import { resetHostBadgesForTests, setRegistryReaderForTests } from "../../client/tasks/board/host-badges";
@@ -668,7 +668,7 @@ describe("useAllHostsBoard", () => {
   const agent = (id: string) => makeAgent({ id, workspaceId: "ws", status: "running", lastUserMessageAt: recent(1_000), updatedAt: recent(1_000), activeTurn: { turnId: "t", startedAt: recent(1_000) } } as never);
   const space = () => makeWorkspace({ id: "ws", projectId: "project-id", projectDisplayName: "Project", name: "project" });
 
-  async function mount(on: boolean, access?: { status(): Promise<unknown> }, extra?: PaseoApi) {
+  async function mount(on: boolean, access?: { status(): Promise<unknown> }, extra?: PaseoApi, linger?: (api: PaseoApi) => void) {
     const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
     const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
     if (access) Object.assign(remote.paseo, { access });
@@ -689,7 +689,7 @@ describe("useAllHostsBoard", () => {
     let current!: AllHostsBoard;
     function Probe(props: { on: boolean }) {
       const tasks = useTasks(own.paseo, OPTIONS);
-      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, props.on ? null : { own: true, remote: [] });
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, props.on ? null : { own: true, remote: [] }, linger);
       return null;
     }
     let renderer!: TestRenderer.ReactTestRenderer;
@@ -804,7 +804,7 @@ describe("useAllHostsBoard", () => {
   it("removes a remote from the board on read revocation and reloads on a new grant", async () => {
     const status = vi.fn(async () => ({ currentAccount: { id: "test", permissions: ["workspace.read"] } }));
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    const mounted = await mount(true, { status });
+    const mounted = await mount(true, { status }, undefined, (api) => holdTasks(api, "linger", 30_000));
     try {
       const visible = () => mounted.current.tasks.byId.has("studio-1");
       expect(visible()).toBe(true);
@@ -812,6 +812,7 @@ describe("useAllHostsBoard", () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
       await mounted.settle();
       expect(visible()).toBe(false);
+      expect(mounted.remote.openSubscriptions()).toBe(0);
       mounted.connection.status = "offline";
       await mounted.set(true);
       expect(visible()).toBe(false);
@@ -823,6 +824,7 @@ describe("useAllHostsBoard", () => {
       expect(visible()).toBe(true);
     } finally {
       await mounted.unmount();
+      releaseTasksHolds();
       setHostsApiForTests(null);
       vi.useRealTimers();
     }

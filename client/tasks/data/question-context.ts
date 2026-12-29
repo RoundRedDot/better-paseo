@@ -59,24 +59,29 @@ function anchorIndex(rows: readonly Row[], permission: Pick<TaskPermission, "cal
  * ends the turn.
  */
 export function questionContextText(rows: readonly Row[], permission: Pick<TaskPermission, "callId" | "name">): Extract<QuestionContext, { state: "ready" }> | null {
-  const anchor = anchorIndex(rows, permission);
+  return scanContext(rows, anchorIndex(rows, permission)).value;
+}
+
+function scanContext(rows: readonly Row[], anchor: number) {
+  let complete = false;
   const parts: string[] = [];
   let timestamp: string | undefined;
   for (let index = anchor - 1; index >= 0; index -= 1) {
     const { item, timestamp: at } = rows[index]!;
-    if (item.type === "user_message") break;
+    // A user starts the turn. A tool before a run of text ends that run.
+    if (item.type === "user_message" || (parts.length && item.type === "tool_call")) {
+      complete = true;
+      break;
+    }
     if (item.type === "assistant_message") {
       const text = trimRules(item.text ?? "");
       if (!text || isAssistantPlaceholder(text)) continue;
       parts.unshift(text);
       timestamp ??= at;
-      continue;
     }
-    // Reasoning and progress notes sit inside a run of text; a tool call ends one.
-    if (parts.length && item.type === "tool_call") break;
   }
-  if (!parts.length) return null;
-  return { state: "ready", text: parts.join("\n\n"), ...(timestamp !== undefined ? { timestamp } : {}) };
+  const value = parts.length ? { state: "ready" as const, text: parts.join("\n\n"), ...(timestamp !== undefined ? { timestamp } : {}) } : null;
+  return { complete, value };
 }
 
 /**
@@ -120,7 +125,7 @@ export function createQuestionContextStore(api: Api) {
         if (anchor < 0) return false;
         const row: Row | undefined = page.entries[anchor];
         if (permission.callId && row?.item.callId !== permission.callId) return false;
-        return page.entries.slice(0, anchor).some(({ item }) => item.type === "user_message");
+        return scanContext(page.entries, anchor).complete;
       })
         .then((page) => land(page.error || page.historyFailed ? { state: "error" } : questionContextText(page.entries, permission) ?? { state: "none" }))
         .catch(() => land({ state: "error" }));

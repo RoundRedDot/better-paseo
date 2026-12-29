@@ -1492,6 +1492,14 @@ export function resetTaskStores(): void {
 }
 /** Daemons of other hosts (`getPaseoClient`), read for the all-hosts board without this plugin's server. */
 const remoteApis = new WeakSet<PaseoApi>();
+const revokedApis = new WeakSet<PaseoApi>();
+
+// Re-grants always get a fresh API. An old board's cleanup must not keep
+// the revoked one warm, including a hold taken before revocation.
+export function revokeRemoteTasksApi(api: PaseoApi): void {
+  revokedApis.add(api);
+  stores.get(api)?.dropHolds();
+}
 /** An API that routes agent handles by host (`routeAgentsApi`), to the board's own API whose store it shares. */
 const routeBase = new WeakMap<PaseoApi, PaseoApi>();
 
@@ -6451,7 +6459,7 @@ export function setTasksArchivedLane(paseo: PaseoApi, on: boolean): void {
  * nothing.
  */
 export function holdTasks(paseo: PaseoApi, reason: TasksHoldReason, ms: number | null): void {
-  getStore(paseo).hold(reason, ms);
+  if (!revokedApis.has(baseApi(paseo))) getStore(paseo).hold(reason, ms);
 }
 
 /**

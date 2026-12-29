@@ -90,9 +90,9 @@ describe("question context", () => {
   });
 });
 
-it.each([false, true])("stops at the user message even when earlier history would fail (split: %s)", async (split) => {
+it.each([[false, user("Ask")], [true, user("Ask")], [false, tool("Read", "prior")], [true, tool("Read", "prior")]] as const)("stops at a complete context before a history error (split: %s, boundary: %j)", async (split, boundary) => {
   const refetch = vi.fn().mockRejectedValue(new Error("older history unavailable"));
-  const first = [user("Ask"), say("Plan")];
+  const first = [boundary, say("Plan")];
   const anchor = tool(codex.name, codex.callId);
   refetch.mockResolvedValueOnce({ entries: split ? [anchor] : [...first, anchor], hasOlder: true, startCursor: { seq: 3 } });
   if (split) refetch.mockResolvedValueOnce({ entries: first, hasOlder: true, startCursor: { seq: 1 } });

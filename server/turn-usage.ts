@@ -1,4 +1,4 @@
-import { callerAgent, projectlessAgent, requireTaskRead } from "./tasks/access";
+import { projectlessAgent, requireTaskRead } from "./tasks/access";
 import { sessionHomes } from "./session-home";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -219,12 +219,14 @@ export function registerTurnUsageServer(
   server.handle(turnUsageRpc, async ({ agentId, since }, context) => {
     const scoped = requireTaskRead(context);
     const { paseo } = context;
-    const current = scoped && await callerAgent(paseo, agentId);
+    const current = scoped ? await paseo.agents.ref(agentId).refresh() : null;
     await ending.get(agentId);
     const turns = (await ledger.read(agentId)).filter((turn) => since === undefined || turn.endedAt >= since);
     let recovered: SessionTurnModel[] | undefined;
     try {
-      const refreshed = current ? current.source : await withWorkspaceApi(paseo, (api) => api.agents.ref(agentId).refresh());
+      const refreshed = scoped
+        ? current ?? (await projectlessAgent(paseo, agentId)).source
+        : await withWorkspaceApi(paseo, (api) => api.agents.ref(agentId).refresh());
       if (refreshed?.agent) {
         const read = await sessionModels.read(refreshed.agent, since);
         if (read.length) recovered = read;
