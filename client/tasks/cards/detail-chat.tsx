@@ -25,6 +25,30 @@ export function chatTarget(card: TaskCard, boardHost?: string) {
   return card.host?.id ?? boardHost;
 }
 
+const fields = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
+
+/** Escape blurs text editors, but an input can also be a checkbox or radio. */
+export function isChatEditor(active: HTMLElement): boolean {
+  if (active.tagName !== "INPUT") return active.tagName === "TEXTAREA" || active.isContentEditable;
+  return ["text", "search", "email", "tel", "url", "password"].includes((active as HTMLInputElement).type || "text");
+}
+
+/** AgentChat owns these controls. The board's Messages and Open buttons are its siblings. */
+export function isChatControl(element: HTMLElement | null): boolean {
+  const chat = element?.closest?.('[data-testid="detail-chat"]');
+  if (!element || !chat) return false;
+  const control = element.closest(
+    `${fields}, button, a[href], summary, ` +
+    '[role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"], [role="combobox"], ' +
+    '[role="slider"], [role="option"], [role="listbox"], [role="menuitem"], [role="tab"]',
+  );
+  if (element.isContentEditable || (control && chat.contains(control))) return true;
+  // RN Web Pressables can be tabbable without a role. The timeline itself isn't a control.
+  const pressable = element.closest<HTMLElement>("[tabindex]");
+  return !!pressable && pressable.tabIndex >= 0 && pressable !== chat && chat.contains(pressable)
+    && !pressable.matches('[data-testid="agent-chat-scroll"]');
+}
+
 interface LinkProps {
   label: string;
   tip: string;
@@ -112,15 +136,24 @@ export function DetailChat(props: {
     onKeyDown(event: React.KeyboardEvent<HTMLElement>) {
       if (event.key !== "Backspace" || event.defaultPrevented || event.nativeEvent.isComposing || event.repeat) return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      const target = event.target as HTMLElement;
-      if (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']")) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.isContentEditable || target?.closest?.(fields) || isChatControl(target)) return;
       event.preventDefault();
       event.stopPropagation();
       onBack();
     },
   } : {};
+  const requestClose = () => {
+    // RN Web requests close on Escape keyup; native hardware Back still closes the chat.
+    const active = Platform.OS === "web" && typeof document !== "undefined" ? document.activeElement as HTMLElement | null : null;
+    if (active && isChatControl(active)) {
+      if (isChatEditor(active)) active.blur();
+      return;
+    }
+    onBack();
+  };
   return (
-    <Modal {...backKey} visible statusBarTranslucent animationType="slide" onRequestClose={onBack} testID="detail-chat-modal">
+    <Modal {...backKey} visible statusBarTranslucent animationType="slide" onRequestClose={requestClose} testID="detail-chat-modal">
       {Platform.OS === "ios" ? (
         <IosChatFrame backgroundColor={tokens.card.background}>{framed}</IosChatFrame>
       ) : (
