@@ -453,12 +453,11 @@ export function useBoard(
     const card = acting.current.own.byId.get(agentId);
     return card !== undefined && hostKeyOf(card) === null && (turnRunning(card) || card.lane === "needs_input");
   }, []);
-  // Stop is the board's own host's alone (another host's card has none): a task, and each subtask under it, only as this host's card.
   // Read from the board on screen (`acting`): a render React has yet to commit, or drops, may show another host's task under the id.
-  const stop = useStopControl({ cardById: (id) => {
-    const card = acting.current.availability.tasks.byId.get(id);
-    return card && hostKeyOf(card) === null ? card : undefined;
-  }, isActive, toast });
+  const stop = useStopControl({
+    cardById: (id, host) => cardOnHost(acting.current.availability.tasks, id, host ?? null),
+    isActive, toast,
+  });
   // The own task, read in the own host's store on screen (`acting`), on the board or left out by the host filter since the press.
   const isReadable = useCallback((pressed: TaskCard) => {
     const own = acting.current.own;
@@ -932,8 +931,9 @@ export function useBoard(
         handlers.current?.reveal(agentId, via, scope);
       },
       // No CLI on the daemon's machine (`tasks.capabilities`): no Stop on any card.
-      // Stop and the marks go through this plugin's server: never for another host's card.
+      // Remote stops use the owning client's API independently of the local CLI.
       onStop: stopAvailable ? (card, stopOptions) => { if (!remoteCard(card)) latest.current.stop.press(card, stopOptions); } : undefined,
+      onRemoteStop: (card, options) => { if (remoteCard(card)) latest.current.stop.press(card, options); },
       onCancelStop: (agentId) => latest.current.stop.cancel(agentId),
       // The server cannot reach the daemon itself: no Mark read either.
       onRead: readAvailable ? pressRead : undefined,

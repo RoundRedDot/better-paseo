@@ -2607,12 +2607,18 @@ describe("TaskCardView host pill (all-hosts board)", () => {
     expect(hostByTestId(hostByTestId(tree.root, "task-card-meta"), "task-card-host")).toBeDefined();
   });
 
-  it("drops Stop and Mark read from another host's card, and keeps them on the own host's", async () => {
+  it("only offers a remote Stop callback on another host and keeps Mark read local", async () => {
     const running = { ...sample("sample-running"), stoppable: true };
     const own = await render(cardElement({ ...running, host: OWN }, { onStop: () => {} }));
     expect(own.root.findAll((node) => node.props.testID === "task-card-stop")).not.toHaveLength(0);
     const remote = await render(cardElement({ ...running, host: STUDIO }, { onStop: () => {} }));
     expect(remote.root.findAll((node) => node.props.testID === "task-card-stop")).toHaveLength(0);
+    const onRemoteStop = vi.fn();
+    const target = { ...running, host: STUDIO };
+    const writable = await render(cardElement(target, { onRemoteStop }));
+    const stop = hostByTestId(writable.root, "task-card-stop");
+    act(() => stop.find((node) => typeof node.props.onPress === "function").props.onPress());
+    expect(onRemoteStop).toHaveBeenCalledWith(target, expect.objectContaining({ withChildren: false }));
     const unread = { ...sample("sample-unread"), readable: true };
     const ownRead = await render(cardElement({ ...unread, host: OWN }, { onRead: () => {} }));
     expect(ownRead.root.findAll((node) => node.props.testID === "task-card-read")).not.toHaveLength(0);

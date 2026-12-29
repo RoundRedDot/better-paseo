@@ -578,7 +578,7 @@ export function DesktopBoard(props: {
     }
     if (result.effect === "cancel") {
       for (const id of LANE_ORDER) {
-        for (const card of now.board.lanes[id].cards) if (now.board.stop.phase(card.id) === "confirming") now.board.stop.cancel(card.id);
+        for (const card of now.board.lanes[id].cards) if (now.board.stop.phase(taskKey(card)) === "confirming") now.board.stop.cancel(taskKey(card));
       }
     }
     return true;

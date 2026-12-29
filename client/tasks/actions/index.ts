@@ -6,13 +6,13 @@ import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState, 
 import { Alert, Platform } from "react-native";
 import { ownsBoard } from "../board/access";
 import { tasksArchiveSubagentRpc, tasksCapabilitiesRpc, tasksReadRpc, tasksReadSubagentRpc, tasksStopRpc, tasksStoppedRpc, tasksUnarchiveRpc, tasksUnarchiveSubagentRpc, tasksUnreadRpc, tasksUnreadSubagentRpc } from "../../../shared/tasks-rpc";
-import { readKey, taskKeyOn, type TaskCard, type TaskPermission, type TaskPermissionAction } from "../model";
+import { readKey, remoteCard, taskKey, taskKeyOn, type TaskCard, type TaskPermission, type TaskPermissionAction } from "../model";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
 import { remoteText } from "../../i18n/overlay";
 import { confirmDialog } from "../../components/confirm-dialog";
 import { activeStopChildren, stopTargets } from "./stop-targets";
 import { archiveScope, type ArchiveScope } from "./archive-scope";
-import { ownerApi } from "../data/route-owner";
+import { ownerApi, remoteCancel } from "../data/route-owner";
 
 /** One permission button the card draws. `open` jumps to the tab instead of answering. */
 export interface PermissionButton {
@@ -334,7 +334,7 @@ function stillRunningMessage(count: number, language: TasksLanguage): string {
  * and loses its "Stopped manually" marker.
  */
 export function useStopControl(options: {
-  cardById(agentId: string): TaskCard | undefined;
+  cardById(agentId: string, hostId?: string): TaskCard | undefined;
   isActive?: (agentId: string) => boolean;
   /** Where the failures are said; the host's toast unless given (the phone board says them at its bottom). */
   toast?: Pick<ReturnType<typeof useToast>, "error">;
@@ -507,30 +507,52 @@ export function useStopControl(options: {
   }, [addStoppedIds, clearTimer, settle, updatePhase]);
 
   const press = useCallback((given: TaskCard, stopOptions?: { withChildren?: boolean; dialog?: boolean }) => {
-    if (!available) return;
-    const card = cardByIdRef.current(given.id);
-    if (!card) return;
-    const agentId = card.id;
-    const currentPhase = phasesRef.current[agentId] ?? "idle";
+    const host = remoteCard(given) ? given.host : undefined;
+    if (!host && !available) return;
+    const card = cardByIdRef.current(given.id, host?.id);
+    if (!card || taskKey(card) !== taskKey(given)) return;
+    const key = taskKey(card);
+    const currentPhase = phasesRef.current[key] ?? "idle";
     if (currentPhase === "stopping" || askingRef.current) return;
     // A second press confirms the original scope, even if the card's own turn ended meanwhile.
-    const confirmation = currentPhase === "confirming" && stopOptions?.dialog !== true ? timersRef.current.get(agentId) : undefined;
-    const withChildren = confirmation ? confirmation.withChildren : stopOptions?.withChildren === true;
-    const agentIds = stopTargets(card, withChildren, cardByIdRef.current).filter((id) => confirmation?.self !== false || id !== agentId);
+    const confirmation = currentPhase === "confirming" && stopOptions?.dialog !== true ? timersRef.current.get(key) : undefined;
+    const withChildren = !host && (confirmation ? confirmation.withChildren : stopOptions?.withChildren === true);
+    const agentIds = stopTargets(card, withChildren, cardByIdRef.current).filter((id) => confirmation?.self !== false || id !== card.id);
     if (agentIds.length === 0) {
-      cancel(agentId);
+      cancel(key);
       if (withChildren && activeStopChildren(card).length > 0) {
         toastRef.current.error(languageRef.current === "zh" ? "没有可停止的任务或子任务" : "No stoppable tasks or subtasks");
       }
       return;
     }
 
+    const submit = () => {
+      if (!host) return run(card.id, agentIds);
+      clearTimer(key);
+      const current = cardByIdRef.current(card.id, host.id);
+      const cancelTurn = current?.host === host && current.stoppable && current.lane === "running"
+        ? remoteCancel(host, card.id) : undefined;
+      if (!cancelTurn) {
+        updatePhase(key, "idle");
+        toastRef.current.error(languageRef.current === "zh" ? "远程任务已无法停止" : "Remote task is no longer stoppable");
+        return;
+      }
+      updatePhase(key, "stopping");
+      void cancelTurn().catch((error: unknown) => {
+        if (!mountedRef.current) return;
+        const detail = shortError(error);
+        toastRef.current.error(languageRef.current === "zh" ? `停止任务失败：${detail}` : `Could not stop task: ${detail}`);
+      }).finally(() => {
+        if (mountedRef.current) updatePhase(key, "idle");
+      });
+    };
+
     if (Platform.OS !== "web" || stopOptions?.dialog === true) {
       askingRef.current = true;
       const close = () => {
         askingRef.current = false;
       };
-      const self = agentIds.includes(agentId);
+      const self = agentIds.includes(card.id);
       const text = stopDialogText(card, { self, children: agentIds.length - Number(self) }, languageRef.current);
       if (Platform.OS === "web") {
         // Electron's native dialog, else the browser's confirm: as Paseo asks before it archives.
@@ -538,7 +560,7 @@ export function useStopControl(options: {
           .catch(() => false)
           .then((yes) => {
             close();
-            if (yes && mountedRef.current) run(agentId, agentIds);
+            if (yes && mountedRef.current) submit();
           });
         return;
       }
@@ -546,24 +568,24 @@ export function useStopControl(options: {
         { text: text.cancel, style: "cancel", onPress: close },
         { text: text.confirm, style: "destructive", onPress: () => {
           close();
-          if (mountedRef.current) run(agentId, agentIds);
+          if (mountedRef.current) submit();
         } },
       ], { cancelable: true, onDismiss: close });
       return;
     }
 
     if (currentPhase !== "confirming") {
-      clearTimer(agentId);
-      updatePhase(agentId, "confirming");
+      clearTimer(key);
+      updatePhase(key, "confirming");
       const timer = setTimeout(() => {
-        timersRef.current.delete(agentId);
-        if (phasesRef.current[agentId] === "confirming") updatePhase(agentId, "idle");
+        timersRef.current.delete(key);
+        if (phasesRef.current[key] === "confirming") updatePhase(key, "idle");
       }, CONFIRMATION_MS);
-      timersRef.current.set(agentId, { timer, withChildren, self: card.stoppable });
+      timersRef.current.set(key, { timer, withChildren, self: card.stoppable });
       return;
     }
 
-    run(agentId, agentIds);
+    submit();
   }, [available, cancel, clearTimer, run, updatePhase]);
 
   // One object until something in it changes: the lanes' lists take it as `extraData`.

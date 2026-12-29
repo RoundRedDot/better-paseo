@@ -32,6 +32,14 @@ export function hostApi(host: TaskHost): PaseoApi | undefined {
   return hostApis.get(host);
 }
 
+/** Only the client registered for this exact host may cancel its turn. */
+export function remoteCancel(host: TaskHost, id: string): (() => Promise<void>) | undefined {
+  if (host.local || !host.online || host.writable === false) return;
+  const agent = hostApi(host)?.agents.ref(id);
+  if (!agent || !("cancel" in agent) || typeof agent.cancel !== "function") return;
+  return agent.cancel.bind(agent);
+}
+
 /**
  * The API of the daemon that runs a card's agent, from the card itself: the
  * host it carries names its daemon, so a card drawn in this render reads and

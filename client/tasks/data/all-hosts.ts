@@ -1,3 +1,4 @@
+import { remoteCancel } from "./route-owner";
 import { labelKey } from "../label-colors";
 import { LANE_ORDER, hostKeyOf, type BoardCounts, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskLabel } from "../model";
 import { laneCompare, subagentCardsOf, summarizeCountLanes, type CountLanesSnapshot, type CountScope, type SidebarCounts, type TasksHandle, type TasksRefreshResult, type WorkspaceOption } from "./index";
@@ -34,15 +35,19 @@ export function cardOnHost(tasks: Pick<TasksHandle, "byId" | "cardOn">, agentId:
 const tagged = new WeakMap<TaskCard, { host: TaskHost; card: TaskCard }>();
 
 /**
- * The card with its host. Another host's card has no Stop and no Mark read:
- * both go through this plugin's server, which only knows its own daemon.
+ * Another host can cancel its own running turn. Read marks stay local.
  * Kept by identity while the card and the host hold, so a snapshot that left
  * a card alone draws it again as the same object.
  */
 export function tagHost(card: TaskCard, host: TaskHost): TaskCard {
   const hit = tagged.get(card);
   if (hit && hit.host === host) return hit.card;
-  const next: TaskCard = host.local ? { ...card, host } : { ...card, host, stoppable: false, readable: false, location: keyedOn(card.location, host) };
+  const next: TaskCard = host.local ? { ...card, host } : {
+    ...card, host,
+    stoppable: card.stoppable && card.lane === "running" && !card.subagent && !!remoteCancel(host, card.id),
+    readable: false,
+    location: keyedOn(card.location, host),
+  };
   tagged.set(card, { host, card: next });
   return next;
 }

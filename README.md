@@ -826,7 +826,7 @@ panels close on a tap outside them, and Android's back button closes any form.
 
 Open **Tasks** from the sidebar or Command Center. Use the host filter to choose which hosts
 to view together. On a multi-host board, each card and its details identify the host.
-Remote cards omit **Stop**, **Mark as read**, **Keep unread** and automatic title updates.
+When a remote host is online and writable and the client supports cancellation, **Stop** on the card or in details stops only that running task. Subtasks keep running. Remote cards omit **Mark as read**, **Keep unread** and automatic title updates.
 When a host goes offline, its cards show the last known state.
 
 The board groups tasks by state: **waiting** (oldest wait first), **running** (longest first),

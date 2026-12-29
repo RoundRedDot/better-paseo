@@ -30,14 +30,13 @@ import { ActionPressable } from "../cards/action-pressable";
 import { LANE_STATUS, hostKeyOf, isHistoryLane, readKey, remoteCard, searchMessageKey, taskKey, turnRunning, type TaskHost, type LaneId, type LaneModel, type TaskCard } from "../model";
 
 
-import { activeStopChildren } from "../actions/stop-targets";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { findHostHorizontalScroll } from "../../ui/host-horizontal-scroll";
 import { HAIRLINE, MOTION, boardPalette } from "./board-style";
 import { selectedCard, selectionReady, useSelectionGone } from "./selected-card";
 import { BoardEmptyState } from "./empty-state";
-import { BoardNoticeBanner, CardCell, HoverPressable, NewCardsDot, NewCardsPill, RollingCount, RoundButton, LaneFilterHint, LoadMoreRow, SkeletonCard, WindowSegments, laneHue, useBreathing, useFreshIds } from "./board-parts";
+import { detailStop, BoardNoticeBanner, CardCell, HoverPressable, NewCardsDot, NewCardsPill, RollingCount, RoundButton, LaneFilterHint, LoadMoreRow, SkeletonCard, WindowSegments, laneHue, useBreathing, useFreshIds } from "./board-parts";
 import { liftStyle, surfaceLift } from "../cards/surface-lift";
 import { pillDirection, useSeenCards, useTrackNewCards, useUnseenCards, useUnseenLanes } from "./new-cards";
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
@@ -284,6 +283,7 @@ export function PhoneBoard(props: {
       onReveal: guard(base.onReveal),
       // Absent without the host's CLI: a guarded no-op would still draw Stop on every card.
       onStop: base.onStop ? guard(base.onStop) : undefined,
+      onRemoteStop: base.onRemoteStop ? guard(base.onRemoteStop) : undefined,
       onCancelStop: base.onCancelStop,
       onRead: base.onRead ? guard(base.onRead) : undefined,
       onUnread: base.onUnread ? guard(base.onUnread) : undefined,
@@ -760,10 +760,8 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
     const next = delta < 0 ? props.previousId : props.nextId;
     if (next) props.onShow(next, delta < 0 ? props.previousHost : props.nextHost, delta < 0 ? props.previousSubagentParentId : props.nextSubagentParentId);
   };
-  // Another host's card: Stop and the marks go through this plugin's server, which does not know it.
   const local = !remoteCard(card);
-  const stopAvailable = local && !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
-  const stop = stopAvailable ? { phase: board.stop.phase(card.id), onPress: () => board.callbacks.onStop?.(card, { withChildren: !card.stoppable }) } : null;
+  const stop = detailStop(board, card);
   const onPermission = (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button);
   // Whether the card's content runs under the action bar: only the bar draws again when it changes.
   const noteEdge = useCallback((under: boolean) => props.edge.set({ headerUnderBar: under }), [props.edge]);
@@ -841,10 +839,8 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
 
 function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" | "theme" | "onOpen" | "edge" | "chat">) {
   const { card, board, theme } = props;
-  // Another host's card: Stop and the marks go through this plugin's server, which does not know it.
   const local = !remoteCard(card);
-  const stopAvailable = local && !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
-  const stop = stopAvailable ? { phase: board.stop.phase(card.id), onPress: () => board.callbacks.onStop?.(card, { withChildren: !card.stoppable }) } : null;
+  const stop = detailStop(board, card);
   const onPermission = (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button);
   return <EdgeActionBar
         chrome={props.edge}

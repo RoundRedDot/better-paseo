@@ -6,6 +6,7 @@ import type { TaskCard } from "../model";
  * is not a target either.
  */
 export function activeStopChildren(card: TaskCard) {
+  if (card.host && !card.host.local) return [];
   return card.children.filter((child) => child.kind !== "provider" && child.stopless !== true && (child.status === "running" || child.status === "needs_input"));
 }
 

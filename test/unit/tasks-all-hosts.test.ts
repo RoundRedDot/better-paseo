@@ -10,7 +10,7 @@ import { canWriteBoard, setBoardAccess } from "../../client/tasks/board/access";
 import { resetHostBadgesForTests, setRegistryReaderForTests } from "../../client/tasks/board/host-badges";
 import { useSearchHistory } from "../../client/tasks/board/search-history";
 import { remoteApi } from "../../client/tasks/data/remote-api";
-import { cardApi } from "../../client/tasks/data/route-owner";
+import { cardApi, setHostApi } from "../../client/tasks/data/route-owner";
 import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
 import "./helpers/quiet-renderer";
 import { projectViewKey, type ProjectIconLocation } from "../../client/tasks/cards/project-icon";
@@ -67,6 +67,19 @@ describe("tagHost", () => {
     // A host that went offline is a new host object: the card is drawn again.
     const offline = { ...STUDIO, online: false };
     expect(tagHost(card, offline)).not.toBe(tagged);
+  });
+
+  it("allows only an online writable host with cancel to stop a remote turn", () => {
+    const card = sampleCards(NOW).find((candidate) => candidate.id === "sample-running")!;
+    const legacy = { ...STUDIO };
+    setHostApi(legacy, remoteApi(createFakePaseo({ agents: [] }).paseo));
+    expect(tagHost(card, legacy).stoppable).toBe(false);
+    const api = remoteApi({ agents: { ref: () => ({ cancel: vi.fn() }) } } as unknown as PaseoApi);
+    for (const host of [{ ...STUDIO }, { ...STUDIO, online: false }, { ...STUDIO, writable: false }]) {
+      setHostApi(host, api);
+      expect(tagHost(card, host).stoppable).toBe(host.online && host.writable !== false);
+      expect(tagHost({ ...card, stoppable: false }, host).stoppable).toBe(false);
+    }
   });
 
   it("takes Stop and Mark read off another host's card, and keeps them on the board's own", () => {
@@ -671,6 +684,7 @@ describe("useAllHostsBoard", () => {
   async function mount(on: boolean, access?: { status(): Promise<unknown> }, extra?: PaseoApi, linger?: (api: PaseoApi) => void) {
     const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
     const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    const remoteRef = vi.spyOn(remote.paseo.agents, "ref");
     if (access) Object.assign(remote.paseo, { access });
     const extraHost = { serverId: "extra", label: "Extra", status: "online" };
     const hosts = [
@@ -708,6 +722,7 @@ describe("useAllHostsBoard", () => {
     return {
       own,
       remote,
+      remoteRef,
       get current() { return current; },
       settle,
       connection: hosts[1]!, extraHost,
@@ -885,7 +900,7 @@ describe("useAllHostsBoard", () => {
       const asked = lastTurns.mock.calls.flatMap((call) => (call as unknown as [string[]])[0]);
       expect(asked).not.toContain("studio-1");
       // An action on a card reaches the host that runs it.
-      const remoteRef = vi.spyOn(mounted.remote.paseo.agents, "ref");
+      const remoteRef = mounted.remoteRef.mockClear();
       const ownRef = vi.spyOn(mounted.own.paseo.agents, "ref");
       mounted.current.paseo.agents.ref("studio-1");
       mounted.current.paseo.agents.ref("own-1");
@@ -1077,6 +1092,7 @@ describe("useAllHostsBoard over time", () => {
     const studio = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
     let studioNow = studio;
     const laptop = createFakePaseo({ agents: [agent("laptop-1")], workspaces: [space()] });
+    const studioRef = vi.spyOn(studio.paseo.agents, "ref");
     setHostsApiForTests({
       useHosts: () => [
         { serverId: "own", label: "This Mac", status: "online" },
@@ -1102,7 +1118,7 @@ describe("useAllHostsBoard over time", () => {
       await settle();
       expect([...current.tasks.byId.keys()].sort()).toEqual(["laptop-1", "own-1"]);
       expect(current.paseo).not.toBe(first.paseo);
-      const studioRef = vi.spyOn(studio.paseo.agents, "ref");
+      studioRef.mockClear();
       const ownRef = vi.spyOn(own.paseo.agents, "ref");
       first.paseo.agents.ref("studio-1");
       expect(studioRef).toHaveBeenCalledWith("studio-1");
@@ -1130,6 +1146,7 @@ describe("useAllHostsBoard over time", () => {
   it("keeps a read under way on the host it started on when the own host joins the board", async () => {
     const own = createFakePaseo({ agents: [agent("shared")], workspaces: [space()] });
     const studio = createFakePaseo({ agents: [agent("shared")], workspaces: [space()] });
+    const studioRef = vi.spyOn(studio.paseo.agents, "ref");
     setHostsApiForTests({ useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }], getPaseoClient: () => studio.paseo });
     let current!: AllHostsBoard;
     function Probe(props: { own: boolean }) {
@@ -1146,7 +1163,7 @@ describe("useAllHostsBoard over time", () => {
       await act(async () => { renderer.update(React.createElement(Probe, { own: true })); });
       await settle();
       expect(current.tasks.byId.get("shared")!.host!.id).toBe("own");
-      const studioRef = vi.spyOn(studio.paseo.agents, "ref");
+      studioRef.mockClear();
       const ownRef = vi.spyOn(own.paseo.agents, "ref");
       first.paseo.agents.ref("shared");
       expect(studioRef).toHaveBeenCalledWith("shared");
@@ -1382,6 +1399,7 @@ describe("useAllHostsBoard and the cards it draws", () => {
     const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
     const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
     let studio = { serverId: "studio", label: "Studio", status: "online" };
+    const remoteRef = vi.spyOn(remote.paseo.agents, "ref");
     setHostsApiForTests({
       useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, studio],
       getPaseoClient: (serverId) => {
@@ -1414,7 +1432,7 @@ describe("useAllHostsBoard and the cards it draws", () => {
       expect(back).not.toBe(away);
       expect(current.paseo).toBe(board);
       // Still that host's daemon.
-      const remoteRef = vi.spyOn(remote.paseo.agents, "ref");
+      remoteRef.mockClear();
       back.agents.ref("studio-1");
       expect(remoteRef).toHaveBeenCalledWith("studio-1");
       // A card of the board's own host reads the board's own API, not the router.

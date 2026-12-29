@@ -11234,6 +11234,46 @@ describe("the host filter on the desktop bar", () => {
     expect(lastBoardParams("host-1").hosts).toEqual([]);
   });
 
+  it.each([false, true])("stops a remote turn from the card and details without a local CLI (compact: %s)", async (compact) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = compact ? "ios" : "web";
+    const workspace = makeWorkspace({ id: "remote-ws" });
+    const agent = makeAgent({ id: "shared-stop", workspaceId: workspace.id, status: "running", activeTurn: { turnId: "remote-turn", startedAt: at(2) } });
+    const fixture = { agents: [agent], workspaces: [workspace] };
+    host.liveTasks = createFakePaseo(fixture).paseo;
+    const other = createFakePaseo(fixture);
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    const ref = other.paseo.agents.ref;
+    vi.spyOn(other.paseo.agents, "ref").mockImplementation((id) => Object.assign(ref(id), { cancel }));
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "host-1", label: "Local", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }],
+      getPaseoClient: () => other.paseo,
+    });
+    await act(async () => { renderer = TestRenderer.create(screen(compact, { host: "studio" })); });
+    layOut(compact ? 390 : 2400);
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    const row = () => cards().find((node) => node.props.card.id === agent.id)!;
+    const card = row().props.card;
+    expect(card.host.id).toBe("studio");
+    expect(card.stoppable).toBe(true);
+    await act(async () => row().props.onSelect(card));
+    const detail = () => renderer!.root.findByType(TaskDetailCards).props.stop;
+    expect(detail().phase).toBe("idle");
+    if (compact) expect(renderer!.root.findByType(DetailActionBar).props.stop).toBeTruthy();
+    if (compact) {
+      await act(async () => renderer!.root.findByType(DetailActionBar).props.stop.onPress());
+      expect(cancel).not.toHaveBeenCalled();
+      const buttons = vi.mocked(Alert.alert).mock.calls.at(-1)![2]!;
+      await act(async () => { buttons[1]!.onPress!(); });
+    } else {
+      await act(async () => row().props.onRemoteStop(card));
+      expect(cancel).not.toHaveBeenCalled();
+      expect(detail().phase).toBe("confirming");
+      expect(row().props.stopPhase).toBe("confirming");
+      await act(async () => detail().onPress());
+    }
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["web", "ios", "android"])("confirms remote host focus on %s before opening", async (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     const phone = os !== "web";

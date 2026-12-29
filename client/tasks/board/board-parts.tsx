@@ -17,6 +17,7 @@ import { useTodoSummary } from "../data/todo-summary";
 import { searchTimelineEligible } from "../data/search-first-prompts";
 import { SpinnerRing } from "../cards/status-icon";
 import { tipProps } from "../cards/card-hints";
+import { reachesStop } from "../actions/stop-targets";
 import { hostKeyOf, readKey, remoteCard, searchMessageKey, taskKey, type LaneId, type TaskCard } from "../model";
 import { GLYPH_LINE, HAIRLINE, MOTION } from "./board-style";
 import { filterSummary, readFilterOptions } from "./filter-options";
@@ -385,6 +386,12 @@ export function HoverPressable(
   );
 }
 
+export function detailStop(board: BoardController, card: TaskCard) {
+  const press = remoteCard(card) ? board.callbacks.onRemoteStop : board.callbacks.onStop;
+  if (!press || !reachesStop(card)) return null;
+  return { phase: board.stop.phase(taskKey(card)), onPress: () => press(card, { withChildren: !card.stoppable }) };
+}
+
 /** A lane's colour: the hue of its status icon. */
 export function laneHue(theme: PluginTheme, lane: LaneId): string {
   const status = taskTokens(theme).status;
@@ -463,7 +470,7 @@ export function CardCell(props: CardCellProps) {
       setSubtasksExpanded={board.setSubtasksExpanded}
       permissionButtons={board.buttonsFor(card)}
       // Stop and the marks belong to the board's own host.
-      stopPhase={remoteCard(card) ? "idle" : board.stop.phase(card.id)}
+      stopPhase={board.stop.phase(taskKey(card))}
       readPending={card.readable === true && !remoteCard(card) && (board.read.pending(readKey(card)) || (card.subagent ? board.subagentArchive.pending(readKey(card)) : false))}
       unreadPending={!remoteCard(card) && ((board.unread?.pending(readKey(card)) ?? false) || (card.subagent ? board.subagentArchive.pending(readKey(card)) : false))}
       unarchiveAvailable={card.subagent ? !remoteCard(card) : board.unarchive.availableOn(card.host)}

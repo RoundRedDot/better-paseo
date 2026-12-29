@@ -96,6 +96,7 @@ export interface CardCallbacks {
    * menu's Stop, which asks in a dialog instead of arming the button.
    */
   onStop?(card: TaskCard, options?: { withChildren?: boolean; dialog?: boolean }): void;
+  onRemoteStop?: CardCallbacks["onStop"];
   onCancelStop?(agentId: string): void;
   /** Mark read, if the card is readable and the server reaches the daemon. */
   onRead?(card: TaskCard): void;
@@ -704,9 +705,9 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const opened = given.card.subagent
     ? { ...given, onStop: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined, titleUpdates: undefined }
     : opensInPaseo(given.card) ? given : { ...given, onOpen: undefined };
-  // Another host's task: Stop, the marks and titles go through this plugin's server, which only knows its own host.
+  // Another host's task: the marks and titles go through this plugin's server, which only knows its own host.
   const props = remoteCard(given.card)
-    ? { ...opened, onStop: undefined, onCancelStop: undefined, onRead: undefined, onUnread: undefined, onSubagentArchive: undefined, onSubagentUnarchive: undefined, titleUpdates: undefined }
+    ? { ...opened, onStop: given.card.subagent ? undefined : given.onRemoteStop, onRead: undefined, onUnread: undefined, onSubagentArchive: undefined, onSubagentUnarchive: undefined, titleUpdates: undefined }
     : opened;
   const { card, fields, compact, theme } = props;
   const scale = useTasksFontScale();
@@ -819,7 +820,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     wasHovered.current = hovered;
     if (hovered || menuOpen) return;
     const current = latest.current;
-    if (current.stopPhase === "confirming") current.onCancelStop?.(current.card.id);
+    if (current.stopPhase === "confirming") current.onCancelStop?.(taskKey(current.card));
   }, [hovered, menuOpen]);
 
   // A failed card stands out in danger red; the highlight and the sidebar's card still win.

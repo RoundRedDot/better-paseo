@@ -91,7 +91,7 @@ import { previewSampleCards as sampleCards } from "../../client/tasks/sample-car
 import type { PermissionButton } from "../../client/tasks/actions";
 import { permissionButtons } from "../../client/tasks/actions";
 import { formatFooterStamp } from "../../client/ui/time";
-import type { TaskCard } from "../../client/tasks/model";
+import { taskKey, type TaskCard } from "../../client/tasks/model";
 import { DetailActionBar, TaskCardView, TaskDetailCards, taskTokens, type TaskCardViewProps } from "../../client/tasks/cards";
 import { SidebarOverview } from "../../client/tasks/board/sidebar-overview";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
@@ -616,11 +616,11 @@ describe("TaskCardView on web", () => {
     const onCancelStop = vi.fn();
     const base = sampleCards(NOW).find((candidate) => candidate.id === "sample-child-1")!;
     const card = { ...base, host: { id: "studio", label: "Studio", local: false, online: true } };
-    // Stop is kept by bare id: a confirmation armed on the board's own task shows as this card's phase.
-    const renderer = await render(React.createElement(TaskCardView, { ...props(card.id, { onStop: vi.fn(), onCancelStop, stopPhase: "confirming" }), card }));
+    const renderer = await render(React.createElement(TaskCardView, { ...props(card.id, { onRemoteStop: vi.fn(), onCancelStop, stopPhase: "confirming" }), card }));
     await act(async () => hovers.get(`task-card-${card.id}`)!.enter());
     await act(async () => hovers.get(`task-card-${card.id}`)!.leave());
-    expect(onCancelStop).not.toHaveBeenCalled();
+    expect(onCancelStop).toHaveBeenCalledExactlyOnceWith(taskKey(card));
+    expect(onCancelStop).not.toHaveBeenCalledWith(card.id);
     await act(async () => renderer.unmount());
   });
 

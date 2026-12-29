@@ -31,7 +31,7 @@ import { detailsShowNote, useQuestionContext } from "../data/question-context";
 import { useSessionTokens } from "../data/session-tokens";
 import { useSubagentTimeline } from "../data/subagent-timeline";
 import { FILTER_GROUP_ORDER, FILTER_ICONS, buildFilterOptions, clearedParams, filterSummary, shownFilterOptions, toggleProject, type FilterOption, type ShownFilterOptions } from "./filter-options";
-import { RollingCount, RollingTotal } from "./board-parts";
+import { detailStop, RollingCount, RollingTotal } from "./board-parts";
 import { useRequestProjectIcons } from "./project-icons";
 import { toggleItem, toggleLabelItem } from "./params";
 import { matchesSearch, searchWords } from "./search";
@@ -95,15 +95,13 @@ export function sameDetailsBoard(last: BoardController, next: BoardController): 
 
 /** The action bar's part of a card's details: what it can do now. */
 function detailActions(board: BoardController, card: TaskCard) {
-  // Another host's card: Stop and the marks go through this plugin's server, which does not know it.
   const local = !remoteCard(card);
-  const stopAvailable = local && !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
   return {
     card,
     language: board.language,
     strings: board.strings.sidebar,
     onOpen: board.callbacks.onOpen,
-    stop: stopAvailable ? { phase: board.stop.phase(card.id), onPress: () => board.callbacks.onStop?.(card, { withChildren: !card.stoppable }) } : null,
+    stop: detailStop(board, card),
     permissionButtons: board.buttonsFor(card),
     submitQuestions: canWriteBoard(card.host) ? board.submitQuestions : undefined,
     questionDialog: board.questionDialog,
