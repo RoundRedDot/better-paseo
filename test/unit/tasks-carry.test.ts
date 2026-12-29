@@ -77,6 +77,8 @@ it("keeps the owner's reconnect snapshot private while resolving access and on a
   const original = snapshot();
   carryBoard("h1", options, original);
   carrySettings("h1", DEFAULT_TASKS_SETTINGS);
+  setBoardAccess("owner", DEFAULT_TASKS_SETTINGS, true);
+  expect(carriedBoard("h1", options)).toBeNull();
   setBoardAccess("pending");
   expect(carriedBoard("h1", options)).toBeNull();
   expect(carriedSettings("h1")).toBeNull();

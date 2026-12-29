@@ -464,6 +464,33 @@ describe("Tasks registrations, opt-in", () => {
   };
   const offRecord = () => Promise.resolve({ status: "ready", access: "owner", values: { enabled: false } });
 
+  it("updates an open board after the host changes access and shared settings", async () => {
+    let access = "read";
+    let enabled = true;
+    let notify!: () => void;
+    const plugin = client(() => Promise.resolve({ status: "ready", scoped: true, access, values: { enabled } }));
+    const unsubscribe = Object.assign(vi.fn(), { ready: Promise.resolve() });
+    const stop = contributeTasks({ ...plugin.value, subscribe: (_contract: unknown, _input: unknown, listener: () => void) => {
+      notify = listener;
+      return unsubscribe;
+    } } as never);
+    await mount(screen());
+    const board = () => renderer!.root.findByType(DesktopBoard).props.board;
+    expect(board().callbacks.onArchive).toBeUndefined();
+    access = "write";
+    await act(async () => notify());
+    expect(board().callbacks.onArchive).toBeTypeOf("function");
+    access = "read";
+    await act(async () => notify());
+    expect(board().callbacks.onArchive).toBeUndefined();
+    enabled = false;
+    await act(async () => notify());
+    expect(plugin.kinds()).toEqual(["screen"]);
+    expect(textOf(renderer!.root)).toContain("The Tasks board is off");
+    await act(() => stop());
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
   it("allows retrying access on a direct board link without assuming owner access", async () => {
     const plugin = client(() => Promise.resolve({ status: "ready", access: "read", values: { enabled: true } }));
     plugin.value.rpc.mockRejectedValueOnce(new Error("offline"));

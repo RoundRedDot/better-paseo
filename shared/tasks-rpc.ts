@@ -3,14 +3,20 @@ import { z } from "zod";
 import { tasksSettingsSchema } from "./tasks-settings";
 
 // 0.23 checks these on the daemon. Older SDKs predate contract permissions.
-const boardRead = { permissions: ["daemon.manage", "workspace.read"] as const };
+const boardRead = { permissions: ["workspace.read"] as const };
+export const tasksAccessWatch = {
+  ...boardRead,
+  name: "tasks.access.watch",
+  input: z.object({}),
+  event: z.object({}),
+};
 export const tasksAccessRpc = defineRpc({
   ...boardRead,
   name: "tasks.access",
   input: z.object({}),
   output: z.discriminatedUnion("status", [
     z.object({ status: z.literal("invalid") }),
-    z.object({ status: z.literal("ready"), access: z.enum(["owner", "write", "read"]), values: tasksSettingsSchema }),
+    z.object({ status: z.literal("ready"), access: z.enum(["owner", "write", "read"]), scoped: z.boolean(), values: tasksSettingsSchema }),
   ]),
 });
 

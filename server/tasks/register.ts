@@ -23,7 +23,7 @@ import { searchConversationPage } from "./conversation-search";
 import { createErrorDismissals } from "./error-dismissals";
 import { createHostAppearances } from "./host-appearances";
 import { hostAppearancesRpc, publishHostAppearancesRpc } from "../../shared/host-appearance-rpc";
-import { tasksAccessRpc, tasksDismissErrorRpc, tasksErrorDismissalsRpc } from "../../shared/tasks-rpc";
+import { tasksAccessRpc, tasksAccessWatch, tasksDismissErrorRpc, tasksErrorDismissalsRpc } from "../../shared/tasks-rpc";
 
 const AGENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const STOP_TIMEOUT_MS = 10_000;
@@ -431,10 +431,32 @@ export function registerTasksServer(
     if (state.status !== "ready") return { status: "invalid" as const };
     // Before 0.23 every RPC was owner-only and there was no account on the context.
     const { account } = context as { account?: { permissions: readonly string[] } };
-    const access = !account || account.permissions.includes("daemon.manage") ? "owner" as const
-      : account.permissions.includes("workspace.write") ? "write" as const : "read" as const;
-    return { status: "ready" as const, access, values: state.values };
+    if (account && !account.permissions.includes("workspace.read")) return { status: "invalid" as const };
+    const write = !account || account.permissions.includes("workspace.write");
+    const access = !write ? "read" as const : !account || account.permissions.includes("daemon.manage")
+      ? "owner" as const : "write" as const;
+    return { status: "ready" as const, access, scoped: !!account, values: state.values };
   });
+  // Events are invalidations only. The next RPC uses the caller's current permissions.
+  const watchers = new Map<() => void, string>();
+  server.handle(tasksAccessWatch, (_input, context) => {
+    const { account } = context as typeof context & { account?: { id: string } };
+    if (!account) throw new Error("Board access notifications require account support");
+    const notify = () => {
+      void context.push({}).catch(() => watchers.delete(notify));
+    };
+    watchers.set(notify, account.id);
+    context.signal.addEventListener("abort", () => watchers.delete(notify), { once: true });
+  });
+  if ("paseo" in server) {
+    type Change = { accountId: string; permissionsChanged?: boolean };
+    const hooks = server as unknown as { addHook(name: "access.account.change.after", run: (event: Change) => void): void };
+    hooks.addHook("access.account.change.after", (event) => {
+      if (event.permissionsChanged) {
+        for (const [notify, id] of watchers) if (event.accountId === id) notify();
+      }
+    });
+  }
   let disposed = false;
   let tasksEnabled: boolean | null = null;
   let tasksEnabledRead: Promise<boolean> | null = null;
@@ -452,7 +474,10 @@ export function registerTasksServer(
   };
   const hasSettingsSubscribe = typeof tasksSettings?.subscribe === "function";
   const stopSettingsWatch = hasSettingsSubscribe
-    ? tasksSettings.subscribe((state) => { applyTasksEnabled(state); })
+    ? tasksSettings.subscribe((state) => {
+      applyTasksEnabled(state);
+      for (const notify of watchers.keys()) notify();
+    })
     : () => {};
   const isTasksEnabled = (): Promise<boolean> => {
     if (disposed) return Promise.resolve(false);
@@ -833,6 +858,7 @@ export function registerTasksServer(
   });
   return () => {
     disposed = true;
+    watchers.clear();
     enabledVersion += 1;
     tasksEnabled = false;
     void Promise.resolve(stopSettingsWatch()).catch(() => {});

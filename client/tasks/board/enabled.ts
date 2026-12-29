@@ -1,4 +1,4 @@
-import { collaboratorSettings, ownsBoard, setBoardAccess } from "./access";
+import { boardRole, collaboratorSettings, ownsBoard, setBoardAccess } from "./access";
 import { useEffect, useSyncExternalStore } from "react";
 import { useSettings } from "@getpaseo/plugin/client";
 import { DEFAULT_TASKS_SETTINGS, TASKS_SETTINGS, type TasksSettings } from "../../../shared/tasks-settings";
@@ -20,7 +20,7 @@ export function tasksEnabled(): boolean | null {
   return enabled;
 }
 
-export function setTasksEnabled(next: boolean): void {
+export function setTasksEnabled(next: boolean | null): void {
   if (next === enabled) return;
   enabled = next;
   notify();
@@ -47,7 +47,7 @@ export function tasksAccessRetry() {
 
 export function setTasksStartupRead(next: StartupRead, retry: (() => void) | null = null): void {
   retryAccess = retry;
-  if (next === startupRead) return;
+  if (next === startupRead && next !== "done") return;
   startupRead = next;
   notify();
 }
@@ -56,7 +56,7 @@ export function tasksStartupRead(): StartupRead {
   return startupRead;
 }
 
-const snapshot = () => `${enabled}:${startupRead}`;
+const snapshot = () => `${enabled}:${startupRead}:${boardRole()}`;
 
 /** What the store knows, for a component: re-renders when either changes. */
 export function useTasksEnabledStore(): { enabled: boolean | null; startupRead: StartupRead } {
@@ -77,6 +77,7 @@ export function subscribeTasksEnabled(listener: () => void): () => void {
  * evaluates the bundle again); null when there are none.
  */
 export function useTasksSettings(hostId: string): TasksSettings | null {
+  useSyncExternalStore(subscribeTasksEnabled, collaboratorSettings, collaboratorSettings);
   const state = useSettings(TASKS_SETTINGS);
   const values = collaboratorSettings() ?? (state.status === "ready" ? state.values : null);
   const on = values?.enabled ?? null;

@@ -1,4 +1,4 @@
-import { ownsBoard } from "./access";
+import { canCarryAcrossConnections } from "./access";
 import { useEffect, useMemo } from "react";
 import { tasksSettingsSchema, type TasksSettings } from "../../../shared/tasks-settings";
 import type { TasksHandle, TasksOptions, TasksSnapshot } from "../data";
@@ -35,7 +35,7 @@ interface HostCarry {
 
 const connectionCarry = new Map<string, HostCarry>();
 function hosts(): Map<string, HostCarry> {
-  if (!ownsBoard()) return connectionCarry;
+  if (!canCarryAcrossConnections()) return connectionCarry;
   const holder = globalThis as Record<string, unknown>;
   const existing = holder[CARRY];
   if (existing instanceof Map) return existing as Map<string, HostCarry>;

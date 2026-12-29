@@ -1,7 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
-import { tasksAccessRpc } from "../../shared/tasks-rpc";
-import { ownsBoard, setBoardAccess } from "./board/access";
+import { tasksAccessRpc, tasksAccessWatch } from "../../shared/tasks-rpc";
+import { boardRole, ownsBoard, setBoardAccess } from "./board/access";
 import { tasksSettingsSchema } from "../../shared/tasks-settings";
 import { subscribeEnhancerPreferences } from "../preferences";
 import {
@@ -190,36 +190,65 @@ export function contributeTasks(client: PluginClientContext): () => void {
   const unsubscribeHostLanguage = subscribeHostLanguage(relabel);
   applyEnabled();
 
-  // One read at startup; afterwards the settings page and the board's own
-  // settings readers keep the store in step.
-  // A board screen opened meanwhile (a link, a reload) waits for this one
-  // instead of reading again.
-  function readAccess() {
+  let accessVersion = 0;
+  let stopAccess: (() => void) | null = null;
+  function failAccess() {
     if (!live) return;
-    setTasksStartupRead("pending");
+    accessVersion++;
+    const stop = stopAccess;
+    stopAccess = null;
+    stop?.();
+    stopData?.();
+    stopData = null;
+    setBoardAccess("pending");
+    setTasksEnabled(null);
+    setTasksStartupRead("failed", () => readAccess());
+  }
+
+  function watchAccess() {
+    const refresh = () => readAccess(true);
+    const closed = () => { if (stopAccess === handle) failAccess(); };
+    const handle = client.subscribe(tasksAccessWatch, {}, refresh, { onClosed: closed });
+    stopAccess = handle;
+    // Close the gap between the initial RPC and registration of the listener.
+    void handle.ready.then(() => { if (stopAccess === handle) refresh(); }, closed);
+  }
+
+  // Older hosts have only an owner and keep using their settings reader.
+  // An account update can overtake the initial read or an earlier invalidation.
+  function readAccess(refresh = false) {
+    if (!live) return;
+    const version = ++accessVersion;
+    if (!refresh) setTasksStartupRead("pending");
     void Promise.resolve()
       .then(() => client.rpc(tasksAccessRpc, {}))
       .then((result) => {
-        if (!live) return;
-        if (result?.status !== "ready") return setTasksStartupRead("failed", readAccess);
+        if (!live || version !== accessVersion) return;
+        if (result?.status !== "ready") return failAccess();
         const parsed = tasksSettingsSchema.safeParse(result.values);
-        if (!parsed.success) return setTasksStartupRead("failed", readAccess);
-        setBoardAccess(result.access, parsed.data);
-        if (ownsBoard()) startData();
-        if (Platform.OS === "web") deviceTasksStore().load(deviceBoardPreferences(parsed.data.board));
-        if (tasksEnabled() === null) {
-          setTasksEnabled(parsed.data.enabled);
+        if (!parsed.success) return failAccess();
+        const changed = boardRole() !== result.access;
+        setBoardAccess(result.access, parsed.data, result.scoped);
+        if (!ownsBoard()) {
+          stopData?.();
+          stopData = null;
         }
+        if (ownsBoard()) startData();
+        if (Platform.OS === "web" && !refresh) deviceTasksStore().load(deviceBoardPreferences(parsed.data.board));
+        if (changed && refresh) setTasksEnabled(false);
+        if (tasksEnabled() === null || refresh) setTasksEnabled(parsed.data.enabled);
         setTasksStartupRead("done");
+        if (result.scoped && !stopAccess) watchAccess();
       })
       .catch(() => {
-        if (live) setTasksStartupRead("failed", readAccess);
+        if (version === accessVersion) failAccess();
       });
   }
   readAccess();
 
   return () => {
     live = false;
+    stopAccess?.();
     unsubscribeEnabled();
     setTasksStartupRead("none");
     unsubscribeLanguage();

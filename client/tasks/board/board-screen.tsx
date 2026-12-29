@@ -13,7 +13,7 @@ import { HAIRLINE } from "./board-style";
 import { SearchCoverageProvider } from "./search-loading";
 import { DesktopBoard } from "./desktop-board";
 import { MenuBoundsContext } from "../../ui/menu/cascade-menu";
-import { ownsBoard } from "./access";
+import { boardRole, ownsBoard } from "./access";
 import { carriedSettings } from "./carry";
 import { tasksAccessRetry, tasksSettingsOpener, useTasksEnabledStore, useTasksSettings } from "./enabled";
 import { boardIsCompact } from "./navigation";
@@ -68,7 +68,7 @@ export function TasksBoardScreen(props: PluginScreenProps) {
   if (store.startupRead === "pending" && carriedSettings(props.host.id)?.enabled !== true) {
     return <BoardBlank {...props} />;
   }
-  return <BoardReader {...props} />;
+  return <BoardReader key={boardRole()} {...props} />;
 }
 
 /** The settings, read (or shared with the board's own read when on), and followed. */

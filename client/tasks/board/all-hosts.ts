@@ -288,21 +288,29 @@ function useRemotes(others: readonly ConfiguredHost[], seen: ReadonlyMap<string,
   const [writes, setWrites] = useState(() => new Map<AccountApi, boolean>());
   useEffect(() => {
     let live = true;
-    for (const api of targets) {
-      const apply = (allowed: boolean) => {
-        if (live) setWrites((previous) => new Map([...previous].filter(([key]) => targets.includes(key))).set(api, allowed));
-      };
-      void api.access!.status().then(
-        ({ currentAccount }) => apply(currentAccount.permissions.includes("workspace.write")),
-        (error) => {
-          if (!live) return;
-          if (error?.code === "unsupported_capability") return apply(true);
-          console.warn("Could not read workspace access", error);
-          apply(false);
-        },
-      );
-    }
-    return () => { live = false; };
+    // Borrowed APIs have no account-change subscription. Recheck while connected.
+    const pending = new Set<AccountApi>();
+    const refresh = async (api: AccountApi) => {
+      if (pending.has(api)) return;
+      pending.add(api);
+      let allowed: boolean;
+      try {
+        const { currentAccount } = await api.access!.status();
+        allowed = currentAccount.permissions.includes("workspace.write");
+      } catch (error) {
+        allowed = (error as { code?: string })?.code === "unsupported_capability";
+        if (!allowed && live) console.warn("Could not read workspace access", error);
+      } finally {
+        pending.delete(api);
+      }
+      if (live) setWrites((previous) => previous.get(api) === allowed ? previous :
+        new Map([...previous].filter(([key]) => targets.includes(key))).set(api, allowed));
+    };
+    if (!targets.length) return;
+    const check = () => targets.forEach((api) => void refresh(api));
+    check();
+    const timer = setInterval(check, 15_000);
+    return () => { live = false; clearInterval(timer); };
   }, [targets]);
   const next = sources.map(({ host, online, api, cards }) => ({
     host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host),

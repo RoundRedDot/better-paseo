@@ -737,6 +737,26 @@ describe("useAllHostsBoard", () => {
     }
   });
 
+  it("checks the same borrowed connection again while it stays online", async () => {
+    const status = vi.fn(async () => ({ currentAccount: { permissions: ["workspace.read"] } }));
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const mounted = await mount(true, { status });
+    try {
+      const remote = () => mounted.current.tasks.byId.get("studio-1")!.host;
+      expect(canWriteBoard(remote())).toBe(false);
+      status.mockResolvedValue({ currentAccount: { permissions: ["workspace.read", "workspace.write"] } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      expect(canWriteBoard(remote())).toBe(true);
+      status.mockResolvedValue({ currentAccount: { permissions: ["workspace.read"] } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      expect(canWriteBoard(remote())).toBe(false);
+    } finally {
+      await mounted.unmount();
+      setHostsApiForTests(null);
+      vi.useRealTimers();
+    }
+  });
+
   it.each(["unsupported_capability", "access_denied"])("only treats explicit legacy status as pre-account access (%s)", async (code) => {
     const mounted = await mount(true, { status: async () => { throw Object.assign(new Error(code), { code }); } });
     try {

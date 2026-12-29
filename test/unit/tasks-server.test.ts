@@ -1119,13 +1119,17 @@ it("shares only board presentation and code with workspace readers", async () =>
     },
   } as never);
   try {
-    expect(shared.sort()).toEqual(["tasks.access", "tasks.chunk"]);
+    expect(shared.sort()).toEqual(["tasks.access", "tasks.access.watch", "tasks.chunk"]);
     const access = handlers.get("tasks.access")!;
     for (const [permissions, expected] of [
       [["workspace.read"], "read"], [["workspace.read", "workspace.write"], "write"],
-      [["daemon.manage"], "owner"],
+      [["daemon.manage"], "invalid"],
+      [["daemon.manage", "workspace.read"], "read"],
+      [["daemon.manage", "workspace.read", "workspace.write"], "owner"],
     ] as const) {
-      expect(await access({}, { account: { permissions } } as never)).toMatchObject({ status: "ready", access: expected, values: { enabled: true } });
+      const result = await access({}, { account: { permissions } } as never);
+      expect(result).toMatchObject(expected === "invalid" ? { status: "invalid" } :
+        { status: "ready", access: expected, scoped: true, values: { enabled: true } });
     }
     expect(await access({}, {} as never)).toMatchObject({ access: "owner" });
   } finally {
