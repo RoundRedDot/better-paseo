@@ -90,6 +90,18 @@ describe("question context", () => {
   });
 });
 
+it.each([false, true])("stops at the user message even when earlier history would fail (split: %s)", async (split) => {
+  const refetch = vi.fn().mockRejectedValue(new Error("older history unavailable"));
+  const first = [user("Ask"), say("Plan")];
+  const anchor = tool(codex.name, codex.callId);
+  refetch.mockResolvedValueOnce({ entries: split ? [anchor] : [...first, anchor], hasOlder: true, startCursor: { seq: 3 } });
+  if (split) refetch.mockResolvedValueOnce({ entries: first, hasOlder: true, startCursor: { seq: 1 } });
+  const store = createQuestionContextStore({ agents: { ref: () => ({ timeline: { refetch } }) } } as never);
+  store.request("a", { ...codex, requestId: "q" });
+  await vi.waitFor(() => expect(store.read("a", "q")).toEqual({ state: "ready", text: "Plan" }));
+  expect(refetch).toHaveBeenCalledTimes(split ? 2 : 1);
+});
+
 it("joins the text before a question across short pages and rejects a changed epoch", async () => {
   for (const epoch of ["e", "changed"]) {
     const refetch = vi.fn().mockResolvedValueOnce({

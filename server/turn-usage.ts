@@ -1,4 +1,4 @@
-import { callerAgent, requireTaskRead } from "./tasks/access";
+import { callerAgent, projectlessAgent, requireTaskRead } from "./tasks/access";
 import { sessionHomes } from "./session-home";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -240,7 +240,7 @@ export function registerTurnUsageServer(
     const turns = await Promise.all([...new Set(agentIds)].map(async (agentId): Promise<LastTurn | null> => {
       await ending.get(agentId);
       const turns = await ledger.read(agentId);
-      const current = scoped && turns.length ? await callerAgent(paseo, agentId) : null;
+      const current = scoped && turns.length ? await paseo.agents.ref(agentId).refresh() : null;
       // Hook reads for an older turn can finish after the newest turn is written.
       let last: RecordedTurn | undefined;
       let lastCosted: RecordedTurn | undefined;
@@ -251,8 +251,10 @@ export function registerTurnUsageServer(
       let error = last?.error;
       if (last && !error && last.usage?.inputTokens === 0 && last.usage.outputTokens === 0) {
         try {
-          const source = (current?.api ?? await workspaceApi(paseo)).agents.ref(agentId);
-          const snapshot = current ? current.source : await source.refresh();
+          const extra = scoped && !current ? await projectlessAgent(paseo, agentId) : null;
+          const api = scoped ? extra?.api ?? paseo : await workspaceApi(paseo);
+          const source = api.agents.ref(agentId);
+          const snapshot = scoped ? current ?? extra?.source : await source.refresh();
           if (snapshot?.agent.provider === "claude" && canAutoReadTimeline(snapshot.agent)) {
             error = turnError("claude", { kind: "completed" }, await readTurnTail(source.timeline, last.turnId));
           }

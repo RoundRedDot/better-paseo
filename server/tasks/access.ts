@@ -8,6 +8,11 @@ import { workspaceApi } from "./provider-subagents";
 export async function callerAgent(paseo: PaseoApi, agentId: string) {
   const source = await paseo.agents.ref(agentId).refresh();
   if (source) return { api: paseo, source };
+  return projectlessAgent(paseo, agentId);
+}
+
+// Only after a successful scoped lookup returned null.
+export async function projectlessAgent(paseo: PaseoApi, agentId: string) {
   const api = await workspaceApi(paseo);
   if (api !== paseo) {
     const found = await api.agents.ref(agentId).refresh();

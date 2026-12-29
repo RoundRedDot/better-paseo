@@ -330,9 +330,11 @@ describe("turn errors", () => {
       const read = () => server.handlers.get("turns.last")!({ agentIds: ["agent-a"] },
         { account: { permissions: ["workspace.read", "daemon.manage"] }, paseo: caller });
       expect(await read()).toEqual({ turns: [{ agentId: "agent-a", endedAt: 1000, error: limit }] });
+      api.mockRejectedValueOnce(new Error("workspace connection closed"));
+      expect(await read()).toEqual({ turns: [{ agentId: "agent-a", endedAt: 1000, tokens: { inputTokens: 0, outputTokens: 0 } }] });
       refresh.mockRejectedValueOnce(new Error("outside session scope"));
       await expect(read()).rejects.toThrow("outside session scope");
-      expect(api).toHaveBeenCalledOnce();
+      expect(api).toHaveBeenCalledTimes(2);
     } finally {
       api.mockRestore();
     }

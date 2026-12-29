@@ -14,7 +14,7 @@ export async function readTimelineTail(
   const tail = await timeline.refetch({ direction: "tail", projection: "projected", limit });
   let page = tail;
   let entries = tail.entries;
-  while (current() && !page.error && page.hasOlder && entries.length < limit && !enough?.(page)) {
+  while (current() && !page.error && page.hasOlder && entries.length < limit && !enough?.({ ...tail, entries })) {
     const cursor = page.startCursor;
     if (!cursor) throw new Error("Missing timeline cursor");
     try {

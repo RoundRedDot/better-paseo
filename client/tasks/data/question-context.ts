@@ -114,7 +114,14 @@ export function createQuestionContextStore(api: Api) {
         entries.set(key, { value, ticket });
         notify();
       };
-      readTimelineTail(api.agents.ref(agentId).timeline, TAIL_LIMIT, () => entries.get(key)?.ticket === ticket)
+      readTimelineTail(api.agents.ref(agentId).timeline, TAIL_LIMIT, () => entries.get(key)?.ticket === ticket, (page) => {
+        // A name match may be a different question until its call ID arrives.
+        const anchor = anchorIndex(page.entries, permission);
+        if (anchor < 0) return false;
+        const row: Row | undefined = page.entries[anchor];
+        if (permission.callId && row?.item.callId !== permission.callId) return false;
+        return page.entries.slice(0, anchor).some(({ item }) => item.type === "user_message");
+      })
         .then((page) => land(page.error || page.historyFailed ? { state: "error" } : questionContextText(page.entries, permission) ?? { state: "none" }))
         .catch(() => land({ state: "error" }));
     },
