@@ -97,3 +97,18 @@ describe("session turn model reader", () => {
     ]);
   });
 });
+
+it("uses the managed Codex home for a named account", async () => {
+  const provider = "codex-work";
+  const folder = join(dir, "providers", provider, "sessions", "2026", "12", "01");
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, "rollout-thread-1.jsonl"), [
+    JSON.stringify({ type: "turn_context", payload: { model: "work-model" } }),
+    JSON.stringify({ type: "event_msg", timestamp: "2026-12-01T10:00:06Z", payload: { type: "task_complete" } }),
+  ].join("\n") + "\n");
+  const reader = createSessionModelReader({ paseoHome: dir, providers: async () => ({
+    [provider]: { extends: "codex", instanceSettings: { codexHome: { mode: "managed" } } },
+  }) });
+  expect(await reader.read({ provider, cwd: "/repo", createdAt: "2026-12-01T10:00:00Z", persistence: { sessionId: "thread-1" } }))
+    .toMatchObject([{ model: "work-model" }]);
+});

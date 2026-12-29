@@ -112,11 +112,11 @@ function detailActions(board: BoardController, card: TaskCard) {
       : (board.unarchive.availableOn(card.host) ? board.unarchive : null),
     archive: card.subagent
       ? (local ? { pending: () => board.subagentArchive.pending(readKey(card)) || board.read.pending(readKey(card)) || (board.unread?.pending(readKey(card)) ?? false), press: () => board.subagentArchive.archive(card) } : null)
-      : board.archive,
+      : board.callbacks.onArchive ? board.archive : null,
     markRead: local && board.read.available
       ? (card.subagent ? { pending: (key: string) => board.read.pending(key) || board.subagentArchive.pending(key), press: board.read.press } : board.read)
       : null,
-    markUnread: local
+    markUnread: local && board.callbacks.onUnread
       ? (card.subagent && board.unread ? { pending: (key: string) => board.unread.pending(key) || board.subagentArchive.pending(key), press: board.unread.press } : board.unread ?? null)
       : null,
 

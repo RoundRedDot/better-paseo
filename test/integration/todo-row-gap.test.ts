@@ -5,7 +5,7 @@
  * three todo updates with hidden reads between them, the final checklist, a
  * failed command and the reply.
  *
- * Paseo splits a todo update into an item per change and hangs 16pt under
+ * Before 0.23 Paseo splits a todo update into an item per change and hangs 16pt under
  * every plugin item. Each checklist kept that gap where calls take 12 of it
  * back, and the first update, split three ways, left more than its row could
  * take back. `BP_FOOTER_PLUGIN_REF=<commit>` installs that commit's plugin
@@ -15,12 +15,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser, Page } from "playwright-core";
-import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
+import { connect, createPrivateDaemon, disabledBuiltinProviders, installDirectoryPlugin, paseo, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
 import { connectPage, launchChrome, serveWebHost, webHostAvailable, webHostVersion } from "./helpers/web-host";
 import { pluginCopy } from "./helpers/plugin-copy";
 
 const PROVIDER = "bp-footer";
-const BUILTIN_PROVIDERS = ["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "grok", "fx", "goose", "hoplite", "muse"];
 const providerDir = path.resolve(__dirname, "footer-provider");
 
 function atLeast(version: string | null, minimum: [number, number, number]): boolean {
@@ -77,7 +76,7 @@ describe.skipIf(!runnable)("todo updates among folded rows, in the real web clie
     daemon = await createPrivateDaemon({
       config: {
         daemon: { cors: { allowedOrigins: [web.url] }, relay: { enabled: false }, usage: { enabled: false } },
-        agents: { providers: Object.fromEntries(BUILTIN_PROVIDERS.map((id) => [id, { enabled: false }])) },
+        agents: { providers: disabledBuiltinProviders },
       },
       cleanEnv: true,
     });
@@ -133,7 +132,7 @@ describe.skipIf(!runnable)("todo updates among folded rows, in the real web clie
     if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
   }, 120_000);
 
-  it("spaces folded todo rows and the checklist 4pt apart, as calls are", async () => {
+  it("stacks folded todo rows like calls and leaves 4pt before the reply", async () => {
     const drawn = await rowsBetween(page, "Sent prompt", "finished");
     const pairs = drawn.slice(1).map((row, index) => ({
       from: drawn[index]!.text.slice(0, 32),
@@ -142,7 +141,9 @@ describe.skipIf(!runnable)("todo updates among folded rows, in the real web clie
     }));
     // Sent prompt, question, three folded updates, the checklist, reply (failed command folded into the reply's work card).
     expect(drawn, JSON.stringify(pairs)).toHaveLength(7);
-    expect(pairs.map((pair) => pair.gap), JSON.stringify(pairs)).toEqual(pairs.map(() => 4));
+    // Since 0.23 projected work items stay in Paseo's native tool sequence.
+    const workGap = atLeast(webHostVersion(), [0, 23, 0]) ? 0 : 4;
+    expect(pairs.map((pair) => pair.gap), JSON.stringify(pairs)).toEqual([workGap, workGap, workGap, workGap, workGap, 4]);
   });
 
   it("keeps the host gap under a checklist above a Codex rule", async () => {

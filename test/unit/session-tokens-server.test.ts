@@ -271,3 +271,17 @@ describe("session token watch", () => {
     watch.stopAll();
   });
 });
+
+it("keeps token counts separate when two Claude instances share a session ID", async () => {
+  const config = { providers: {
+    work: { extends: "claude", instanceSettings: { configDir: { mode: "custom", path: join(dir, "work") } } },
+    other: { extends: "claude", env: { CLAUDE_CONFIG_DIR: join(dir, "other") } },
+  } };
+  const tokens = createSessionTokenReader({ claudeDir, providers: async () => config.providers });
+  for (const [provider, total] of [["work", 7], ["other", 11]] as const) {
+    const project = join(dir, provider, "projects", claudeProjectName(claudeAgent().cwd));
+    await mkdir(project, { recursive: true });
+    await writeFile(join(project, SESSION + ".jsonl"), claudeLine("m", { input_tokens: total }));
+    expect(await tokens.read({ ...claudeAgent(), provider })).toEqual({ total, cached: 0 });
+  }
+});

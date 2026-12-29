@@ -61,6 +61,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
     : (host.settingsHooks++, host.settings ? { status: "ready", values: host.settings, revision: "1", saving: false, saveError: null } : { status: "loading" }),
 }));
 
+import { DesktopBoard } from "../../client/tasks/board/desktop-board";
 import { TasksBoardScreen } from "../../client/tasks/board/board-screen";
 import { TasksSidebarEntry } from "../../client/tasks/board/sidebar-entry";
 import {
@@ -291,7 +292,7 @@ describe("Tasks board screen, opt-in", () => {
     } as never);
     await mount(screen());
     expect(textOf(renderer!.root)).toBe("");
-    answer({ status: "ready", revision: "1", values: { enabled: false } });
+    answer({ status: "ready", access: "owner", values: { enabled: false } });
     await act(async () => {
       for (let tick = 0; tick < 5; tick++) await Promise.resolve();
     });
@@ -334,7 +335,7 @@ describe("Tasks board screen, opt-in", () => {
     expect(textOf(renderer!.root)).toBe("");
     expect(fake.openSubscriptions()).toBe(0);
     host.settings = { ...DEFAULT_TASKS_SETTINGS, enabled: true };
-    answer({ status: "ready", revision: "1", values: { enabled: true } });
+    answer({ status: "ready", access: "owner", values: { enabled: true } });
     await act(async () => renderer!.update(screen()));
     await act(async () => {
       for (let tick = 0; tick < 5; tick++) await Promise.resolve();
@@ -413,7 +414,7 @@ describe("Tasks registrations, opt-in", () => {
     vi.stubGlobal("window", target);
     const press = () => target.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { code: "KeyY", metaKey: true, ctrlKey: false, altKey: false, shiftKey: true, repeat: false, isComposing: false }));
     resetTasksEnabled();
-    const plugin = client(() => Promise.resolve({ status: "ready", revision: "1", values: { enabled: true } }));
+    const plugin = client(() => Promise.resolve({ status: "ready", access: "owner", values: { enabled: true } }));
     const cleanup = contributeTasks(plugin.value as never);
     try {
       await flush();
@@ -460,7 +461,26 @@ describe("Tasks registrations, opt-in", () => {
   const flush = async () => {
     for (let tick = 0; tick < 5; tick++) await Promise.resolve();
   };
-  const offRecord = () => Promise.resolve({ status: "ready", revision: "1", values: { enabled: false } });
+  const offRecord = () => Promise.resolve({ status: "ready", access: "owner", values: { enabled: false } });
+
+  it.each(["read", "write"])("opens a %s board with only the caller's actions", async (access) => {
+    const plugin = client(() => Promise.resolve({ status: "ready", access, values: { enabled: true } }));
+    const stop = contributeTasks(plugin.value as never);
+    await flush();
+    await mount(screen());
+    expect(fake.openSubscriptions()).toBeGreaterThan(0);
+    expect(plugin.value.rpc).toHaveBeenCalledTimes(1);
+    expect(plugin.value.rpc).toHaveBeenCalledWith(expect.objectContaining({ name: "tasks.access" }), {});
+    expect(tasksSettingsOpener()).toBeNull();
+    const { callbacks, submitQuestions } = renderer!.root.findByType(DesktopBoard).props.board;
+    expect(!!submitQuestions).toBe(access === "write");
+    expect(!!callbacks.onArchive).toBe(access === "write");
+    expect(!!callbacks.onPermission).toBe(access === "write");
+    for (const action of ["onStop", "onRead", "onUnread", "onSubagentArchive", "titleUpdates"]) {
+      expect(callbacks[action]).toBeUndefined();
+    }
+    stop();
+  });
 
   it("registers only the idle screen while off (its options live on the settings page): no sidebar item, command, timer or listener", async () => {
     vi.useFakeTimers();
@@ -504,14 +524,14 @@ describe("Tasks registrations, opt-in", () => {
   });
 
   it("seeds from one settings read at startup", async () => {
-    const plugin = client(() => Promise.resolve({ status: "ready", revision: "1", values: { enabled: true } }));
+    const plugin = client(() => Promise.resolve({ status: "ready", access: "owner", values: { enabled: true } }));
     contributeTasks(plugin.value as never);
     expect(plugin.kinds()).toEqual(["screen"]);
     await flush();
     expect(plugin.kinds()).toEqual(["command", "screen", "sidebar"]);
     // A record that never set the switch reads on.
     resetTasksEnabled();
-    const fresh = client(() => Promise.resolve({ status: "ready", revision: "1", values: {} }));
+    const fresh = client(() => Promise.resolve({ status: "ready", access: "owner", values: {} }));
     contributeTasks(fresh.value as never);
     await flush();
     expect(fresh.kinds()).toEqual(["command", "screen", "sidebar"]);
@@ -532,7 +552,7 @@ describe("Tasks registrations, opt-in", () => {
 
   it("titles everything in the host's language and re-registers when it changes", async () => {
     updateEnhancerPreferences({ language: "zh" });
-    const plugin = client(() => Promise.resolve({ status: "ready", revision: "1", values: { enabled: true } }));
+    const plugin = client(() => Promise.resolve({ status: "ready", access: "owner", values: { enabled: true } }));
     contributeTasks(plugin.value as never);
     await flush();
     expect(plugin.value.rpc).not.toHaveBeenCalledWith(titleLanguageRpc, expect.anything());
@@ -577,7 +597,7 @@ describe("Tasks registrations, opt-in", () => {
       deviceLocales: () => ["en-SG"],
       nativeRead: () => Promise.resolve({ current: JSON.stringify({ language: "zh-CN" }), legacy: null }),
     });
-    const plugin = client(() => Promise.resolve({ status: "ready", revision: "1", values: { enabled: true } }));
+    const plugin = client(() => Promise.resolve({ status: "ready", access: "owner", values: { enabled: true } }));
     contributeTasks(plugin.value as never);
     await flush();
     await flush();

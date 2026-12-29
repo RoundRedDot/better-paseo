@@ -1105,3 +1105,30 @@ describe("Tasks server parent origins", () => {
     }
   });
 });
+
+it("shares only board presentation and code with workspace readers", async () => {
+  const { registerTasksServer } = await import("../../server/tasks/register");
+  const handlers = new Map<string, Handler>();
+  const shared: string[] = [];
+  const stop = registerTasksServer({
+    registerSettings: () => ({ read: async () => ({ status: "ready", values: { enabled: true } }) }),
+    addHook: () => () => {},
+    handle(contract: { name: string; permissions?: string[] }, handler: Handler) {
+      handlers.set(contract.name, handler);
+      if (contract.permissions?.includes("workspace.read")) shared.push(contract.name);
+    },
+  } as never);
+  try {
+    expect(shared.sort()).toEqual(["tasks.access", "tasks.chunk"]);
+    const access = handlers.get("tasks.access")!;
+    for (const [permissions, expected] of [
+      [["workspace.read"], "read"], [["workspace.read", "workspace.write"], "write"],
+      [["daemon.manage"], "owner"],
+    ] as const) {
+      expect(await access({}, { account: { permissions } } as never)).toMatchObject({ status: "ready", access: expected, values: { enabled: true } });
+    }
+    expect(await access({}, {} as never)).toMatchObject({ access: "owner" });
+  } finally {
+    stop();
+  }
+});

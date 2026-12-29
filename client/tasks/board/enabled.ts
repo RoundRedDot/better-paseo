@@ -1,3 +1,4 @@
+import { collaboratorSettings, ownsBoard, setBoardAccess } from "./access";
 import { useEffect, useSyncExternalStore } from "react";
 import { useSettings } from "@getpaseo/plugin/client";
 import { DEFAULT_TASKS_SETTINGS, TASKS_SETTINGS, type TasksSettings } from "../../../shared/tasks-settings";
@@ -70,7 +71,7 @@ export function subscribeTasksEnabled(listener: () => void): () => void {
  */
 export function useTasksSettings(hostId: string): TasksSettings | null {
   const state = useSettings(TASKS_SETTINGS);
-  const values = state.status === "ready" ? state.values : null;
+  const values = collaboratorSettings() ?? (state.status === "ready" ? state.values : null);
   const on = values?.enabled ?? null;
   useEffect(() => {
     if (on !== null) setTasksEnabled(on);
@@ -79,7 +80,7 @@ export function useTasksSettings(hostId: string): TasksSettings | null {
     if (values) carrySettings(hostId, values);
   }, [hostId, values]);
   // A record the schema rejects keeps the board off rather than guessing.
-  if (state.status === "invalid") return { ...DEFAULT_TASKS_SETTINGS, enabled: false };
+  if (!collaboratorSettings() && state.status === "invalid") return { ...DEFAULT_TASKS_SETTINGS, enabled: false };
   return values ?? carriedSettings(hostId);
 }
 
@@ -94,7 +95,7 @@ export function setTasksSettingsOpener(open: (() => void) | null): void {
 }
 
 export function tasksSettingsOpener(): (() => void) | null {
-  return settingsOpener;
+  return ownsBoard() ? settingsOpener : null;
 }
 
 /** Opens the board; set by `contribute.tsx`, since settings props carry no navigation. */
@@ -110,6 +111,7 @@ export function tasksBoardOpener(): (() => void) | null {
 
 /** Tests only. */
 export function resetTasksEnabled(): void {
+  setBoardAccess("owner");
   enabled = null;
   startupRead = "none";
   settingsOpener = null;

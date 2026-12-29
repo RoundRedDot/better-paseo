@@ -1,3 +1,4 @@
+import { readTimelineTail } from "./timeline-tail";
 import { useEffect, useSyncExternalStore } from "react";
 import type { PaseoAgentTimelineHandle } from "@getpaseo/client";
 import { isAssistantPlaceholder } from "../../assistant-text";
@@ -113,7 +114,7 @@ export function createQuestionContextStore(api: Api) {
         entries.set(key, { value, ticket });
         notify();
       };
-      api.agents.ref(agentId).timeline.refetch({ direction: "tail", projection: "projected", limit: TAIL_LIMIT })
+      readTimelineTail(api.agents.ref(agentId).timeline, TAIL_LIMIT, () => entries.get(key)?.ticket === ticket)
         .then((page) => land(page.error ? { state: "error" } : questionContextText(page.entries, permission) ?? { state: "none" }))
         .catch(() => land({ state: "error" }));
     },

@@ -74,13 +74,23 @@ export function createUpdateCheck(deps = { fetchVersion: fetch, connect: connect
     await writeFile(temporary, JSON.stringify({ lastAttempt, state }));
     await rename(temporary, cachePath);
   }
+  // The daemon publishes its owner endpoint after plugins have started.
+  async function connect(id: string) {
+    let client = await deps.connect(id);
+    for (const delay of [250, 750, 2000]) {
+      if (client) break;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      client = await deps.connect(id);
+    }
+    return client;
+  }
   async function restore() {
     if (!cachePath) return;
     try {
       const cache = z.object({ lastAttempt: z.number().nonnegative(), state: updateCheckRpc.output }).parse(JSON.parse(await readFile(cachePath, "utf8")));
       if (cache.state.state === "local" || cache.state.state === "unsupported") return;
       if (cache.state.state === "done") {
-        const client = await deps.connect("cid_better_paseo_update_restore");
+        const client = await connect("cid_better_paseo_update_restore");
         if (!client) return;
         try {
           const daemon = client as typeof client & { listPlugins(): Promise<Array<{ id: string; installation?: unknown }>> };
@@ -102,7 +112,7 @@ export function createUpdateCheck(deps = { fetchVersion: fetch, connect: connect
   }
   async function run() {
     stage = "connect";
-    const client = await deps.connect("cid_better_paseo_update_check");
+    const client = await connect("cid_better_paseo_update_check");
     if (!client) throw new Error("Could not connect to the host.");
     try {
       stage = "registry";

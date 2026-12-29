@@ -4,7 +4,7 @@ import type { Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pluginCopy } from "./helpers/plugin-copy";
 import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type PrivateDaemon } from "./helpers/real-daemon";
-import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
+import { allowPlugin, composerDraft, composerInput, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
 
 describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the Tasks board", () => {
   let web: Awaited<ReturnType<typeof serveWebHost>>;
@@ -87,6 +87,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await open.click();
       await chat.getByText(desktop ? /Export ready/ : /Indexing/).first().waitFor({ timeout: 15_000 });
       if (desktop) {
+        await expect.poll(unread, { timeout: 10000 }).toBe(false);
         expect(originalBar).not.toBeNull();
         expect(await bar.count()).toBe(0);
         const pageBox = (await page.getByTestId("detail-chat-page").boundingBox())!;
@@ -133,13 +134,16 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await capture("hover");
       await page.mouse.move(0, 0);
       await page.getByTestId("board-tip").waitFor({ state: "hidden", timeout: 3000 });
-      const editor = chat.locator('textarea:visible, [contenteditable="true"]:visible');
+      const editor = composerInput(chat);
       if (desktop) {
         await editor.click();
         await page.keyboard.type("translation-test-echo sidebar send!");
         await page.keyboard.press("Backspace");
         await page.keyboard.press("Enter");
         await chat.getByText(/sidebar send/).nth(1).waitFor({ timeout: 15000 });
+        // A new finish can raise attention again. Paseo acknowledges it on input focus.
+        await editor.blur();
+        await editor.focus();
         await expect.poll(unread, { timeout: 10000 }).toBe(false);
         await page.getByTestId("detail-chat-page").getByText("Review export", { exact: true }).first().click();
       } else {
@@ -299,8 +303,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         };
         await tab.waitFor({ timeout: 10000 });
         if (process.env.BP_DETAIL_CHAT_OPEN_IN_TAB) {
-          await expect.poll(() => page.getByTestId("message-input-root").filter({ visible: true }).first()
-            .evaluate((root) => root.querySelector("textarea")?.value ?? root.querySelector('[contenteditable="true"]')?.textContent))
+          await expect.poll(() => composerDraft(composerInput(page.getByTestId("message-input-root"))))
             .toBe("Keep my draft");
         }
         const tabGutters = await page.getByTestId("agent-chat-scroll").filter({ visible: true }).first()
@@ -355,7 +358,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await page.getByTestId(`task-card-${agent.id}`).click({ timeout: 15000 });
       await page.getByTestId("detail-chat-open").click({ timeout: 10000 });
       const chat = page.getByTestId("detail-chat");
-      await chat.locator('textarea:visible, [contenteditable="true"]:visible').click({ timeout: 15000 });
+      await composerInput(chat).click({ timeout: 15000 });
       await page.keyboard.type("translation-test-echo phone reply");
       await page.keyboard.press("Enter");
       await chat.getByText(/phone reply/).nth(1).waitFor({ timeout: 15000 });
@@ -670,15 +673,18 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       const chat = page.getByTestId("detail-chat");
       const reply = chat.getByText(/Export ready/).nth(1);
       await reply.waitFor({ timeout: 15_000 });
-      const composer = chat.locator("[data-composer-input]");
+      const composer = composerInput(chat);
+      const draft = () => composerDraft(composer);
       await composer.waitFor({ timeout: 10_000 });
 
-      // 1. Block right-click menu offers Quote and inserts into the sidebar composer.
+      // 1. A quote preserves text already typed into the sidebar composer.
+      await composer.click();
+      await page.keyboard.type("Keep this draft ");
       await reply.click({ button: "right" });
       const menu = page.getByTestId("reply-block-menu");
       await menu.waitFor({ timeout: 5000 });
       await menu.getByText("Quote", { exact: true }).click();
-      await expect.poll(() => composer.inputValue()).toContain("Export ready");
+      await expect.poll(draft).toMatch(/Keep this draft .*Export ready/);
       await composer.fill("");
 
       // 2. Drag-selecting text shows the floating selection bar with Add to chat,
@@ -713,7 +719,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         const add = buttons.find((item) => item.dataset.label === "Add to chat");
         add?.click();
       });
-      await expect.poll(() => composer.inputValue()).toContain("Export");
+      await expect.poll(draft).toContain("Export");
       await composer.fill("");
 
       // 3. Right-clicking the selection offers Quote selected and inserts into the sidebar composer.
@@ -727,7 +733,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       });
       await menu.getByText("Quote selected", { exact: true }).waitFor({ timeout: 5000 });
       await menu.getByText("Quote selected", { exact: true }).click();
-      await expect.poll(() => composer.inputValue()).toContain("Export");
+      await expect.poll(draft).toContain("Export");
       expect(errors).toEqual([]);
     } finally {
       await client.close();

@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore, type RefOb
 import type { ToolCallView } from "./tools/classify";
 import { pairCodexQuestions } from "./tools/codex-questions";
 import { groupAdjacentTools, toolGroupKey } from "./tools/group";
-import { hostStacksRows, noteRowGap } from "./host-row-gap";
+import { classifyRowGap, hostStacksRows, noteRowGap } from "./host-row-gap";
 import { isImmediatelyBeforeHostFooter } from "./components/host-footer-dom";
 
 /**
@@ -583,12 +583,13 @@ function unordered(a: Tie, b: Tie): boolean {
  * Items keep their order on screen, so the answer holds until one mounts or
  * unmounts, however the list scrolls; an unplaced one is asked again.
  */
-function lowestTiedKey(timeline: AgentTimeline, at: number): string | null {
+function lowestTiedKey(timeline: AgentTimeline, at: number, measured?: ReadonlyMap<Entry, ViewBox | null>): string | null {
   if (timeline.lowest?.at === at) return timeline.lowest.key;
+  const boxOf = (entry: Entry) => measured?.has(entry) ? measured.get(entry)! : entry.measure?.() ?? null;
   // One missing key is enough to keep the tie unresolved. Recheck its copies
   // on every read so a view becoming measurable needs no timeline update.
   const missing = timeline.unplacedTie;
-  if (missing?.at === at && missing.entries.every((entry) => (entry.measure?.() ?? null) === null)) return null;
+  if (missing?.at === at && missing.entries.every((entry) => boxOf(entry) === null)) return null;
   timeline.unplacedTie = undefined;
   let key: string | null = null;
   let lowest = -Infinity;
@@ -597,7 +598,7 @@ function lowestTiedKey(timeline: AgentTimeline, at: number): string | null {
   for (const entry of drawn(timeline)) {
     const own = tieKey(entry);
     if (entry.at !== at || own === undefined) continue;
-    const box = entry.measure?.() ?? null;
+    const box = boxOf(entry);
     const y = box === null ? null : box.top + box.height / 2;
     if (y === null) {
       const copies = unplaced.get(own);
@@ -753,21 +754,26 @@ function sharesColumn(a: ViewBox, b: ViewBox): boolean {
  * reply that closes the turn sits in the wider column outside them. Items
  * in another pane share none of it.
  */
-function toolsBeforeBoundaries(ordered: readonly Entry[]): Set<Entry> {
-  const tools = new Set<Entry>();
-  if (!ordered.some((entry) => entry.replyBoundary)) return tools;
+function toolNeighbours(ordered: readonly Entry[], measured: Map<Entry, ViewBox | null>) {
+  const rowBelow = rowsBelow(ordered);
+  const beforeBoundary = new Set<Entry>();
+  const boundaries = ordered.some((entry) => entry.replyBoundary);
   const placed = [];
   for (let index = 0; index < ordered.length; index++) {
     const entry = ordered[index]!;
-    if ((entry.tool || entry.checklist) && ordered[index + 1]?.replyBoundary) tools.add(entry);
-    const box = entry.measure?.();
-    if (box && box.height > 0) placed.push({ entry, box });
+    if ((entry.tool || entry.checklist) && ordered[index + 1]?.replyBoundary) beforeBoundary.add(entry);
+    // Timestamps cannot order two calls in the same millisecond. Only measure
+    // the tied entries unless a boundary already needs the full column.
+    if (!boundaries && ordered[index - 1]?.at !== entry.at && ordered[index + 1]?.at !== entry.at) continue;
+    const box = measured.has(entry) ? measured.get(entry) : entry.measure?.();
+    measured.set(entry, box ?? null);
+    if (box && box.height > 0) placed.push({ entry, box, index });
   }
   placed.sort((a, b) => a.box.top - b.box.top);
   // Rows still waiting for the item under them: one per pane at most, so a short list.
   // `size` tracks the live part instead of the array's length: shrinking the
   // length frees the backing store, and this runs on every regroup.
-  const waiting: { entry: Entry; box: ViewBox }[] = [];
+  const waiting: typeof placed = [];
   let size = 0;
   for (const row of placed) {
     const { entry, box } = row;
@@ -776,14 +782,19 @@ function toolsBeforeBoundaries(ordered: readonly Entry[]): Set<Entry> {
       for (let index = 0; index < size; index++) {
         const above = waiting[index]!;
         if (above.box.top >= box.top || !sharesColumn(above.box, box)) waiting[kept++] = above;
-        else if (entry.replyBoundary) tools.add(above.entry);
-        else tools.delete(above.entry);
+        else if (entry.replyBoundary) beforeBoundary.add(above.entry);
+        else {
+          beforeBoundary.delete(above.entry);
+          // A timestamp tie alone does not prove adjacency across folded turns.
+          const gap = box.top - above.box.top - above.box.height;
+          if (entry.row && unordered(above.entry, entry) && classifyRowGap(gap) === true) rowBelow[above.index] = true;
+        }
       }
       size = kept;
     }
     if (entry.tool || entry.checklist) waiting[size++] = row;
   }
-  return tools;
+  return { rowBelow, beforeBoundary };
 }
 
 interface TieCounts {
@@ -847,8 +858,7 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
   });
   const groups = groupAdjacentTools(unique);
   const slots = new Map<Entry, ToolSlot>();
-  const rowBelow = rowsBelow(ordered);
-  const beforeBoundary = toolsBeforeBoundaries(ordered);
+  const { rowBelow, beforeBoundary } = toolNeighbours(ordered, measuredBoxes);
   ordered.forEach((entry, index) => {
     if (entry.checklist) entry.checklistBelow = { rowBelow: rowBelow[index]!, boundaryBelow: beforeBoundary.has(entry) };
   });
@@ -949,7 +959,7 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
         const ownTies = own.filter((entry) => unordered(entry, lowest)).length;
         if (differentKey > ownTies) {
           // Unlike the timeline cache, keep a failed measurement for this rebuild only.
-          if (lowestKey === undefined) lowestKey = lowestTiedKey(timeline, lowest.at);
+          if (lowestKey === undefined) lowestKey = lowestTiedKey(timeline, lowest.at, measuredBoxes);
           run.anythingBelow = lowestKey === null || !own.some((entry) => tieKey(entry) === lowestKey);
         }
       }

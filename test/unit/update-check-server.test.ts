@@ -269,6 +269,7 @@ it("restores a saved check after restart only for the same installed revision", 
     await finish(first);
     await vi.waitFor(async () => expect(JSON.parse(await readFile(path, "utf8")).state.state).toBe("done"));
     const second = createUpdateCheck({ fetchVersion, connect }, path);
+    connect.mockResolvedValueOnce(null as never);
     await second.restore();
     expect(second("status")).toMatchObject({ state: "done", current, latest });
     expect(second.lastCheckedAt()).toBe(first.lastCheckedAt());
@@ -300,4 +301,27 @@ it.each([
 ] as const)("compares release %s build %i with %s build %i", async (currentVersion, currentBuild, marketVersion, marketBuild, expected) => {
   const { isNewerVersion } = await import("../../shared/update-check");
   expect(isNewerVersion(currentVersion, marketVersion, currentBuild, marketBuild)).toBe(expected);
+});
+
+it("waits for the daemon endpoint during startup and bounds retries when it stays offline", async () => {
+  vi.useFakeTimers();
+  try {
+    const fetchVersion = vi.fn(async () => market());
+    const connect = vi.fn(async () => null as never);
+    connect.mockResolvedValueOnce(null as never).mockResolvedValueOnce({
+      listPlugins: async () => plugins, close: async () => {},
+    } as never);
+    const check = createUpdateCheck({ fetchVersion: fetchVersion as typeof fetch, connect });
+    check("check");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(check("status")).toMatchObject({ state: "done", current });
+    expect(connect).toHaveBeenCalledTimes(2);
+    connect.mockClear();
+    check("check");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(check("status")).toEqual({ state: "failed" });
+    expect(connect).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
 });

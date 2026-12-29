@@ -1,5 +1,18 @@
 import { defineRpc, type PluginSubscriptionContract } from "@getpaseo/plugin";
 import { z } from "zod";
+import { tasksSettingsSchema } from "./tasks-settings";
+
+// 0.23 checks these on the daemon. Older SDKs predate contract permissions.
+const boardRead = { permissions: ["daemon.manage", "workspace.read"] as const };
+export const tasksAccessRpc = defineRpc({
+  ...boardRead,
+  name: "tasks.access",
+  input: z.object({}),
+  output: z.discriminatedUnion("status", [
+    z.object({ status: z.literal("invalid") }),
+    z.object({ status: z.literal("ready"), access: z.enum(["owner", "write", "read"]), values: tasksSettingsSchema }),
+  ]),
+});
 
 const errorDismissalSchema = z.object({ agentId: z.string(), error: z.string(), dismissedAt: z.number() });
 export const tasksErrorDismissalsRpc = defineRpc({
@@ -337,6 +350,7 @@ export const tasksSessionTokensWatch: PluginSubscriptionContract<typeof sessionT
  * is null when this server holds another (or none: a checkout has none).
  */
 export const tasksChunkRpc = defineRpc({
+  ...boardRead,
   name: "tasks.chunk",
   input: z.object({ id: z.string().min(1) }),
   output: z.object({ code: z.string().nullable() }),

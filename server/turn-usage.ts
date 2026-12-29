@@ -1,3 +1,4 @@
+import { sessionHomes } from "./session-home";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PaseoAgentTimelineHandle } from "./paseo-types";
@@ -130,7 +131,7 @@ export function registerTurnUsageServer(
   server: PluginServerContext,
   ledger = createTurnUsageLedger(turnUsageDir()),
   now = () => Date.now(),
-  sessionModels: SessionModelReader = createSessionModelReader(),
+  sessionModels: SessionModelReader = createSessionModelReader(sessionHomes(server)),
 ): void {
   const starts = new Map<string, TurnStartSnapshot>();
   /** Each agent's turn end still being recorded, so `turns.last` and `turns.usage` wait for it. */

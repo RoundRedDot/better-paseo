@@ -57,6 +57,8 @@ import { TasksTypographyScale } from "../../client/tasks/typography";
 import { cardStrings } from "../../client/tasks/cards/strings";
 import { estimateTextWidth, hostChildren, measureHostTree, settleHostLayout, wrapLines, type Frame } from "./helpers/yoga-host-layout";
 import { resetActionWidths } from "../../client/tasks/cards/action-row";
+import { AgentChat } from "@getpaseo/plugin/client/ui";
+import { setBoardAccess } from "../../client/tasks/board/access";
 import { DetailChat } from "../../client/tasks/cards/detail-chat";
 import { DetailActionBar, TaskDetailCards } from "../../client/tasks/cards/detail-cards";
 import { SidebarOverview } from "../../client/tasks/board/sidebar-overview";
@@ -188,6 +190,21 @@ function sample(id: string): TaskCard {
 }
 
 type Language = "zh" | "en";
+
+it.each([true, false])("disables the embedded composer on a read-only board (phone %s)", async (phone) => {
+  setBoardAccess("read");
+  try {
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(DetailChat, {
+        theme: THEME, tokens: taskTokens(THEME), card: sample("sample-running"), hostId: "host-1",
+        phone, zh: false, onBack() {},
+      }));
+    });
+    expect(renderer!.root.findByType(AgentChat).props.composer).toBe(false);
+  } finally {
+    setBoardAccess("owner");
+  }
+});
 
 it.each(["zh", "en"] as const)("keeps the conversation label left of its icon at narrow widths (%s)", async (language) => {
   await act(async () => {

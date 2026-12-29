@@ -4,7 +4,7 @@ import type { Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pluginCopy } from "./helpers/plugin-copy";
 import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type PrivateDaemon } from "./helpers/real-daemon";
-import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable, webHostVersion } from "./helpers/web-host";
+import { allowPlugin, composerDraft, composerInput, connectPage, launchChrome, serveWebHost, webHostAvailable, webHostVersion } from "./helpers/web-host";
 
 describe.skipIf(!paseoBin() || !webHostAvailable())("the file details panel beside the composer", () => {
   let web: Awaited<ReturnType<typeof serveWebHost>>;
@@ -89,8 +89,9 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the file details panel besi
       await allowPlugin(page, 20_000);
       const link = page.getByText("Guide", { exact: true }).last();
       await link.waitFor();
-      const draft = page.getByRole("textbox", { name: "Message agent..." }).first();
-      await draft.fill("Keep this draft");
+      const draft = composerInput(page);
+      await draft.click();
+      await page.keyboard.type("Keep this draft");
       const input = page.getByTestId("message-input-root");
       const track = page.getByTestId("composer-track-scroll");
       const panel = page.getByTestId("details-side");
@@ -128,7 +129,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the file details panel besi
       await page.keyboard.press("Escape");
       await panel.waitFor({ state: "hidden" });
       await expect.poll(() => input.boundingBox()).toEqual(original);
-      expect(await draft.inputValue()).toBe("Keep this draft");
+      expect(await composerDraft(draft)).toBe("Keep this draft");
       expect(errors).toEqual([]);
     } finally {
       await page.close();

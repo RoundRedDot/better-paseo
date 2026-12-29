@@ -486,3 +486,38 @@ describe("useLastMessage, read once", () => {
     act(() => renderer.unmount());
   });
 });
+
+it("finds the latest reply across byte-limited pages in both detail stores", async () => {
+  for (const create of [createLastMessageStore, createLiveLastMessageStore]) {
+    const cursor = { epoch: "e", seq: 3 };
+    const refetch = vi.fn().mockResolvedValueOnce({
+      epoch: "e", entries: [{ seqStart: 3, seqEnd: 3, item: { type: "tool_call" } }],
+      startCursor: cursor, endCursor: cursor, hasOlder: true,
+    }).mockResolvedValueOnce({ ...page("Before large output"), epoch: "e" });
+    const store = create({ agents: { ref: () => ({ timeline: { refetch } }) } } as never);
+    store.request("a", "v1");
+    await flush();
+    expect(store.read("a")).toMatchObject({ state: "ready", text: "Before large output" });
+    expect(refetch).toHaveBeenLastCalledWith({ direction: "before", cursor, limit: 39, projection: "projected" });
+  }
+});
+
+it("replays a live reply received while the previous page is still loading", async () => {
+  const cursor = { epoch: "e1", seq: 3 };
+  let finish!: (page: unknown) => void;
+  const live = liveApi([
+    { epoch: "e1", entries: [{ seqStart: 3, seqEnd: 3, item: { type: "tool_call" } }], startCursor: cursor, endCursor: cursor, hasOlder: true },
+    new Promise((resolve) => { finish = resolve; }),
+  ]);
+  const store = createLiveLastMessageStore(live.api as never);
+  const release = store.watch("a");
+  store.request("a", "v1");
+  await flush();
+  expect(live.refetch).toHaveBeenCalledTimes(2);
+  live.emit(4, "Newest");
+  finish(snapshot("Earlier", 2));
+  await flush();
+  expect(store.read("a")).toMatchObject({ state: "ready", text: "Newest", position: { seq: 4 } });
+  expect(live.refetch).toHaveBeenCalledTimes(2);
+  release();
+});

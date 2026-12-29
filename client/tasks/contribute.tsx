@@ -1,7 +1,8 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
-import { settingsRpc } from "@getpaseo/plugin";
-import { TASKS_SETTINGS, tasksSettingsSchema } from "../../shared/tasks-settings";
+import { tasksAccessRpc } from "../../shared/tasks-rpc";
+import { ownsBoard, setBoardAccess } from "./board/access";
+import { tasksSettingsSchema } from "../../shared/tasks-settings";
 import { subscribeEnhancerPreferences } from "../preferences";
 import {
   setTasksBoardOpener,
@@ -56,14 +57,14 @@ export function contributeTasks(client: PluginClientContext): () => void {
   // checkout, or after a reconnect; otherwise fetched when someone opens the
   // board, or after startup for the sidebar row. Its data layer reads from
   // this host's plugin server once it is here.
+  setBoardAccess("pending");
   setChunkClient(client);
   let stopData: (() => void) | null = null;
   const startData = () => {
     const chunk = chunkNow();
-    if (live && chunk && !stopData) stopData = chunk.startTasksData(client);
+    if (live && ownsBoard() && chunk && !stopData) stopData = chunk.startTasksData(client);
   };
   const unsubscribeChunk = subscribeChunk(startData);
-  startData();
   let language = resolveTasksLanguage();
 
   // The pinned SDK predates the host's action registry.
@@ -185,14 +186,17 @@ export function contributeTasks(client: PluginClientContext): () => void {
   // instead of reading again.
   setTasksStartupRead("pending");
   void Promise.resolve()
-    .then(() => client.rpc(settingsRpc(TASKS_SETTINGS.id).read, {}))
+    .then(() => client.rpc(tasksAccessRpc, {}))
     .then((result) => {
       if (!live) return;
       if (result?.status !== "ready") return setTasksStartupRead("failed");
       const parsed = tasksSettingsSchema.safeParse(result.values);
-      if (parsed.success && Platform.OS === "web") deviceTasksStore().load(deviceBoardPreferences(parsed.data.board));
+      if (!parsed.success) return setTasksStartupRead("failed");
+      setBoardAccess(result.access, parsed.data);
+      if (ownsBoard()) startData();
+      if (Platform.OS === "web") deviceTasksStore().load(deviceBoardPreferences(parsed.data.board));
       if (tasksEnabled() === null) {
-        setTasksEnabled(parsed.success && parsed.data.enabled);
+        setTasksEnabled(parsed.data.enabled);
       }
       setTasksStartupRead("done");
     })

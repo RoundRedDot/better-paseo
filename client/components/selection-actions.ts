@@ -105,8 +105,8 @@ const BLOCK_SELECTOR = "[data-bcblock]";
 /** The bar's host, for layers that must treat a press on it as their own. */
 export const SELECTION_BAR_SELECTOR = "[data-bcselectionbar]";
 const CODE_SELECTOR = "[data-bccode]";
-/** The host composer input carries `dataSet={{ composerInput: "" }}`. */
-const COMPOSER_SELECTOR = "[data-composer-input]";
+// 0.23 uses a rich prompt editor. Earlier hosts mark the input or its wrapper.
+const COMPOSER_SELECTOR = "[data-prompt-editor], [data-composer-input]";
 /** A translatable surface carries its conversation (`selectionScopeDataSet`). */
 const SCOPE_SELECTOR = `[data-${SELECTION_SCOPE_ATTRIBUTES.agent}]`;
 /** The widest the translation panel grows, and its body's tallest. */
@@ -286,10 +286,9 @@ function readSelection(): Snapshot | null {
   return { text, isCode, canAddToChat, rects, element, surface, endSurface, scope: crossScope ?? scopeOf(surface), blocks };
 }
 
-type Field = HTMLTextAreaElement | HTMLInputElement;
-
-function fieldOf(marked: Element): Field | null {
+function fieldOf(marked: Element): HTMLElement | null {
   if (marked instanceof HTMLTextAreaElement || marked instanceof HTMLInputElement) return marked;
+  if (marked instanceof HTMLElement && marked.hasAttribute("data-prompt-editor")) return marked;
   return marked.querySelector("textarea, input");
 }
 
@@ -300,14 +299,30 @@ function fieldOf(marked: Element): Field | null {
  * The search widens from the selection outwards, one ancestor at a time, and
  * takes the first composer that is on screen.
  */
-export function nearestComposer(from: Element | null): Field | null {
+export function nearestComposer(from: Element | null): HTMLElement | null {
   for (let scope = from; scope; scope = scope.parentElement) {
     for (const marked of Array.from(scope.querySelectorAll(COMPOSER_SELECTOR))) {
       const field = fieldOf(marked);
-      if (field && field.getClientRects().length > 0) return field;
+      if (!field || field.getClientRects().length === 0) continue;
+      // Never skip a locked composer and insert into another visible pane.
+      if (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) {
+        return field.disabled || field.readOnly ? null : field;
+      }
+      return field.isContentEditable ? field : null;
     }
   }
   return null;
+}
+
+/** The rich editor uses one paragraph per line, including blank lines. */
+function promptPrefix(editor: HTMLElement): string {
+  const selection = editor.ownerDocument.getSelection();
+  if (!selection?.rangeCount) return editor.innerText;
+  const range = selection.getRangeAt(0).cloneRange();
+  if (!editor.contains(range.startContainer)) return editor.innerText;
+  range.collapse(true);
+  range.setStart(editor, 0);
+  return Array.from(range.cloneContents().childNodes, (node) => node.textContent).join("\n");
 }
 
 /**
@@ -325,15 +340,24 @@ export function insertIntoComposer(snippet: string, from: Element | null, separa
   const input = nearestComposer(from);
   if (!input) return false;
 
+  const quote = (head: string) => {
+    const lead = separate === "line" ? (head.length === 0 || head.endsWith("\n") ? "" : "\n")
+      : !separate || head.length === 0 || head.endsWith("\n\n") ? "" : head.endsWith("\n") ? "\n" : "\n\n";
+    return lead + composerQuoteText(snippet);
+  };
+  if (!(input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement)) {
+    // Let the prompt editor own the transaction, selection, tokens and undo history.
+    input.focus();
+    const data = new DataTransfer();
+    data.setData("text/plain", quote(promptPrefix(input)));
+    return !input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }
+
   const before = input.value;
   const start = input.selectionStart ?? before.length;
   const end = input.selectionEnd ?? start;
   const head = before.slice(0, start);
-  // Keep the entry point’s leading spacing: a blank line, none, or a line
-  // break to start a Markdown table.
-  const lead = separate === "line" ? (head.length === 0 || head.endsWith("\n") ? "" : "\n")
-    : !separate || head.length === 0 || head.endsWith("\n\n") ? "" : head.endsWith("\n") ? "\n" : "\n\n";
-  const insert = lead + composerQuoteText(snippet);
+  const insert = quote(head);
   const next = head + insert + before.slice(end);
   const caret = head.length + insert.length;
 

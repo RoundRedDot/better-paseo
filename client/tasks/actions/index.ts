@@ -4,6 +4,7 @@ import { useRpc } from "../../debug/use-rpc";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Platform } from "react-native";
+import { ownsBoard } from "../board/access";
 import { tasksArchiveSubagentRpc, tasksCapabilitiesRpc, tasksReadRpc, tasksReadSubagentRpc, tasksStopRpc, tasksStoppedRpc, tasksUnarchiveRpc, tasksUnarchiveSubagentRpc, tasksUnreadRpc, tasksUnreadSubagentRpc } from "../../../shared/tasks-rpc";
 import { readKey, taskKeyOn, type TaskCard, type TaskPermission, type TaskPermissionAction } from "../model";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
@@ -400,6 +401,7 @@ export function useStopControl(options: {
 
   // Asked once per board; the server's record of earlier stops too.
   useEffect(() => {
+    if (!ownsBoard()) return;
     server.readCapabilities(() => capabilitiesRef.current({}));
     server.readRestored(() => stoppedRpcRef.current({}));
   }, [server]);
@@ -640,6 +642,7 @@ export function useReadControl(options: {
   }, []);
 
   useEffect(() => {
+    if (!ownsBoard()) return;
     server.readCapabilities(() => latest.current.capabilitiesRpc({}));
   }, [server]);
 

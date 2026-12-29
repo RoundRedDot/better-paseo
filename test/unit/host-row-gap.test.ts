@@ -98,6 +98,20 @@ describe("the host's gap between rows", () => {
     await act(async () => renderer.unmount());
   });
 
+  it("keeps tied calls flush on a stacking host even when a later reply is mounted", async () => {
+    resetHostRowGap();
+    noteRowGap(0);
+    const forget = registerTimelineEntry(AGENT, 1900, "reply");
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    try {
+      await act(async () => { renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+        tool("tied-1", 1800), tool("tied-2", 1800)), { createNodeMock: drawnAt(100, 140) }); });
+      expect(margins(renderer)).toEqual([undefined, -12]);
+    } finally {
+      await act(async () => { renderer.unmount(); forget(); });
+    }
+  });
+
   it("keeps taking it back on a host that spaces plugin items", async () => {
     resetHostRowGap();
     let renderer!: ReturnType<typeof TestRenderer.create>;

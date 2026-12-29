@@ -10,7 +10,17 @@ import http from "node:http";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import type { AddressInfo } from "node:net";
-import type { Browser, Page } from "playwright-core";
+import type { Browser, Locator, Page } from "playwright-core";
+
+/** Textarea before 0.23, rich prompt editor since 0.23. */
+export function composerInput(scope: Page | Locator) {
+  return scope.locator('[data-composer-input]:visible, [data-prompt-editor][contenteditable="true"]:visible');
+}
+
+export function composerDraft(input: Locator) {
+  return input.evaluate((node) =>
+    node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement ? node.value : node.textContent);
+}
 
 const APP = process.env.PASEO_APP ?? "/Applications/Paseo.app";
 const DIST = path.join(APP, "Contents/Resources/app-dist");

@@ -112,7 +112,7 @@ function BoardContent(props: PluginScreenProps & { setTitle?: (title: string | n
           <MenuBoundsContext.Provider value={rootRef}>
             <BoardProjectIcons hostId={board.hostId}>
               {layout}
-              <TaskQuestionDialog store={board.questionDialog} paseo={board.paseo} cardById={board.cardById} cardOn={board.cardOn} submit={board.submitQuestions} compact={compact} onOpen={board.callbacks.onOpen} theme={props.theme} language={board.language} />
+              {board.submitQuestions && <TaskQuestionDialog store={board.questionDialog} paseo={board.paseo} cardById={board.cardById} cardOn={board.cardOn} submit={board.submitQuestions} compact={compact} onOpen={board.callbacks.onOpen} theme={props.theme} language={board.language} />}
             </BoardProjectIcons>
           </MenuBoundsContext.Provider>
         </SearchCoverageProvider>

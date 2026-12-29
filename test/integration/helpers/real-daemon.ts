@@ -8,6 +8,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
+import { DatabaseSync } from "node:sqlite";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -16,6 +17,11 @@ import { createHostClient } from "@getpaseo/client/node";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 
 const run = promisify(execFile);
+
+// Tests using a synthetic provider must not start any of the app's real providers.
+export const disabledBuiltinProviders = Object.fromEntries([
+  "claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "grok", "fx", "goose", "hoplite", "mistral-vibe", "muse",
+].map((id) => [id, { enabled: false }]));
 
 /** The Paseo CLI the private daemons run: `PASEO_BIN`, else the installed app's. */
 export function paseoBin(): string | null {
@@ -73,7 +79,7 @@ export async function freePort(): Promise<number> {
 export interface PrivateDaemon {
   home: string;
   host: string;
-  /** Agent records to load at the next start: `home/agents/<cwd slug>/<id>.json`, as Paseo stores them. */
+  /** Agent records to load at the next start through the host’s JSON importer. */
   writeAgentRecord(record: StoredAgentRecord): void;
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -124,6 +130,23 @@ export async function installDirectoryPlugin(daemon: PrivateDaemon, dir: string,
   throw new Error(`provider ${providerId} never became available`);
 }
 
+// Re-run the real JSON importer for each fixture batch. Before 0.23 the
+// daemon also had paseo.db, but read the agent directory on every startup.
+function prepareAgentImport(home: string) {
+  const file = path.join(home, "paseo.db");
+  if (!fs.existsSync(file)) return;
+  const db = new DatabaseSync(file);
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_storage_meta'").get()) return;
+    const result = db.prepare(`DELETE FROM agent_storage_meta
+      WHERE key = 'legacy_json_import_v1' AND json_extract(value, '$.legacyDir') = 'retired'
+      AND json_extract(value, '$.skippedCount') = 0`).run();
+    if (result.changes !== 1) throw new Error("Expected a completed agent import");
+  } finally {
+    db.close();
+  }
+}
+
 /**
  * `config` adds top-level keys to the new home's `config.json` (its `daemon`
  * merges into the listen settings); `env` is passed to `daemon start`, so the
@@ -146,10 +169,16 @@ export async function createPrivateDaemon(options: { home?: string; port?: numbe
     }, null, 2));
   }
   let running = false;
+  let seeding = false;
   const daemon: PrivateDaemon = {
     home,
     host,
     writeAgentRecord(record) {
+      if (options.home !== undefined || running) throw new Error("Seed only a stopped, disposable daemon");
+      if (!seeding) {
+        prepareAgentImport(home);
+        seeding = true;
+      }
       const dir = path.join(home, "agents", record.cwd.replace(/^\/+/, "").replace(/\//g, "-"));
       fs.mkdirSync(dir, { recursive: true });
       const full = {
@@ -171,10 +200,11 @@ export async function createPrivateDaemon(options: { home?: string; port?: numbe
     async start() {
       await paseo(["daemon", "start", "--home", home, "--timeout", "120"], 180_000, options.env, options.cleanEnv);
       running = true;
+      seeding = false;
     },
     async stop() {
       if (!running) return;
-      await paseo(["daemon", "stop", "--home", home], 60_000, {}, options.cleanEnv).catch(() => "");
+      await paseo(["daemon", "stop", "--home", home], 60_000, {}, options.cleanEnv);
       running = false;
     },
     async restart() {

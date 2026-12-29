@@ -20,12 +20,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser, Page } from "playwright-core";
-import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
+import { connect, createPrivateDaemon, disabledBuiltinProviders, installDirectoryPlugin, paseo, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
 import { connectPage, launchChrome, serveWebHost, webHostAvailable, webHostVersion } from "./helpers/web-host";
 import { pluginCopy } from "./helpers/plugin-copy";
 
 const PROVIDER = "bp-footer";
-const BUILTIN_PROVIDERS = ["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "grok", "fx", "goose", "hoplite", "muse"];
 const providerDir = path.resolve(__dirname, "footer-provider");
 /** Between the reply footer and the host footer right under it (`HOST_FOOTER_GAP`). */
 const GAP = 4;
@@ -108,7 +107,7 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
     daemon = await createPrivateDaemon({
       config: {
         daemon: { cors: { allowedOrigins: [web.url] }, relay: { enabled: false }, usage: { enabled: false } },
-        agents: { providers: Object.fromEntries(BUILTIN_PROVIDERS.map((id) => [id, { enabled: false }])) },
+        agents: { providers: disabledBuiltinProviders },
       },
       cleanEnv: true,
     });
@@ -318,7 +317,8 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
       const [first, second] = rows.filter((row) => row.text.includes("Which layer?"));
       return Math.round(second!.box.top - first!.box.bottom);
     });
-    expect(gap).toBe(4);
+    // Projected calls join the native tool sequence in Paseo 0.23.
+    expect(gap).toBe(atLeast(webHostVersion(), [0, 23, 0]) ? 0 : 4);
   });
 
   it("keeps the footer tight when a resolved Codex question repeats after the reply", async () => {

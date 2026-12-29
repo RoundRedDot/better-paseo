@@ -5,11 +5,10 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTimelineTranslator } from "../../server/translation/helper-service";
 import { timelineTranslationSettingsSchema, translationConfigSignature } from "../../shared/translation-helper-legacy";
-import { connect, createPrivateDaemon, listAllAgents, listAllWorkspaces, paseo, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
+import { connect, createPrivateDaemon, disabledBuiltinProviders, listAllAgents, listAllWorkspaces, paseo, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
 
 const PROVIDER = "bp-lanes";
 const providerDir = path.resolve(__dirname, "lane-provider");
-const builtins = ["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "grok", "fx", "goose", "hoplite", "muse"];
 
 describe.skipIf(!paseoBin())("ordinary translation helper with a private daemon", () => {
   let daemon: PrivateDaemon;
@@ -23,7 +22,7 @@ describe.skipIf(!paseoBin())("ordinary translation helper with a private daemon"
     fs.mkdirSync(claudeConfig);
     daemon = await createPrivateDaemon({
       home: taskHome,
-      config: { daemon: { usage: { enabled: false } }, agents: { providers: Object.fromEntries(builtins.map((id) => [id, { enabled: false }])) } },
+      config: { daemon: { usage: { enabled: false } }, agents: { providers: disabledBuiltinProviders } },
       env: { CLAUDE_CONFIG_DIR: claudeConfig }, cleanEnv: true,
     });
     await daemon.start();

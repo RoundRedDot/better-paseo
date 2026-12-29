@@ -1,3 +1,4 @@
+import { ownsBoard } from "../board/access";
 import { performanceLog } from "../../debug/metrics";
 import { HostProviderIcon } from "../../components/host-icons";
 import { useHomeDirectory } from "../../state/home-directory";
@@ -1670,7 +1671,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         {failureAction ? <Text testID="task-card-error-action" style={[text(m.blockSize, m.blockLine, muted), { marginTop: 4 }]}>{failureAction}</Text> : null}
       </View>
       {/* Dismissals are this plugin's server's, which knows its own host's agents only. */}
-      {!card.stoppedManually && !card.subagent && !remoteCard(card) ? (
+      {ownsBoard() && !card.stoppedManually && !card.subagent && !remoteCard(card) ? (
         // The cross sits with the error text. The phone keeps a 44 target through hit slop.
         <ErrorDismissButton label={strings.dismissTaskError} size={taskControlHeight(compact ? 36 : 24, scale)} hitSlop={compact ? 4 : 8} iconSize={m.icon} color={failureColor} background={background} tokens={tokens} onPress={(event) => {
           event.stopPropagation();

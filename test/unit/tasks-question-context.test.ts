@@ -89,3 +89,17 @@ describe("question context", () => {
     expect(detailsShowNote({ state: "loading" }, { state: "ready", timestamp: "t2" })).toBe(false);
   });
 });
+
+it("joins the text before a question across short pages and rejects a changed epoch", async () => {
+  for (const epoch of ["e", "changed"]) {
+    const refetch = vi.fn().mockResolvedValueOnce({
+      epoch: "e", entries: [say("Second"), tool(codex.name, codex.callId)], hasOlder: true,
+      startCursor: { epoch: "e", seq: 3 },
+    }).mockResolvedValueOnce({ epoch, entries: [user("Ask"), say("First")] });
+    const store = createQuestionContextStore({ agents: { ref: () => ({ timeline: { refetch } }) } } as never);
+    store.request("a", { ...codex, requestId: "q" });
+    await vi.waitFor(() => expect(store.read("a", "q")).toMatchObject(
+      epoch === "e" ? { state: "ready", text: "First\n\nSecond" } : { state: "error" },
+    ));
+  }
+});

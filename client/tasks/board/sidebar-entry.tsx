@@ -4,10 +4,10 @@ import React, { useCallback, useInsertionEffect, useLayoutEffect, useMemo, useRe
 import { Platform, Pressable, View } from "react-native";
 import type { PaseoApi } from "@getpaseo/client";
 import type { PluginSidebarItemProps } from "@getpaseo/plugin/client";
-import { usePaseo, useSettings } from "@getpaseo/plugin/client";
+import { usePaseo } from "@getpaseo/plugin/client";
 import { useRpc } from "../../debug/use-rpc";
 import { SidebarRow, useToast } from "@getpaseo/plugin/client/ui";
-import { TASKS_SETTINGS, effectiveCard, type SidebarCount, type TasksSettings } from "../../../shared/tasks-settings";
+import { effectiveCard, type SidebarCount, type TasksSettings } from "../../../shared/tasks-settings";
 import { StatusIcon, useTaskTokens } from "../cards";
 import { filterLanes, holdTasksHandoff, summarizeCountLanes, useTasks, withSubagentCards, type CountScope, type SidebarCounts } from "../data";
 import { firstPromptsVersion, subscribeFirstPrompts } from "../data/first-prompt";
@@ -20,6 +20,7 @@ import { LANE_STATUS, hostKeyOf, remoteCard, searchMessageKey, type TaskCard } f
 import { HOST_FONT, TaskText as Text, TasksTypography } from "../typography";
 import type { SupportedLocale } from "../../../shared/i18n";
 import { useTasksLanguage } from "../i18n";
+import { canWriteBoard, ownsBoard } from "./access";
 import { useSidebarOverviewSupport } from "./sidebar-version";
 import { SidebarOverview } from "./sidebar-overview";
 import { requestSidebarLane } from "./sidebar-lane";
@@ -145,9 +146,7 @@ function useBoardCountScope(paseo: PaseoApi, hostId: string, settings: TasksSett
   const hostFilterShown = canShowAllHosts() && configuredHosts.some((host) => host.serverId !== hostId);
   const pickedKey = pickedHosts(params.hosts, configuredHosts.map((host) => host.serverId).concat(hostId), hostFilterShown).join("\u0000");
   const scopeOfHosts = useMemo(() => hostScope(pickedKey ? pickedKey.split("\u0000") : [], hostId), [pickedKey, hostId]);
-  const shared = useSettings(TASKS_SETTINGS);
-  const device = useDeviceTasksPreferences(shared.status === "ready" ? shared.values : null);
-  const board = device.settings?.board ?? settings.board;
+  const board = settings.board;
   const searching = params.query.trim() !== "";
   const conversations = conversationSearchFor(paseo);
   const conversationVersion = useSyncExternalStore(conversations.subscribe, conversations.version, conversations.version);
@@ -188,7 +187,7 @@ function useSidebarQuestionsAndHidden(
   const language = useTasksLanguage();
   const loadAvailability = useRpc(tasksAvailabilityRpc);
   useSyncExternalStore(dialog.subscribe, () => dialog.get()?.key, () => dialog.get()?.key);
-  const renderedQuestions = counts.questions ?? [];
+  const renderedQuestions = canWriteBoard() ? counts.questions ?? [] : [];
   useInsertionEffect(() => {
     committedQuestions.current = renderedQuestions;
   }, [committedQuestions, renderedQuestions]);
@@ -207,7 +206,7 @@ function useSidebarQuestionsAndHidden(
       language,
       (id) => findCardOn(id, host, subParent),
       async (id) => {
-        if (remoteCard({ host: state.host })) return undefined;
+        if (!ownsBoard() || remoteCard({ host: state.host })) return undefined;
         try {
           const result = await loadAvailability({ agentIds: [id] });
           return result.entries.find((entry) => entry.agentId === id)?.availability.blocked.permission;

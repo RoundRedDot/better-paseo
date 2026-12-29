@@ -1,3 +1,4 @@
+import { sessionHome, type SessionHomes } from "../session-home";
 import { open, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -168,10 +169,8 @@ export async function findCodexRollout(createdAt: string, sessionId: string,
   return null;
 }
 
-export function createSessionTokenReader(options: { claudeDir?: string; codexDir?: string; now?: () => number } = {}) {
+export function createSessionTokenReader(options: SessionHomes & { now?: () => number } = {}) {
   const now = options.now ?? Date.now;
-  const claudeDir = options.claudeDir ?? process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
-  const codexDir = options.codexDir ?? process.env.CODEX_HOME ?? join(homedir(), ".codex");
   const claudeTails = new Map<string, Tail<ClaudeMessages>>();
   const codexTails = new Map<string, Tail<CodexTotal>>();
   /** Session files found, by provider and session ID. */
@@ -197,8 +196,8 @@ export function createSessionTokenReader(options: { claudeDir?: string; codexDir
 
   const exists = (path: string) => stat(path).then(() => true, () => false);
 
-  function claudeFile(cwd: string, sessionId: string): Promise<string | null> {
-    return locate(`claude:${sessionId}`, async () => {
+  function claudeFile(claudeDir: string, cwd: string, sessionId: string): Promise<string | null> {
+    return locate(`claude:${claudeDir}:${sessionId}`, async () => {
       const projects = join(claudeDir, "projects");
       const file = `${sessionId}.jsonl`;
       // The folder is named after the working directory; a symlinked one (/tmp) is named after its real path.
@@ -212,11 +211,11 @@ export function createSessionTokenReader(options: { claudeDir?: string; codexDir
     });
   }
 
-  async function claude(agent: SessionAgent, sessionId: string): Promise<SessionTokens | null> {
-    const main = await claudeFile(agent.cwd, sessionId);
+  async function claude(claudeDir: string, agent: SessionAgent, sessionId: string): Promise<SessionTokens | null> {
+    const main = await claudeFile(claudeDir, agent.cwd, sessionId);
     if (!main) return null;
     if (!(await exists(main))) {
-      found.delete(`claude:${sessionId}`);
+      found.delete(`claude:${claudeDir}:${sessionId}`);
       return null;
     }
     const subagentDir = join(main.slice(0, -".jsonl".length), "subagents");
@@ -235,12 +234,12 @@ export function createSessionTokenReader(options: { claudeDir?: string; codexDir
     return read && totals.total > 0 ? totals : null;
   }
 
-  async function codex(agent: SessionAgent, sessionId: string): Promise<SessionTokens | null> {
-    const path = await locate(`codex:${sessionId}`, () => findCodexRollout(agent.createdAt, sessionId, { codexDir }));
+  async function codex(codexDir: string, agent: SessionAgent, sessionId: string): Promise<SessionTokens | null> {
+    const path = await locate(`codex:${codexDir}:${sessionId}`, () => findCodexRollout(agent.createdAt, sessionId, { codexDir }));
     if (!path) return null;
     const state = await readTail(path, codexTails, () => ({ counts: null }), foldCodex);
     // Gone (archived and compressed): look again.
-    if (!state) found.delete(`codex:${sessionId}`);
+    if (!state) found.delete(`codex:${codexDir}:${sessionId}`);
     return state?.counts && state.counts.total > 0 ? { ...state.counts } : null;
   }
 
@@ -248,8 +247,9 @@ export function createSessionTokenReader(options: { claudeDir?: string; codexDir
     const sessionId = agent.persistence?.sessionId;
     if (!sessionId || !SESSION_ID.test(sessionId)) return null;
     try {
-      if (agent.provider === "claude") return await claude(agent, sessionId);
-      if (agent.provider === "codex") return await codex(agent, sessionId);
+      const location = await sessionHome(agent.provider, options);
+      if (location?.family === "claude") return await claude(location.dir, agent, sessionId);
+      if (location?.family === "codex") return await codex(location.dir, agent, sessionId);
     } catch {
       // An unreadable file reads as no figure.
     }

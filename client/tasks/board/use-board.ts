@@ -1,3 +1,4 @@
+import { ownsBoard, canWriteBoard, collaboratorSettings } from "./access";
 import { performanceLog } from "../../debug/metrics";
 import { useHomeDirectory } from "../../state/home-directory";
 import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
@@ -151,7 +152,7 @@ export interface BoardController {
   subagentArchive: SubagentArchiveControl;
   callbacks: CardCallbacks;
   questionDialog: QuestionDialogStore;
-  submitQuestions(state: QuestionDialogState): Promise<void>;
+  submitQuestions?(state: QuestionDialogState): Promise<void>;
   buttonsFor(card: TaskCard): PermissionButton[];
   /** Fetch a rendered card's project icon; undefined when the field is off. */
   /** `card`: the card it is drawn for, whose host owns the project. */
@@ -302,8 +303,9 @@ export function useBoard(
   }, [useBoardNotice, hostToast]);
   const settingsState = useSettings(TASKS_SETTINGS);
   // Until the read lands, the settings this host carried across a reconnect.
-  const sharedSettings = settingsState.status === "ready" ? settingsState.values : (carriedSettings(hostId) ?? DEFAULT_TASKS_SETTINGS);
-  const device = useDeviceTasksPreferences(settingsState.status === "ready" ? settingsState.values : null);
+  const loadedSettings = collaboratorSettings() ?? (settingsState.status === "ready" ? settingsState.values : null);
+  const sharedSettings = loadedSettings ?? carriedSettings(hostId) ?? DEFAULT_TASKS_SETTINGS;
+  const device = useDeviceTasksPreferences(loadedSettings);
   const settings = device.settings ?? sharedSettings;
   const { laneWidth, showArchived, showEmptyGroups } = settings.board;
   const updateDevice = device.update;
@@ -380,7 +382,7 @@ export function useBoard(
   // So does another host the filter leaves out (`useAllHostsBoard`'s `offOptions`).
   const quietOptions = useMemo(() => (searching ? { ...options, doneWindow } : options), [searching, options, doneWindow]);
   const ownOptions = ownHidden ? quietOptions : options;
-  const ownAvailability = useTaskAvailability(useCarriedTasks(hostId, ownOptions, useTasks(paseo, ownOptions, lingerBoard)), visible, hostId);
+  const ownAvailability = useTaskAvailability(useCarriedTasks(hostId, ownOptions, useTasks(paseo, ownOptions, lingerBoard)), visible && ownsBoard(), hostId);
   // The other hosts the host filter picks (every one with no pick) join the board's own tasks (`all-hosts.ts`).
   const allHosts = useAllHostsBoard(props.host, paseo, ownAvailability.tasks, options, scopeOfHosts, lingerBoard, quietOptions);
   const boardApi = allHosts.paseo;
@@ -389,7 +391,7 @@ export function useBoard(
     // This plugin's server checks its own host's agents only; another host's daemon answers for its own.
     // The card pressed names its host (`via`, none for the board's own): another host's same-id card on the board now does not move the check.
     const check = (agentId: string, operation: TaskOperation, via?: TaskHost) =>
-      remoteCard({ host: via }) ? Promise.resolve(undefined) : ownAvailability.check(agentId, operation);
+      !ownsBoard() || remoteCard({ host: via }) ? Promise.resolve(undefined) : ownAvailability.check(agentId, operation);
     return { tasks: allHosts.merged ? merged : ownAvailability.tasks, check };
   }, [allHosts.merged, allHosts.tasks, ownAvailability]);
   const tasks = availability.tasks;
@@ -524,7 +526,7 @@ export function useBoard(
   const titleUpdates = useTitleUpdateControl(paseo);
   // Follow automatic titles while their source tasks are running.
   const titleSettings = useSettings(TITLE_GENERATION_SETTINGS);
-  const automaticTitles = titleSettings.status === "ready" && titleSettings.values.afterFirstReply;
+  const automaticTitles = ownsBoard() && titleSettings.status === "ready" && titleSettings.values.afterFirstReply;
   const turnsRunning = useRef<ReadonlySet<string> | null>(null);
   // This host's running tasks, from its own store: titles come from this plugin's server, which only knows its own host's agents,
   // and a host filter that leaves the host out does not stop the turns there.
@@ -825,7 +827,7 @@ export function useBoard(
   }, []);
   // The board on screen asks: a card leaving after the host filter dropped its host is drawn by a board this render has already replaced.
   const requestProjectIcon = useCallback((projectId: string, card: { host?: TaskHost }) => acting.current.availability.tasks.requestProjectIcon(projectId, card), []);
-  const buttonsFor = useCallback((card: TaskCard) => buttonsIn(card, language), [language]);
+  const buttonsFor = useCallback((card: TaskCard) => canWriteBoard() ? buttonsIn(card, language) : [], [language]);
   const hasNavigation = props.navigation !== undefined;
   const focusAvailable = supportsFocusHost(props.navigation);
   const focusHost = useCallback((card: TaskCard) => {
@@ -871,7 +873,7 @@ export function useBoard(
   const stopAvailable = stop.available;
   const readAvailable = read.available;
   const unarchiveAvailable = unarchive.available;
-  const unarchiveAvailableOn = useCallback((host?: TaskHost) => host && !host.local ? host.online : unarchiveAvailable, [unarchiveAvailable]);
+  const unarchiveAvailableOn = useCallback((host?: TaskHost) => canWriteBoard() && (host && !host.local ? host.online : unarchiveAvailable), [unarchiveAvailable]);
   const pressUnarchive = useCallback((agentId: string, via?: TaskHost) => {
     if (!via || via.local) {
       if (latest.current.unarchive.available) write(agentId, "unarchive", () => latest.current.unarchive.press(agentId), via);
@@ -901,7 +903,7 @@ export function useBoard(
 
   const callbacks = useMemo<CardCallbacks>(
     () => ({
-      titleUpdates,
+      titleUpdates: ownsBoard() ? titleUpdates : undefined,
       // Judged on the search and cards on screen, as the first-message reads are.
       onSearchPromptRetry: (card) => {
         if (acting.current.fullConversationSearch) {
@@ -933,15 +935,15 @@ export function useBoard(
       // The server cannot reach the daemon itself: no Mark read either.
       onRead: readAvailable ? pressRead : undefined,
       // A file the plugin keeps: not gated on the daemon, and not a blocked write.
-      onUnread: (card) => { if (!remoteCard(card)) latest.current.unread.press(card); },
-      onSubagentArchive: (card) => { if (!remoteCard(card) && card.subagent) latest.current.subagentArchive.archive(card); },
-      onSubagentUnarchive: (card) => { if (!remoteCard(card) && card.subagent) latest.current.subagentArchive.unarchive(card); },
-      onUnarchive: unarchiveAvailable || hostFilterShown ? pressUnarchive : undefined,
-      onArchive: (agentId, scope, via) => {
+      onUnread: ownsBoard() ? (card) => { if (!remoteCard(card)) latest.current.unread.press(card); } : undefined,
+      onSubagentArchive: !ownsBoard() ? undefined : (card) => { if (!remoteCard(card) && card.subagent) latest.current.subagentArchive.archive(card); },
+      onSubagentUnarchive: !ownsBoard() ? undefined : (card) => { if (!remoteCard(card) && card.subagent) latest.current.subagentArchive.unarchive(card); },
+      onUnarchive: canWriteBoard() && (unarchiveAvailable || hostFilterShown) ? pressUnarchive : undefined,
+      onArchive: !canWriteBoard() ? undefined : (agentId, scope, via) => {
         const owner = pressedOwner(agentId, via);
         if (owner) write(agentId, "archive", () => latest.current.archive.press(agentId, scope, owner, () => pressStillOnBoard(acting.current.availability.tasks, agentId, via)), via);
       },
-      onPermission: (card, button) => {
+      onPermission: !canWriteBoard() ? undefined : (card, button) => {
         if (button.kind === "question") {
           // Its newest snapshot for this exact real/subagent identity, unless a same-id card of another host shows by now.
           questionDialog.open(cardOn(card.id, hostKeyOf(card), card.subagent ? card.parent?.id ?? "" : null) ?? card);
@@ -1056,7 +1058,7 @@ export function useBoard(
     callbacks,
 
     questionDialog,
-    submitQuestions,
+    submitQuestions: canWriteBoard() ? submitQuestions : undefined,
     buttonsFor,
     requestIcon: fields.projectIcon ? requestProjectIcon : undefined,
     highlighted,

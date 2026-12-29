@@ -1,5 +1,6 @@
 import { pluginRoot } from "../../components/focus-ring";
-import { selectionWithComposer } from "../../components/selection-actions";
+import { canWriteBoard } from "../board/access";
+import { selectionWithComposer, selectionWithoutComposer } from "../../components/selection-actions";
 import { surfaceProps } from "../../components/view-props";
 import React, { useContext, useRef } from "react";
 import { Modal, Platform, Pressable, StyleSheet, View, type ViewProps } from "react-native";
@@ -69,10 +70,11 @@ export function DetailChat(props: {
   };
   const openInTab = props.onOpen ? { label: zh ? "打开对话" : "Open conversation", onPress: open } : undefined;
   // Patched hosts also render this action inside the composer.
-  const composer = { controls: "all", openInTab } as const;
+  const composer = canWriteBoard() ? { controls: "all", openInTab } as const : false;
+  const selection = composer ? selectionWithComposer : selectionWithoutComposer;
   const rootProps = phone
-    ? surfaceProps(pluginRoot, selectionWithComposer)
-    : surfaceProps(pluginRoot, sidebarPreview, selectionWithComposer);
+    ? surfaceProps(pluginRoot, selection)
+    : surfaceProps(pluginRoot, sidebarPreview, selection);
   const bleed = useContext(SidebarFileBleedContext);
   // The board's own panel sits underneath this preview inside a modal, a board
   // sheet or a floating sidebar: its links open a drawer of their own on top.
@@ -95,7 +97,7 @@ export function DetailChat(props: {
           </HoverControl>
         )}
       </View>
-      <NoComposerContext.Provider value={false}>
+      <NoComposerContext.Provider value={!composer}>
         <ui.AgentChat hostId={hostId} agentId={card.id} testID="detail-chat" composer={composer} />
       </NoComposerContext.Provider>
       {/* The compact modal lives outside the board’s tip layer. */}

@@ -1,3 +1,4 @@
+import { sessionHomes } from "../session-home";
 import { constants } from "node:fs";
 import { access, readFile, realpath, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -22,7 +23,7 @@ import { searchConversationPage } from "./conversation-search";
 import { createErrorDismissals } from "./error-dismissals";
 import { createHostAppearances } from "./host-appearances";
 import { hostAppearancesRpc, publishHostAppearancesRpc } from "../../shared/host-appearance-rpc";
-import { tasksDismissErrorRpc, tasksErrorDismissalsRpc } from "../../shared/tasks-rpc";
+import { tasksAccessRpc, tasksDismissErrorRpc, tasksErrorDismissalsRpc } from "../../shared/tasks-rpc";
 
 const AGENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const STOP_TIMEOUT_MS = 10_000;
@@ -391,7 +392,7 @@ export function registerTasksServer(
   subagents: SubagentWatch = createSubagentWatch(),
   host: HostDaemonAccess = hostDaemon,
   reads = createStopMarks(readMarksPath()),
-  tokens: SessionTokenReader = createSessionTokenReader(),
+  tokens: SessionTokenReader = createSessionTokenReader(sessionHomes(server)),
   parentOrigins: ParentOriginWatch = createParentOriginWatch(),
   unreads = createStopMarks(unreadMarksPath()),
   subagentMarksOrLegacyReads?: SubagentMarksStore | ReturnType<typeof createStopMarks>,
@@ -425,6 +426,15 @@ export function registerTasksServer(
   server.handle(hostAppearancesRpc, async () => ({ records: await hostAppearances.list() }));
   server.handle(publishHostAppearancesRpc, async (record) => ({ records: await hostAppearances.publish(record) }));
   const tasksSettings = server.registerSettings(TASKS_SETTINGS);
+  server.handle(tasksAccessRpc, async (_input, context) => {
+    const state = await tasksSettings.read();
+    if (state.status !== "ready") return { status: "invalid" as const };
+    // Before 0.23 every RPC was owner-only and there was no account on the context.
+    const { account } = context as { account?: { permissions: readonly string[] } };
+    const access = !account || account.permissions.includes("daemon.manage") ? "owner" as const
+      : account.permissions.includes("workspace.write") ? "write" as const : "read" as const;
+    return { status: "ready" as const, access, values: state.values };
+  });
   let disposed = false;
   let tasksEnabled: boolean | null = null;
   let tasksEnabledRead: Promise<boolean> | null = null;

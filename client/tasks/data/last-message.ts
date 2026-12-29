@@ -1,3 +1,4 @@
+import { readTimelineTail } from "./timeline-tail";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { PaseoAgentTimelineEvent, PaseoAgentTimelineHandle, PaseoApi } from "@getpaseo/client";
 import { timelineRewind } from "../../state/agent-timeline-page-reader";
@@ -20,7 +21,7 @@ export type LastMessage = FirstPrompt;
 type Api = { agents: { ref(id: string): { timeline: Pick<PaseoAgentTimelineHandle, "refetch"> } } };
 type Timeline = Pick<PaseoAgentTimelineHandle, "refetch">;
 /** How a versioned store reads its value off an agent's timeline. */
-export type TimelineRead<V extends Value = LastMessage> = (timeline: Timeline) => Promise<V>;
+export type TimelineRead<V extends Value = LastMessage> = (timeline: Timeline, current: () => boolean) => Promise<V>;
 /** What a versioned store holds: a read's states, plus whatever its reader adds. */
 type Value = LastMessage | { state: string };
 
@@ -60,8 +61,9 @@ interface Store<V extends Value = LastMessage> {
 }
 
 /** The latest reply: the last assistant message among the tail rows. */
-const readLastReply: TimelineRead = (timeline) =>
-  timeline.refetch({ direction: "tail", projection: "projected", limit: TAIL_LIMIT }).then((page) => {
+const hasReply = (page: Awaited<ReturnType<Timeline["refetch"]>>) => lastReplyMessage(page.entries) !== null;
+const readLastReply: TimelineRead = (timeline, current) =>
+  readTimelineTail(timeline, TAIL_LIMIT, current, hasReply).then((page) => {
     if (page.error) return { state: "error" };
     return lastReplyMessage(page.entries, page.epoch) ?? { state: "none" };
   });
@@ -99,7 +101,7 @@ export function createLastMessageStore<V extends Value = LastMessage>(api: Api, 
         entries.set(agentId, { version, value: next, ticket, pending: false });
         notify();
       };
-      readValue(api.agents.ref(agentId).timeline)
+      readValue(api.agents.ref(agentId).timeline, () => entries.get(agentId)?.ticket === ticket)
         .then(land)
         .catch(() => land({ state: "error" } as V));
     },
@@ -192,7 +194,7 @@ export function createLiveLastMessageStore(api: LiveApi) {
       entry.value = LOADING;
       notify();
     }
-    api.agents.ref(id).timeline.refetch({ direction: "tail", projection: "projected", limit: TAIL_LIMIT }).then((page) => {
+    readTimelineTail(api.agents.ref(id).timeline, TAIL_LIMIT, () => entry.ticket === ticket, hasReply).then((page) => {
       if (entry.ticket !== ticket) return;
       entry.pending = false;
       if (page.error) {

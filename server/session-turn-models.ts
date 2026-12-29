@@ -1,3 +1,4 @@
+import { sessionHome, type SessionHomes } from "./session-home";
 import { open, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, isAbsolute } from "node:path";
@@ -272,17 +273,13 @@ export interface SessionModelReader {
   read(agent: SessionModelAgent, since?: number): Promise<SessionTurnModel[]>;
 }
 
-export function createSessionModelReader(options: {
-  claudeDir?: string;
-  codexDir?: string;
+export function createSessionModelReader(options: SessionHomes & {
   ompDir?: string;
   piDir?: string;
   now?: () => number;
 } = {}): SessionModelReader {
   const now = options.now ?? Date.now;
   const home = homedir();
-  const claudeDir = options.claudeDir ?? process.env.CLAUDE_CONFIG_DIR ?? join(home, ".claude");
-  const codexDir = options.codexDir ?? process.env.CODEX_HOME ?? join(home, ".codex");
   const ompDir = options.ompDir ?? join(home, ".omp");
   const piDir = options.piDir ?? join(home, ".pi");
 
@@ -309,8 +306,8 @@ export function createSessionModelReader(options: {
 
   const exists = (path: string) => stat(path).then(() => true, () => false);
 
-  function claudeFile(cwd: string, sessionId: string): Promise<string | null> {
-    return locate(`claude:${sessionId}`, async () => {
+  function claudeFile(claudeDir: string, cwd: string, sessionId: string): Promise<string | null> {
+    return locate(`claude:${claudeDir}:${sessionId}`, async () => {
       const projects = join(claudeDir, "projects");
       const file = `${sessionId}.jsonl`;
       const guess = join(projects, claudeProjectName(cwd), file);
@@ -323,8 +320,8 @@ export function createSessionModelReader(options: {
     });
   }
 
-  function codexFile(createdAt: string, sessionId: string): Promise<string | null> {
-    return locate(`codex:${sessionId}`, async () => {
+  function codexFile(codexDir: string, createdAt: string, sessionId: string): Promise<string | null> {
+    return locate(`codex:${codexDir}:${sessionId}`, async () => {
       const sessions = join(codexDir, "sessions");
       const suffix = `-${sessionId}.jsonl`;
       const pick = async (dir: string) => {
@@ -371,18 +368,19 @@ export function createSessionModelReader(options: {
       const filter = (records: readonly SessionTurnModel[]) =>
         since === undefined ? [...records] : records.filter((record) => record.at >= since);
       try {
-        if (agent.provider === "claude") {
-          const path = await claudeFile(agent.cwd, sessionId);
+        const location = agent.provider === "omp" || agent.provider === "pi" ? null : await sessionHome(agent.provider, options);
+        if (location?.family === "claude") {
+          const path = await claudeFile(location.dir, agent.cwd, sessionId);
           if (!path) return [];
           const state = await readTail(path, claudeTails, () => ({ byMessageId: new Map(), ordered: [] }), foldClaude);
-          if (!state) { found.delete(`claude:${sessionId}`); return []; }
+          if (!state) { found.delete(`claude:${location.dir}:${sessionId}`); return []; }
           return filter(state.ordered);
         }
-        if (agent.provider === "codex") {
-          const path = await codexFile(agent.createdAt, sessionId);
+        if (location?.family === "codex") {
+          const path = await codexFile(location.dir, agent.createdAt, sessionId);
           if (!path) return [];
           const state = await readTail(path, codexTails, () => ({ currentModel: null, currentEffort: null, records: [] }), foldCodex);
-          if (!state) { found.delete(`codex:${sessionId}`); return []; }
+          if (!state) { found.delete(`codex:${location.dir}:${sessionId}`); return []; }
           return filter(state.records);
         }
         if (agent.provider === "omp" || agent.provider === "pi") {

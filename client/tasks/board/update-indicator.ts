@@ -3,6 +3,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useRpc } from "../../debug/use-rpc";
 import { hasUpdate, updateCheckRpc, type ReleaseDetails, type UpdateCheckState } from "../../../shared/update-check";
 import { hasAgentUpdate } from "../../../shared/agent-updates";
+import { ownsBoard } from "./access";
 import { useAgentUpdates } from "../../agent-updates";
 
 type Available = { version: string; build: number; details?: ReleaseDetails };
@@ -85,7 +86,8 @@ export function desktopUpdateSurface(): boolean {
 }
 
 export function useUpdateIndicator(hostId: string, visible: boolean, desktop = false): boolean {
-  const agents = useAgentUpdates(hostId, visible);
-  const update = usePluginUpdateIndicator(hostId, visible && desktop);
+  const active = visible && ownsBoard();
+  const agents = useAgentUpdates(hostId, active);
+  const update = usePluginUpdateIndicator(hostId, active && desktop);
   return (desktop && update) || hasAgentUpdate(agents.state);
 }
