@@ -1,4 +1,4 @@
-import { requireTaskRead, requireTaskWrite } from "./access";
+import { callerAgent, requireTaskRead, requireTaskWrite } from "./access";
 import { sessionHomes } from "../session-home";
 import { constants } from "node:fs";
 import { access, readFile, realpath, stat } from "node:fs/promises";
@@ -543,11 +543,11 @@ export function registerTasksServer(
   });
   const availability = createTaskAvailability(titleSettings, host.available, async () => (await resolveCli()) !== null, host.connect);
   server.handle(tasksAvailabilityRpc, async (input, context) => {
-    const api = requireTaskRead(context) ? context.paseo : await workspaceApi(context.paseo);
-    return availability(api, input.agentIds, input.roundId);
+    const account = requireTaskRead(context);
+    return availability(account ? context.paseo : await workspaceApi(context.paseo), input.agentIds, input.roundId, account?.permissions);
   });
   server.handle(conversationSearchRpc, async (input, context) => {
-    const api = requireTaskRead(context) ? context.paseo : await workspaceApi(context.paseo);
+    const api = requireTaskRead(context) ? (await callerAgent(context.paseo, input.parentAgentId ?? input.agentId)).api : await workspaceApi(context.paseo);
     return searchConversationPage(api, host, input);
   });
   // A new turn means a new prompt: the agent is no longer "stopped manually", nor read.
@@ -622,7 +622,7 @@ export function registerTasksServer(
   server.handle(tasksSessionTokensRpc, async ({ agentId }, context) => {
     const scoped = requireTaskRead(context);
     const refresh = (api: PaseoApi) => api.agents.ref(agentId).refresh();
-    const agent = scoped ? (await refresh(context.paseo))?.agent :
+    const agent = scoped ? (await callerAgent(context.paseo, agentId)).source?.agent :
       context?.paseo ? (await withWorkspaceApi(context.paseo, refresh).catch(() => null))?.agent : null;
     return { tokens: agent ? await tokens.read(agent) : null };
   });
@@ -642,7 +642,7 @@ export function registerTasksServer(
       const release = tokenWatch.watch(agentId, api, (next) => {
         const ticket = ++version;
         const send = async () => {
-          if (account && next && !await paseo.agents.ref(agentId).refresh()) return;
+          if (account && next && !(await callerAgent(paseo, agentId)).source) return;
           if (!signal.aborted && ticket === version) await push({ tokens: next });
         };
         void send().catch((error) => {
@@ -651,7 +651,9 @@ export function registerTasksServer(
       });
       signal.addEventListener("abort", release, { once: true });
     };
-    if (account || !paseo) return start(paseo);
+    // A caller API expires when that subscriber leaves. Only the stable
+    // workspace connection can drive a loop shared with later subscribers.
+    if (!paseo) return start(undefined);
     void withWorkspaceApi(paseo, start).catch((error) => console.error("[better-paseo] token watch failed", error));
   });
   server.handle(tasksSubagentsRpc, async ({ since }, context) => {
@@ -660,7 +662,7 @@ export function registerTasksServer(
     return subagents.read(context?.paseo && await workspaceApi(context.paseo), since);
   });
   server.handle(tasksSubagentTimelineRpc, async (input, context) => {
-    if (requireTaskRead(context) && !await context.paseo.agents.ref(input.parentAgentId).refresh()) {
+    if (requireTaskRead(context) && !(await callerAgent(context.paseo, input.parentAgentId)).source) {
       throw new Error("Parent agent unavailable");
     }
     return readSubagentTimeline(host, input);
@@ -835,8 +837,10 @@ export function registerTasksServer(
     return { labels: await readLabels(host) };
   });
   server.handle(tasksRenameRpc, async ({ agentId, title }, context) => {
-    const paseo = requireTaskWrite(context) ? context.paseo : await workspaceApi(context.paseo);
-    const issue = await taskUpdateIssue(await paseo.agents.ref(agentId).refresh(), paseo);
+    const account = requireTaskWrite(context);
+    const scoped = account && await callerAgent(context.paseo, agentId);
+    const paseo = scoped?.api ?? await workspaceApi(context.paseo);
+    const issue = await taskUpdateIssue(scoped ? scoped.source : await paseo.agents.ref(agentId).refresh(), paseo);
     if (issue) return { ok: false, error: taskIssueError(issue) };
     return renameAgent(host, agentId, title);
   });
@@ -860,7 +864,7 @@ export function registerTasksServer(
   });
 
   server.handle(tasksStopRpc, async ({ agentIds }, context) => {
-    const paseo = requireTaskWrite(context) ? context.paseo : await workspaceApi(context.paseo);
+    const account = requireTaskWrite(context);
     const cli = await resolveCli();
     const results: Array<{ agentId: string; ok: boolean; error: string | null }> = [];
 
@@ -870,6 +874,7 @@ export function registerTasksServer(
         continue;
       }
 
+      const paseo = account ? (await callerAgent(context.paseo, agentId)).api : await workspaceApi(context.paseo);
       const result = await stopAgent(cli, agentId, paseo);
       if (result.ok) await stops.mark(agentId);
       results.push({ agentId, ...result });
@@ -879,11 +884,17 @@ export function registerTasksServer(
   });
   server.handle(tasksUnarchiveRpc, async ({ agentId }, context) => {
     const account = requireTaskWrite(context);
-    const paseo = account ? context.paseo : await workspaceApi(context.paseo);
     const cli = await resolveCli();
     if (!cli) return { ok: false, error: "Paseo CLI is unavailable." };
     if (!AGENT_ID_PATTERN.test(agentId)) return { ok: false, error: "Invalid agent ID." };
-    const readState = async () => taskUpdateState(await paseo.agents.ref(agentId).refresh(), paseo);
+    const readState = async () => {
+      if (account) {
+        const { api, source } = await callerAgent(context.paseo, agentId);
+        return taskUpdateState(source, api);
+      }
+      const api = await workspaceApi(context.paseo);
+      return taskUpdateState(await api.agents.ref(agentId).refresh(), api);
+    };
     const { issue, archivedWorkspaceId } = await readState();
     if (issue) {
       if (!archivedWorkspaceId) return { ok: false, error: taskIssueError(issue) };
@@ -891,7 +902,7 @@ export function registerTasksServer(
         throw new Error("Restoring the workspace requires workspace.manage or hub.execute");
       }
       // Account-aware hosts expose recovery on the caller-scoped workspace.
-      const workspace = account ? paseo.workspaces.ref(archivedWorkspaceId) as unknown as {
+      const workspace = account ? context.paseo.workspaces.ref(archivedWorkspaceId) as unknown as {
         inspectRecovery(): ReturnType<NonNullable<HostDaemon["inspectWorkspaceRecovery"]>>;
         restore(): Promise<void>;
       } : null;

@@ -109,6 +109,53 @@ describe("Tasks server session tokens subscription", () => {
     expect(() => handler({ agentId: "agent-a" }, undefined)).toThrow(/subscription/);
   });
 
+  it("keeps polling the active session after the first scoped token subscriber leaves", async () => {
+    const provider = await import("../../server/tasks/provider-subagents");
+    const { registerTasksServer } = await import("../../server/tasks/register");
+    const handlers = new Map<string, Handler>();
+    let total = 12;
+    const stable = { agents: { ref: () => ({ refresh: async () => ({ agent: { total } }) }) } } as unknown as PaseoApi;
+    const shared = vi.spyOn(provider, "withWorkspaceApi").mockImplementation(async (_caller, run) => run(stable));
+    const stop = registerTasksServer({
+      registerSettings() {},
+      addHook: () => () => {},
+      handle: (contract: { name: string }, handler: Handler) => handlers.set(contract.name, handler),
+    } as never, undefined, undefined, noHost, undefined, {
+      read: async (agent: { total: number }) => ({ total: agent.total, cached: 0 }),
+    } as never);
+    const subscribe = () => {
+      const controller = new AbortController();
+      const push = vi.fn(async () => {});
+      const refresh = vi.fn(async () => {
+        if (controller.signal.aborted) throw new Error("scope closed");
+        return { agent: { total } };
+      });
+      handlers.get("tasks.session-tokens.watch")!({ agentId: "agent-a" }, {
+        account: { permissions: ["daemon.manage", "workspace.read"] },
+        paseo: { agents: { ref: () => ({ refresh }) } }, push, signal: controller.signal,
+      } as never);
+      return { controller, push, refresh };
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      const first = subscribe();
+      const second = subscribe();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(second.push).toHaveBeenCalledWith({ tokens: { total: 12, cached: 0 } });
+      first.controller.abort();
+      first.refresh.mockClear();
+      total = 27;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(first.refresh).not.toHaveBeenCalled();
+      expect(second.push).toHaveBeenLastCalledWith({ tokens: { total: 27, cached: 0 } });
+      second.controller.abort();
+    } finally {
+      stop();
+      shared.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("checks live caller access before replaying a shared token count", async () => {
     const { registerTasksServer } = await import("../../server/tasks/register");
     const handlers = new Map<string, Handler>();

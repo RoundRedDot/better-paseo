@@ -29,6 +29,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     Modal.Content = (props: Props) => React.createElement("ModalContent", null, props.children);
     return {
       Icon: (props: Props) => React.createElement("Icon", { name: props.name }),
+      copyText: async () => {},
       FlatList,
       Modal,
       ScrollView: rn.ScrollView,
@@ -62,6 +63,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
 }));
 
 import { SearchCoverageProvider } from "../../client/tasks/board/search-loading";
+import { ActionButton } from "../../client/tasks/cards/task-card";
 import { DesktopBoard } from "../../client/tasks/board/desktop-board";
 import { TasksBoardScreen } from "../../client/tasks/board/board-screen";
 import { TasksSidebarEntry } from "../../client/tasks/board/sidebar-entry";
@@ -558,6 +560,48 @@ describe("Tasks registrations, opt-in", () => {
     expect(tasksSettingsOpener()).toBeTypeOf("function");
     expect(renderer!.root.findByType(DesktopBoard).props.board.callbacks.onArchive).toBeTypeOf("function");
     await act(() => stop());
+  });
+
+  it("allows archive and permission responses without a management availability check", async () => {
+    const workspace = makeWorkspace({ id: "wks_1" });
+    const done = makeAgent({ id: "done", workspaceId: workspace.id, requiresAttention: true, attentionReason: "finished", updatedAt: new Date().toISOString() });
+    const ask = makeAgent({ id: "asking", workspaceId: workspace.id, status: "running", pendingPermissions: [
+      { id: "permission", provider: "claude", name: "Bash", kind: "tool", title: "Run" },
+    ] as never });
+    fake = createFakePaseo({ workspaces: [workspace], agents: [done, ask] });
+    const archive = vi.fn(async () => {});
+    const ref = fake.paseo.agents.ref;
+    const timeline = {
+      subscribe: () => Object.assign(() => {}, { ready: Promise.resolve() }),
+      refetch: async () => ({ entries: [], hasOlder: false }),
+    };
+    host.paseo = { ...fake.paseo, agents: { ...fake.paseo.agents, ref: (id: string) => ({ ...ref(id), archive, timeline }) } };
+    const plugin = client(async () => ({ status: "ready", access: "write", values: { enabled: true } }));
+    const stop = contributeTasks(plugin.value as never);
+    try {
+      await mount(screen());
+      const board = renderer!.root.findByType(DesktopBoard).props.board;
+      await act(async () => {
+        for (const node of renderer!.root.findAll((view) => (view.type as unknown) === "View" && !!view.props.onLayout)) {
+          node.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 1800, height: 800 } } });
+        }
+      });
+      expect(board.cardById("done")).toBeDefined();
+      expect(board.cardById("asking")?.permission).toBeDefined();
+      expect(board.cardById("done")?.availability).toBeUndefined();
+      expect(board.cardById("asking")?.availability).toBeUndefined();
+      const button = renderer!.root.findAllByType(ActionButton).find((node) => node.props.button.action?.behavior === "allow")!;
+      expect(button).toBeDefined();
+      expect(button.props.disabled).toBe(false);
+      await act(async () => button.props.onPress());
+      expect(fake.permissionResponses).toHaveLength(1);
+      const archiveButton = renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "task-card-archive");
+      expect(archiveButton.props.disabled).toBeFalsy();
+      await act(async () => archiveButton.props.onPress());
+      expect(archive).toHaveBeenCalledOnce();
+    } finally {
+      await act(() => stop());
+    }
   });
 
   it.each(["read", "write"])("opens a %s board with only the caller's actions", async (access) => {

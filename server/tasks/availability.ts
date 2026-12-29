@@ -1,3 +1,4 @@
+import { callerAgent } from "./access";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { clearTimeout as clearNodeTimeout, setTimeout as setNodeTimeout } from "node:timers";
@@ -161,24 +162,31 @@ export function createTaskAvailability(settings: PluginSettings<typeof titleGene
     };
     return { agents: await active.read, release };
   };
-  return async (paseo: PaseoApi, agentIds: string[], roundId?: string) => {
-    const [config, providers, unarchive] = await Promise.all([settings.read(), paseo.providers.snapshot(), canUnarchive()]);
+  return async (paseo: PaseoApi, agentIds: string[], roundId?: string, permissions?: readonly string[]) => {
+    const canReadProviders = !permissions || permissions.includes("daemon.read") || permissions.includes("hub.execute");
+    const [config, providers, unarchive] = await Promise.all([settings.read(), canReadProviders ? paseo.providers.snapshot() : { entries: [] }, canUnarchive()]);
     const catalogs = new Map<string, Promise<Pick<PaseoProviderModelsResult, "error" | "models">>>();
     const entries = [];
     // Resolve every agent's workspace id before reading workspace pages. Missing
     // list entries are read by id, including agents archived during paging.
     const listed = roundId ? await agentsForRound(paseo, roundId) : null;
     const placements = [];
+    let workspaceReader = paseo;
     try {
       for (const agentId of [...new Set(agentIds)]) {
-        const source = listed?.agents?.get(agentId) ?? await paseo.agents.ref(agentId).refresh();
+        let source = listed?.agents?.get(agentId) ?? null;
+        if (!source && permissions) {
+          const result = await callerAgent(paseo, agentId);
+          source = result.source;
+          if (result.api !== paseo) workspaceReader = result.api;
+        } else if (!source) source = await paseo.agents.ref(agentId).refresh();
         placements.push({ agentId, source, placement: await taskPlacementState(source) });
       }
     } finally {
       listed?.release();
     }
     const workspaceIds = new Set(placements.flatMap(({ placement }) => placement.workspaceId ? [placement.workspaceId] : []));
-    const workspaces = await listTaskWorkspaces(paseo, workspaceIds);
+    const workspaces = await listTaskWorkspaces(workspaceReader, workspaceIds);
     const recoveries = await inspectArchivedWorkspaces([...workspaceIds].filter((id) => !workspaces.has(id)), connect);
     // Cards share provider catalogs within this batch.
     for (const { agentId, source, placement: { workspaceId, ...placed } } of placements) {

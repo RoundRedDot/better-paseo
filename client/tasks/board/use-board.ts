@@ -382,7 +382,7 @@ export function useBoard(
   // So does another host the filter leaves out (`useAllHostsBoard`'s `offOptions`).
   const quietOptions = useMemo(() => (searching ? { ...options, doneWindow } : options), [searching, options, doneWindow]);
   const ownOptions = ownHidden ? quietOptions : options;
-  const ownAvailability = useTaskAvailability(useCarriedTasks(hostId, ownOptions, useTasks(paseo, ownOptions, lingerBoard)), visible && ownsBoard(), hostId);
+  const ownAvailability = useTaskAvailability(useCarriedTasks(hostId, ownOptions, useTasks(paseo, ownOptions, lingerBoard)), visible, hostId, ownsBoard());
   // The other hosts the host filter picks (every one with no pick) join the board's own tasks (`all-hosts.ts`).
   const allHosts = useAllHostsBoard(props.host, paseo, ownAvailability.tasks, options, scopeOfHosts, lingerBoard, quietOptions);
   const boardApi = allHosts.paseo;

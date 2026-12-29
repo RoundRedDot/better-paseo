@@ -1,4 +1,4 @@
-import { requireTaskRead } from "./tasks/access";
+import { callerAgent, requireTaskRead } from "./tasks/access";
 import { sessionHomes } from "./session-home";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -219,11 +219,12 @@ export function registerTurnUsageServer(
   server.handle(turnUsageRpc, async ({ agentId, since }, context) => {
     const scoped = requireTaskRead(context);
     const { paseo } = context;
+    const current = scoped && await callerAgent(paseo, agentId);
     await ending.get(agentId);
     const turns = (await ledger.read(agentId)).filter((turn) => since === undefined || turn.endedAt >= since);
     let recovered: SessionTurnModel[] | undefined;
     try {
-      const refreshed = scoped ? await paseo.agents.ref(agentId).refresh() : await withWorkspaceApi(paseo, (api) => api.agents.ref(agentId).refresh());
+      const refreshed = current ? current.source : await withWorkspaceApi(paseo, (api) => api.agents.ref(agentId).refresh());
       if (refreshed?.agent) {
         const read = await sessionModels.read(refreshed.agent, since);
         if (read.length) recovered = read;
@@ -239,6 +240,7 @@ export function registerTurnUsageServer(
     const turns = await Promise.all([...new Set(agentIds)].map(async (agentId): Promise<LastTurn | null> => {
       await ending.get(agentId);
       const turns = await ledger.read(agentId);
+      if (scoped && turns.length) await paseo.agents.ref(agentId).refresh();
       // Hook reads for an older turn can finish after the newest turn is written.
       let last: RecordedTurn | undefined;
       let lastCosted: RecordedTurn | undefined;

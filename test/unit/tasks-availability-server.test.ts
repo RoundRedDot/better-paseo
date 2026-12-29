@@ -39,6 +39,17 @@ async function fixture() {
 }
 
 describe("task operation availability", () => {
+  it("does not read a forbidden provider catalog or block archive and approval without daemon.read", async () => {
+    const f = await fixture();
+    const granted = ["daemon.manage", "workspace.read", "workspace.write"];
+    const result = await f.read(f.api, ["a"], undefined, granted);
+    expect(f.snapshot).not.toHaveBeenCalled();
+    expect(result.entries[0]!.availability.blocked.archive).toBeUndefined();
+    expect(result.entries[0]!.availability.blocked.permission).toBeUndefined();
+    expect(result.entries[0]!.availability.blocked.autoTitle).toBeDefined();
+    f.refresh.mockRejectedValue(new Error("outside session scope"));
+    await expect(f.read(f.api, ["a"], undefined, granted)).rejects.toThrow("outside session scope");
+  });
   it("reads only metadata, shares the catalog and leaves healthy tasks writable", async () => {
     const f = await fixture();
     const result = await f.read(f.api, ["a", "b", "a"]);

@@ -1,4 +1,20 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
+import type { PaseoApi } from "../paseo-types";
+import { workspaceApi } from "./provider-subagents";
+
+// 0.23 checks fetch_agent_request against the session scope before its
+// plugin client filters projectless workspaces. Denials reject and must
+// propagate. Only a successful null result can need the opted-in client.
+export async function callerAgent(paseo: PaseoApi, agentId: string) {
+  const source = await paseo.agents.ref(agentId).refresh();
+  if (source) return { api: paseo, source };
+  const api = await workspaceApi(paseo);
+  if (api !== paseo) {
+    const found = await api.agents.ref(agentId).refresh();
+    if (found && found.agent.id === agentId && found.project === null) return { api, source: found };
+  }
+  return { api: paseo, source: null };
+}
 
 // These management RPCs can use the daemon's local files or CLI. The host
 // checks daemon.manage, which does not itself grant workspace access.
