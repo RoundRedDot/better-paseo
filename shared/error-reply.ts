@@ -12,7 +12,7 @@ const CLAUDE_SYNTHETIC_ERROR_REPLY =
  * `[System Error]` prefix and are specific enough not to match normal prose.
  */
 const PROVIDER_SYNTHETIC_ERROR_REPLY =
-  /^Individual quota reached\. Please upgrade your subscription to increase your limits\./i;
+  /^(?:\u26A0\s*)?Individual quota reached\. Please upgrade your subscription to increase your limits\./i;
 
 /** Paseo appends `turn_failed` messages as `assistant_message` items with this prefix. */
 const SYSTEM_ERROR_PREFIX = /^\[System Error\]\s*\S/;
