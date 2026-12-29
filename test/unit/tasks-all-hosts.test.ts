@@ -2112,6 +2112,7 @@ describe("useAllHostsCounts", () => {
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => { renderer = TestRenderer.create(view(true)); });
     await settle();
+    let remaining: number;
     try {
       expect(board.tasks.byId.get("done")?.lane).toBe("done");
       online = false;
@@ -2123,10 +2124,11 @@ describe("useAllHostsCounts", () => {
       release();
     } finally {
       await act(async () => { renderer.unmount(); });
+      remaining = remote.openSubscriptions();
       releaseTasksHolds();
       setHostsApiForTests(null);
     }
-    expect(remote.openSubscriptions()).toBe(0);
+    expect(remaining).toBe(0);
   });
 
   it("shares an offline remote connection between mounted sidebar and newly mounted board, and forgets on removal", async () => {
