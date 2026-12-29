@@ -92,8 +92,9 @@ describe("prose web links", () => {
       expect(openUrl).not.toHaveBeenCalled();
       links(renderer)[1]!.props.onPress();
       openLink(url);
+      openLink(url, () => false);
       openLink("javascript:void(0)", openBrowserBeside);
-      expect(openUrl.mock.calls).toEqual([["mailto:name@example.com"], [url]]);
+      expect(openUrl.mock.calls).toEqual([["mailto:name@example.com"], [url], [url]]);
       expect(openBrowserBeside).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();

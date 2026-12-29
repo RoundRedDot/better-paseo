@@ -14,7 +14,7 @@ import {
   createSelectionTranslation, SELECTION_SCOPE_ATTRIBUTES, selectionScopeForElement, selectionViewMessage, selectionViewRetryable,
   type SelectionTranslation, type SelectionTranslationScopeValue,
 } from "../translation/selection";
-import { openLink } from "./open-link";
+import { openLink, type OpenBrowserBeside } from "./open-link";
 import { knownFavicon, subscribeFaviconSite } from "./favicon-cache";
 import { publicHost } from "../../shared/public-host";
 import { parseWebLink } from "../tools/web-link";
@@ -37,7 +37,7 @@ import {
  */
 
 export interface LinkCardConfig {
-  openBrowserBeside?: (url: string) => void;
+  openBrowserBeside?: OpenBrowserBeside;
   tokens: ExtendedThemeTokens;
   /** The pane's daemon title reader, or null when titles are turned off. */
   lookup: TitleLookup | null;

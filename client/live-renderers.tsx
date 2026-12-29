@@ -5,7 +5,7 @@ import { useAgent, usePaseo } from "@getpaseo/plugin/client";
 import { useRpc } from "./debug/use-rpc";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useRevealedText } from "./ui/use-revealed-text";
-import { ChatBrowserContext } from "./components/use-link-card";
+import { ChatBrowserProvider } from "./components/open-browser-beside";
 import { ChatComposerContext, type ComposerTimelineItemProps as PluginTimelineItemProps } from "./ui/chat-composer";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { radiusV2, space, useThemeTokens } from "./components/theme-tokens";
@@ -1365,9 +1365,9 @@ function SenderlessAgentMessage(props: PluginTimelineItemProps<LiveToolCallPaylo
 }
 
 function ChatActions({ source, children }: { source: PluginTimelineItemProps; children: React.ReactNode }) {
-  return <ChatBrowserContext.Provider value={source.openBrowserBeside}>
+  return <ChatBrowserProvider source={source}>
     <ChatComposerContext.Provider value={source.composer}>{children}</ChatComposerContext.Provider>
-  </ChatBrowserContext.Provider>;
+  </ChatBrowserProvider>;
 }
 
 export function LiveToolCallRenderer(props: PluginTimelineItemProps<LiveToolCallPayload>) {

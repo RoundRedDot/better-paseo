@@ -10,6 +10,7 @@ import { linkTitleRpc } from "../../shared/link-title-rpc";
 import { useEnhancerPreferences } from "../preferences";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { translationOffered, useTranslationSettingsState } from "../translation/settings-store";
+import type { OpenBrowserBeside } from "./open-link";
 import type { ExtendedThemeTokens } from "./theme-tokens";
 import { paneIdFor, retainLinkPane, updateLinkPane, type LinkCardConfig } from "./link-card";
 import { FILE_OPEN_ICONS } from "./file-open-icons";
@@ -20,7 +21,7 @@ import type { FaviconLookup } from "./favicon-cache";
 /** The pane of links rendered outside any host pane (no `usePaseo()`). */
 const NO_PANE = {};
 
-export const ChatBrowserContext = createContext<((url: string) => void) | undefined>(undefined);
+export const ChatBrowserContext = createContext<OpenBrowserBeside | undefined>(undefined);
 
 /** What a reply's web links need from their pane: handed down in the render context, not read per link. */
 export interface LinkServices {
@@ -28,7 +29,7 @@ export interface LinkServices {
   favicon: FaviconLookup | null;
   /** The pane a link names on its element, so the link card asks this pane's daemon. */
   pane: string;
-  openBrowserBeside?: (url: string) => void;
+  openBrowserBeside?: OpenBrowserBeside;
 }
 
 /**

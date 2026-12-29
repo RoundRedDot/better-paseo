@@ -23,7 +23,9 @@ interface DesktopOpener {
   opener?: { openUrl?: (url: string) => unknown };
 }
 
-export function openLink(url: string, openBrowserBeside?: (url: string) => void): void {
+export type OpenBrowserBeside = (url: string) => boolean | void;
+
+export function openLink(url: string, openBrowserBeside?: OpenBrowserBeside): void {
   let protocol: string;
   try {
     protocol = new URL(url).protocol;
@@ -42,8 +44,7 @@ export function openLink(url: string, openBrowserBeside?: (url: string) => void)
 
   if (Platform.OS === "web") {
     if (openBrowserBeside && (protocol === "http:" || protocol === "https:")) {
-      openBrowserBeside(url);
-      return;
+      if (openBrowserBeside(url) !== false) return;
     }
     const bridge = (globalThis as { paseoDesktop?: DesktopOpener }).paseoDesktop;
     const openUrl = bridge?.opener?.openUrl;

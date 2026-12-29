@@ -1,16 +1,29 @@
 import { createContext } from "react";
 import type { PluginTimelineItemProps as SdkTimelineItemProps } from "@getpaseo/plugin/client";
 
+import type { OpenBrowserBeside } from "../components/open-link";
+
 /** Host-owned draft editing, supplied by the composer-enabled Paseo host. */
 export interface ChatComposer {
   appendText(text: string): boolean;
 }
 
-// The published 0.11.2 SDK predates this host prop. Keep the capability optional
-// until the SDK release includes it; a host without it exposes no add action.
+/** Client-owned browser navigation exposed by Paseo 0.23+ desktop hosts. */
+export interface TimelineHostNavigation {
+  readonly openBrowser?: (input: {
+    readonly url: string;
+    readonly workspaceId: string;
+    readonly serverId?: string;
+  }) => void;
+}
+
+// The published 0.11.2 SDK predates these host props. Keep the capabilities optional
+// until the SDK release includes them; older hosts omit them gracefully.
 export type ComposerTimelineItemProps<Data = unknown> = SdkTimelineItemProps<Data> & {
+  readonly workspaceId?: string;
+  readonly navigation?: TimelineHostNavigation;
   composer?: ChatComposer;
-  openBrowserBeside?: (url: string) => void;
+  openBrowserBeside?: OpenBrowserBeside;
 };
 
 export const ChatComposerContext = createContext<ChatComposer | undefined>(undefined);
