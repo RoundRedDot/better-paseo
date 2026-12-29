@@ -7451,11 +7451,17 @@ describe("Tasks data store", () => {
     }
   });
 
-  it("moves a loaded Antigravity quota failure to review and drops it after the next success", async () => {
+  it.each([
+    { retry: false, tokens: undefined },
+    { retry: true, tokens: undefined },
+    { retry: true, tokens: { inputTokens: 12, outputTokens: 8 } },
+  ])("moves a loaded Antigravity quota failure to review and drops it after success (%j)", async ({ retry, tokens }) => {
     const now = Date.now();
     const turn = { agentId: "quota", endedAt: now - 40_000 };
     const error = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h40m17s.";
-    const loader = vi.fn<LastTurnLoader>().mockResolvedValueOnce([turn]).mockResolvedValueOnce([{ ...turn, error }])
+    const loader = vi.fn<LastTurnLoader>().mockResolvedValueOnce([{ ...turn, tokens }]);
+    if (retry) loader.mockResolvedValueOnce([{ ...turn, tokens }]);
+    loader.mockResolvedValueOnce([{ ...turn, error }])
       .mockResolvedValue([{ ...turn, endedAt: now - 5_000 }]);
     setLastTurnLoader(loader);
     const cold = activeAgent(turn.agentId, { provider: "antigravity", status: "idle", lastUserMessageAt: recentIso(60_000),
@@ -7467,6 +7473,11 @@ describe("Tasks data store", () => {
       await settleWorkspaceCheck();
       await act(async () => fake.upsertAgent(warm));
       await settleWorkspaceCheck();
+      if (retry) {
+        expect(loader).toHaveBeenCalledTimes(2);
+        await act(async () => fake.upsertAgent({ ...warm, updatedAt: recentIso(20_000) }));
+        await settleWorkspaceCheck();
+      }
       expect(mounted.current.byId.get(cold.id)).toMatchObject({ lane: "review", status: "failed", error });
       await act(async () => fake.upsertAgent({ ...warm, lastUserMessageAt: recentIso(10_000), updatedAt: recentIso(5_000) }));
       await settleWorkspaceCheck();
