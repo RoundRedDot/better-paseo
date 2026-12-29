@@ -315,10 +315,12 @@ export interface TaskHost {
   /** Paseo's server id for the host. */
   id: string;
   label: string;
-  /** The board's own host: its plugin server keeps the marks, stops and titles. */
+  /** Whether this is the host that opened the board. */
   local: boolean;
   /** The borrowed host's workspace.write permission. Pre-account hosts omit it. */
   writable?: boolean;
+  /** The target installation reports whether it can acknowledge agent attention. */
+  pluginRead?: boolean;
   /** False while the host is not connected: its cards stay as last read. */
   online: boolean;
   activeConnection?: TaskHostConnection;
@@ -342,18 +344,14 @@ export interface TaskHostBadge {
   display: "name" | "icon" | "hidden";
 }
 
-/**
- * Another host's card on the all-hosts board. Stop, read marks, renames
- * and titles go through this plugin's server, which only knows its
- * own host: such a card offers none of them.
- */
+/** Whether this task belongs to another host on the board. */
 export function remoteCard(card: { host?: TaskHost }): boolean {
   return card.host !== undefined && !card.host.local;
 }
 
 /** A provider child ID is local to its parent and may be reused on retry. */
 export function readKey(card: TaskCard): string {
-  return card.subagent ? subagentReadKey(card.parent!.id, { id: card.id, updatedAt: card.timing.updatedAt }) : card.id;
+  return card.subagent ? subagentReadKey(card.parent!.id, { id: card.id, updatedAt: card.timing.updatedAt }) : taskKey(card);
 }
 
 export function canFocusHost(card: TaskCard): card is TaskCard & { host: TaskHost } {

@@ -6,6 +6,7 @@ import { markRemoteTasksApi, revokeRemoteTasksApi, routeAgentsApi, useHostsCount
 import { hostCalls, mergeHostCounts, mergeHosts, ownerOf, type CountHostPart, type HostPart } from "../data/all-hosts";
 import { freshRemoteApi, remoteApi } from "../data/remote-api";
 import { hostApi, setHostApi } from "../data/route-owner";
+import { useRemotePlugins } from "../actions/remote-plugin";
 import { hostBadgeOf, useHostBadges } from "./host-badges";
 
 export interface ConfiguredHost {
@@ -209,6 +210,7 @@ export interface AllHostsBoard {
   tasks: TasksHandle;
   /** Every configured host merged without the host filter, computed only when `includeUnscoped` is requested. */
   unscopedTasks: TasksHandle;
+  remoteHosts: readonly Remote[];
   /** The board's API with each agent's handle on the host that runs it (`routeAgentsApi`). */
   paseo: PaseoApi;
   /** More than one host on the board: cards show their host. */
@@ -377,7 +379,7 @@ function useRemotes(others: readonly ConfiguredHost[], seen: ReadonlyMap<string,
       api: grant?.api ?? api,
     }];
   });
-  return useSameList(next, sameRemote)!;
+  return useRemotePlugins(useSameList(next, sameRemote)!);
 }
 
 /**
@@ -494,7 +496,7 @@ export function useAllHostsBoard(
     if (!includeUnscoped || !scope) return merged;
     return allParts ? mergeHosts(allParts) : tasks;
   }, [includeUnscoped, scope, merged, allParts, tasks]);
-  return { tasks: merged, unscopedTasks, paseo: routing?.api ?? paseo, merged: merging, hosts: others, ownOnline: ownHost.online, offBoard };
+  return { tasks: merged, remoteHosts: shownRemotes, unscopedTasks, paseo: routing?.api ?? paseo, merged: merging, hosts: others, ownOnline: ownHost.online, offBoard };
 }
 
 const NO_API_LIST: readonly PaseoApi[] = [];

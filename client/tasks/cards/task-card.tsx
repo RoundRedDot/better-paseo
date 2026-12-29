@@ -17,6 +17,7 @@ import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { duration, PREVIEW_REVEAL } from "../../ui/tokens/motion";
 import { CARD_RADIUS } from "../../ui/tokens/card";
 import type { PermissionButton, StopPhase } from "../actions";
+import { cardActions } from "../actions/card-actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
 import { archivable, archiveOnHost, hostKeyOf, opensInPaseo, openOnHost, pressOnHost, revealOnHost, taskKey, openParent, parentOpensInPaseo, remoteCard, remoteUnarchiveBlocked, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
@@ -100,6 +101,8 @@ export interface CardCallbacks {
   onCancelStop?(agentId: string): void;
   /** Mark read, if the card is readable and the server reaches the daemon. */
   onRead?(card: TaskCard): void;
+  onRemoteRead?(card: TaskCard): void;
+  onRemoteUnread?(card: TaskCard): void;
   /** Mark unread, for a done card: it moves to review. */
   onUnread?(card: TaskCard): void;
   /** Archive a local provider subagent card (plugin-side mark). */
@@ -705,9 +708,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const opened = given.card.subagent
     ? { ...given, onStop: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined, titleUpdates: undefined }
     : opensInPaseo(given.card) ? given : { ...given, onOpen: undefined };
-  // Another host's task: the marks and titles go through this plugin's server, which only knows its own host.
   const props = remoteCard(given.card)
-    ? { ...opened, onStop: given.card.subagent ? undefined : given.onRemoteStop, onRead: undefined, onUnread: undefined, onSubagentArchive: undefined, onSubagentUnarchive: undefined, titleUpdates: undefined }
+    ? { ...opened, ...cardActions(given.card, opened), onSubagentArchive: undefined, onSubagentUnarchive: undefined }
     : opened;
   const { card, fields, compact, theme } = props;
   const scale = useTasksFontScale();

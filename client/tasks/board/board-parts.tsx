@@ -17,6 +17,7 @@ import { useTodoSummary } from "../data/todo-summary";
 import { searchTimelineEligible } from "../data/search-first-prompts";
 import { SpinnerRing } from "../cards/status-icon";
 import { tipProps } from "../cards/card-hints";
+import { cardActions } from "../actions/card-actions";
 import { reachesStop } from "../actions/stop-targets";
 import { hostKeyOf, readKey, remoteCard, searchMessageKey, taskKey, type LaneId, type TaskCard } from "../model";
 import { GLYPH_LINE, HAIRLINE, MOTION } from "./board-style";
@@ -387,7 +388,7 @@ export function HoverPressable(
 }
 
 export function detailStop(board: BoardController, card: TaskCard) {
-  const press = remoteCard(card) ? board.callbacks.onRemoteStop : board.callbacks.onStop;
+  const press = cardActions(card, board.callbacks).onStop;
   if (!press || !reachesStop(card)) return null;
   return { phase: board.stop.phase(taskKey(card)), onPress: () => press(card, { withChildren: !card.stoppable }) };
 }
@@ -471,8 +472,8 @@ export function CardCell(props: CardCellProps) {
       permissionButtons={board.buttonsFor(card)}
       // Stop and the marks belong to the board's own host.
       stopPhase={board.stop.phase(taskKey(card))}
-      readPending={card.readable === true && !remoteCard(card) && (board.read.pending(readKey(card)) || (card.subagent ? board.subagentArchive.pending(readKey(card)) : false))}
-      unreadPending={!remoteCard(card) && ((board.unread?.pending(readKey(card)) ?? false) || (card.subagent ? board.subagentArchive.pending(readKey(card)) : false))}
+      readPending={card.readable === true && (board.read.pending(readKey(card)) || (card.subagent ? board.subagentArchive.pending(readKey(card)) : false))}
+      unreadPending={((board.unread?.pending(readKey(card)) ?? false) || (card.subagent ? board.subagentArchive.pending(readKey(card)) : false))}
       unarchiveAvailable={card.subagent ? !remoteCard(card) : board.unarchive.availableOn(card.host)}
       unarchivePending={card.subagent ? (!remoteCard(card) && board.subagentArchive.pending(readKey(card))) : board.unarchive.pending(card.id, card.host)}
       archivePending={card.subagent ? (!remoteCard(card) && (board.subagentArchive.pending(readKey(card)) || board.read.pending(readKey(card)) || (board.unread?.pending(readKey(card)) ?? false))) : board.archive.pending(card.id, card.host)}

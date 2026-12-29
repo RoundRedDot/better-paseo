@@ -34,6 +34,7 @@ import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { findHostHorizontalScroll } from "../../ui/host-horizontal-scroll";
 import { HAIRLINE, MOTION, boardPalette } from "./board-style";
+import { cardActions } from "../actions/card-actions";
 import { selectedCard, selectionReady, useSelectionGone } from "./selected-card";
 import { BoardEmptyState } from "./empty-state";
 import { detailStop, BoardNoticeBanner, CardCell, HoverPressable, NewCardsDot, NewCardsPill, RollingCount, RoundButton, LaneFilterHint, LoadMoreRow, SkeletonCard, WindowSegments, laneHue, useBreathing, useFreshIds } from "./board-parts";
@@ -285,6 +286,8 @@ export function PhoneBoard(props: {
       onStop: base.onStop ? guard(base.onStop) : undefined,
       onRemoteStop: base.onRemoteStop ? guard(base.onRemoteStop) : undefined,
       onCancelStop: base.onCancelStop,
+      onRemoteRead: base.onRemoteRead ? guard(base.onRemoteRead) : undefined,
+      onRemoteUnread: base.onRemoteUnread ? guard(base.onRemoteUnread) : undefined,
       onRead: base.onRead ? guard(base.onRead) : undefined,
       onUnread: base.onUnread ? guard(base.onUnread) : undefined,
       onSubagentArchive: base.onSubagentArchive ? guard(base.onSubagentArchive) : undefined,
@@ -761,6 +764,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
     if (next) props.onShow(next, delta < 0 ? props.previousHost : props.nextHost, delta < 0 ? props.previousSubagentParentId : props.nextSubagentParentId);
   };
   const local = !remoteCard(card);
+  const actions = cardActions(card, board.callbacks);
   const stop = detailStop(board, card);
   const onPermission = (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button);
   // Whether the card's content runs under the action bar: only the bar draws again when it changes.
@@ -815,7 +819,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           permissionButtons={board.buttonsFor(card)}
           onPermission={onPermission}
           onJumpWithScroll={(id, offsets) => props.navigate({ type: "jump", id, offsets })}
-          titleUpdates={local && !card.subagent ? board.callbacks.titleUpdates : undefined}
+          titleUpdates={actions.titleUpdates}
           todo={todo}
           firstPrompt={firstPrompt}
           humanMessage={humanMessage}
@@ -824,8 +828,8 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           sessionTokens={sessionTokens}
           unarchive={card.subagent ? (local && ownsBoard() ? { pending: () => board.subagentArchive.pending(readKey(card)), press: () => board.subagentArchive.unarchive(card) } : null) : (board.unarchive.availableOn(card.host) ? board.unarchive : null)}
           archive={card.subagent ? (local && ownsBoard() ? { pending: () => board.subagentArchive.pending(readKey(card)) || board.read.pending(readKey(card)) || (board.unread?.pending(readKey(card)) ?? false), press: () => board.subagentArchive.archive(card) } : null) : canWriteBoard(card.host) && board.callbacks.onArchive ? board.archive : null}
-          markRead={local && board.read.available ? (card.subagent ? { pending: (key) => board.read.pending(key) || board.subagentArchive.pending(key), press: board.read.press } : board.read) : null}
-          markUnread={local && board.callbacks.onUnread ? (card.subagent && board.unread ? { pending: (key) => board.unread.pending(key) || board.subagentArchive.pending(key), press: board.unread.press } : board.unread ?? null) : null}
+          markRead={actions.onRead ? (card.subagent ? { pending: (key) => board.read.pending(key) || board.subagentArchive.pending(key), press: board.read.press } : board.read) : null}
+          markUnread={actions.onUnread ? (card.subagent && board.unread ? { pending: (key) => board.unread.pending(key) || board.subagentArchive.pending(key), press: board.unread.press } : board.unread ?? null) : null}
           onScrollEdge={noteEdge}
         />
         </TranslationSettingsParentCloseContext.Provider>
@@ -840,6 +844,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
 function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" | "theme" | "onOpen" | "edge" | "chat">) {
   const { card, board, theme } = props;
   const local = !remoteCard(card);
+  const actions = cardActions(card, board.callbacks);
   const stop = detailStop(board, card);
   const onPermission = (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button);
   return <EdgeActionBar
@@ -858,8 +863,8 @@ function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" 
         onPermission={onPermission}
         unarchive={card.subagent ? (local && ownsBoard() ? { pending: () => board.subagentArchive.pending(readKey(card)), press: () => board.subagentArchive.unarchive(card) } : null) : (board.unarchive.availableOn(card.host) ? board.unarchive : null)}
         archive={card.subagent ? (local && ownsBoard() ? { pending: () => board.subagentArchive.pending(readKey(card)) || board.read.pending(readKey(card)) || (board.unread?.pending(readKey(card)) ?? false), press: () => board.subagentArchive.archive(card) } : null) : canWriteBoard(card.host) && board.callbacks.onArchive ? board.archive : null}
-        markRead={local && board.read.available ? (card.subagent ? { pending: (key) => board.read.pending(key) || board.subagentArchive.pending(key), press: board.read.press } : board.read) : null}
-        markUnread={local && board.callbacks.onUnread ? (card.subagent && board.unread ? { pending: (key) => board.unread.pending(key) || board.subagentArchive.pending(key), press: board.unread.press } : board.unread ?? null) : null}
+        markRead={actions.onRead ? (card.subagent ? { pending: (key) => board.read.pending(key) || board.subagentArchive.pending(key), press: board.read.press } : board.read) : null}
+        markUnread={actions.onUnread ? (card.subagent && board.unread ? { pending: (key) => board.unread.pending(key) || board.subagentArchive.pending(key), press: board.unread.press } : board.unread ?? null) : null}
       />;
 }
 

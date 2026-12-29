@@ -80,6 +80,7 @@ const host = vi.hoisted(() => ({
   counts: null as { running: number; needsInput: number; review: number; done: number; hidden?: import("../../client/tasks/model").TaskCard[]; questions?: import("../../client/tasks/model").TaskCard[] } | null,
   /** The filters the sidebar row last counted with. */
   countScope: null as unknown,
+  remoteRpc: null as null | ((server: string, name: string, input: unknown) => Promise<unknown>),
   canStop: false,
   updateState: { state: "idle" } as unknown,
   agentUpdates: { state: "idle", entries: [], error: null } as unknown,
@@ -139,6 +140,8 @@ vi.mock("@getpaseo/plugin/client", () => ({
     }, [action, handler, scope]);
   },
   usePaseo: () => paseo,
+  useHostRpc: (contract: { name: string }) => React.useMemo(() => host.remoteRpc
+    ? (server: string, input: unknown) => host.remoteRpc!(server, contract.name, input) : undefined, [contract]),
   useRpc: (contract: { name: string }) => (input: { agentIds?: string[] }) => {
     if (host.rpc) return host.rpc(contract.name, input);
     return Promise.resolve(contract.name === "tasks.availability" ? { entries: input.agentIds!.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) } : contract.name === "settings.agent-updates" ? host.agentUpdates : contract.name === "settings.update-check" ? host.updateState : { stop: host.canStop });
@@ -528,6 +531,7 @@ beforeEach(() => {
   host.settings = { ...DEFAULT_TASKS_SETTINGS };
   host.titleSettings = null;
   host.counts = null;
+  host.remoteRpc = null;
   host.canStop = false;
   host.updateState = { state: "idle" };
   host.agentUpdates = { state: "idle", entries: [], error: null };
@@ -11232,6 +11236,63 @@ describe("the host filter on the desktop bar", () => {
     expect(textOf(hostButton()[0]!)).toContain(`${BOARD_STRINGS.en.host} · 1`);
     act(() => menuOption("Reset").props.onPress());
     expect(lastBoardParams("host-1").hosts).toEqual([]);
+  });
+
+  it("routes title generation and marks to the remote installation for a shared agent id", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const workspace = makeWorkspace({ id: "test-space" });
+    const agent = makeAgent({ id: "shared-actions", workspaceId: workspace.id, status: "idle", title: "Original", lastUserMessageAt: new Date(Date.now() - 60000).toISOString(), updatedAt: new Date(Date.now() - 30000).toISOString() });
+    const fixture = { agents: [agent], workspaces: [workspace] };
+    host.liveTasks = createFakePaseo(fixture).paseo;
+    const other = createFakePaseo(fixture);
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "host-1", label: "Local", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }],
+      getPaseoClient: () => other.paseo,
+    });
+    let unread = false;
+    let delaySync = false;
+    let releaseSync: (() => void) | undefined;
+    const invoke = vi.fn(async (server: string, name: string, input: unknown) => {
+      expect(server).toBe("studio");
+      if (name === "tasks.capabilities") return { stop: true, read: true };
+      if (name === "tasks.sync" && delaySync) {
+        delaySync = false;
+        return new Promise((resolve) => { releaseSync = () => resolve({ reads: [], unreads: [], origins: null }); });
+      }
+      if (name === "tasks.sync") return { reads: [], unreads: unread ? [{ agentId: agent.id, unreadAt: new Date().toISOString() }] : [], origins: null };
+      if (name === "tasks.unread") unread = true;
+      if (name === "tasks.read" || name === "tasks.unread-clear") unread = false;
+      if (name === "tasks.title-update") return { state: "done", title: "Updated", previousTitle: "Original" };
+      return { ok: true, error: null };
+    });
+    host.remoteRpc = invoke;
+    await act(async () => { renderer = TestRenderer.create(screen(false, { host: "studio" })); });
+    layOut(2400);
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    const row = () => cards().find((node) => node.props.card.id === agent.id)!;
+    const detail = () => renderer!.root.findByType(TaskDetailCards).props;
+    await act(async () => row().props.onSelect(row().props.card));
+    expect(detail().card.host.id).toBe("studio");
+    expect(detail().markUnread).toBeTruthy();
+    act(() => detail().onMenu({ x: 100, y: 100 }));
+    const menu = hostsById("task-card-menu")[0]!;
+    expect(textOf(menu)).toContain("Automatically update title");
+    expect(textOf(menu)).toContain("Edit title");
+    act(() => menu.props.onClose?.());
+    delaySync = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(releaseSync).toBeDefined();
+    await act(async () => detail().markUnread.press(detail().card));
+    await act(async () => releaseSync!());
+    expect(invoke).toHaveBeenCalledWith("studio", "tasks.unread", { agentIds: [agent.id] });
+    expect(row().props.card.lane).toBe("review");
+    await act(async () => detail().markRead.press(detail().card));
+    expect(invoke).toHaveBeenCalledWith("studio", "tasks.read", expect.objectContaining({ agentIds: [agent.id] }));
+    expect(row().props.card.lane).toBe("done");
+    await act(async () => detail().titleUpdates.start(agent.id));
+    expect(invoke).toHaveBeenCalledWith("studio", "tasks.title-update", expect.objectContaining({ agentId: agent.id, action: "start", mode: "apply" }));
+    await act(async () => { detail().titleUpdates.finishReveal(agent.id); await detail().titleUpdates.undoTitle(agent.id); });
+    expect(invoke).toHaveBeenCalledWith("studio", "tasks.title-undo", expect.objectContaining({ agentId: agent.id, previousTitle: "Original" }));
   });
 
   it.each([false, true])("stops a remote turn from the card and details without a local CLI (compact: %s)", async (compact) => {

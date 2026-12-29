@@ -104,8 +104,9 @@ function mirror(target: object, handle: PaseoAgentHandle, field: (typeof SNAPSHO
 }
 
 /** A live handle whose calls may still meet a host that dropped: each answers as `unreachableAgent` would then. */
-function guardedAgent(handle: PaseoAgentHandle & { cancel?(): Promise<void> }): PaseoAgentHandle {
+function guardedAgent(handle: PaseoAgentHandle & { cancel?(): Promise<void>; update?(patch: { title: string }): Promise<void> }): PaseoAgentHandle {
   const cancel = handle.cancel?.bind(handle);
+  const update = handle.update?.bind(handle);
   const timeline = handle.timeline;
   const work = handle.backgroundWork;
   function call<T>(run: () => T, fallback: (error: unknown) => T): T {
@@ -136,6 +137,7 @@ function guardedAgent(handle: PaseoAgentHandle & { cancel?(): Promise<void> }): 
     },
     // The host supplies the SDK at runtime. Older versions have no cancel.
     ...(cancel && { cancel: () => call(cancel, rejected) }),
+    ...(update && { update: (patch: { title: string }) => call(() => update(patch), rejected) }),
     current: () => call(() => handle.current(), () => null),
     refresh: (...args: Parameters<typeof handle.refresh>) => call(() => handle.refresh(...args), rejected),
     reload: (...args: Parameters<typeof handle.reload>) => call(() => handle.reload(...args), rejected),

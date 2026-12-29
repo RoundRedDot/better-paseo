@@ -2,6 +2,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { useRpc } from "../../debug/use-rpc";
 import type { PaseoAgentTimelineHandle, PaseoApi } from "@getpaseo/client";
 import { titleUndoRpc, titleUpdateRpc, type TitleUpdateState } from "../../../shared/title-generation";
+import { taskKeyOn } from "../model";
 import { resolveTasksLanguage } from "../i18n";
 
 const IDLE: TitleUpdateState = { state: "idle" };
@@ -232,6 +233,31 @@ export function useTitleUpdateControl(paseo: PaseoApi, mode: "apply" | "preview"
     if (mode === "apply") controls.set(paseo, control);
     return control;
   }, [paseo, call, restore, mode]);
+}
+
+export function useRevealingTitles(local: TitleUpdateControl, remotes: ReadonlyMap<string, TitleUpdateControl>) {
+  const store = useMemo(() => {
+    if (!remotes.size) return { subscribe: local.subscribe, snapshot: local.revealing };
+    const entries = [[null, local] as const, ...remotes];
+    let previous = entries.map(([, control]) => control.revealing());
+    const collect = () => new Set(entries.flatMap(([host], index) => [...previous[index]!].map((id) => taskKeyOn(id, host))));
+    let snapshot = collect();
+    return {
+      subscribe(listener: () => void) {
+        const unsubscribes = entries.map(([, control]) => control.subscribe(listener));
+        return () => { unsubscribes.forEach((unsubscribe) => unsubscribe()); };
+      },
+      snapshot() {
+        const current = entries.map(([, control]) => control.revealing());
+        if (current.some((state, index) => state !== previous[index])) {
+          previous = current;
+          snapshot = collect();
+        }
+        return snapshot;
+      },
+    };
+  }, [local, remotes]);
+  return useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
 }
 
 type LiveApi = { agents: { ref(id: string): { timeline: Pick<PaseoAgentTimelineHandle, "subscribe"> } } };

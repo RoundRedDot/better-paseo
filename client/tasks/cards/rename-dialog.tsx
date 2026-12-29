@@ -1,6 +1,8 @@
 import { pluginRoot } from "../../components/focus-ring";
 import { SHEET_SURFACE_INSET, SHEET_SURFACE_PADDING, sheetButtonStyle, sheetFooterStyle } from "../../ui/tokens/sheet";
-import React, { useEffect, useRef, useState } from "react";
+import { canRename, remoteRename, remotePlugin } from "../actions/card-actions";
+import { remoteCard, type TaskCard } from "../model";
+import React, { useMemo, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { usePaseo } from "@getpaseo/plugin/client";
@@ -14,6 +16,7 @@ import { useRevealedTitle } from "./title-reveal";
 import { SpinnerRing } from "./status-icon";
 
 export function TaskRenameDialog(props: {
+  card?: TaskCard;
   agentId: string;
   title: string;
   strings: ReturnType<typeof cardStrings>;
@@ -25,7 +28,11 @@ export function TaskRenameDialog(props: {
   onClose(): void;
 }) {
   const rename = useRpc(tasksRenameRpc);
-  const preview = useTitleUpdateControl(usePaseo(), "preview");
+  const localPreview = useTitleUpdateControl(usePaseo(), "preview");
+  const remote = props.card && remoteCard(props.card);
+  const renameOnHost = useMemo(() => props.card && remoteRename(props.card), [props.card]);
+  const plugin = remotePlugin(props.card?.host);
+  const preview = useMemo(() => remote ? plugin?.preview() : localPreview, [remote, plugin, localPreview]);
   const generated = useTitleUpdateState(preview, props.agentId);
   const [title, setTitle] = useState(props.title);
   const [contentHeight, setContentHeight] = useState(0);
@@ -46,15 +53,17 @@ export function TaskRenameDialog(props: {
   const InputContainer = mobile ? ScrollView : View;
   const colors = props.theme.colors;
   const inputLineHeight = Math.round(HOST_LINE.base * scale);
-  const disabled = !!props.blockedReason || pending || generating || !title.trim() || title.trim() === props.title;
+  const disabled = (remote ? !renameOnHost : props.card && !canRename(props.card)) || !!props.blockedReason || pending || generating || !title.trim() || title.trim() === props.title;
   const autoDisabled = !!props.blockedReason || !!props.autoTitleBlockedReason || pending || generating || props.autoTitlePending === true;
   const save = async () => {
-    if (saving.current || disabled) return;
+    if (saving.current || disabled || (remote && !renameOnHost)) return;
     saving.current = true;
     setPending(true);
     setError(null);
     try {
-      const result = await rename({ agentId: props.agentId, title: title.trim() });
+      const result = renameOnHost
+        ? await renameOnHost(title.trim())
+        : await rename({ agentId: props.agentId, title: title.trim() });
       if (!result.ok) {
         setError(props.strings.renameFailed(result.error ?? "Unknown error."));
         return;
@@ -67,7 +76,7 @@ export function TaskRenameDialog(props: {
       setPending(false);
     }
   };
-  const automatic = props.canAutoTitle ? (
+  const automatic = props.canAutoTitle && preview ? (
     <Pressable testID="task-rename-auto-title" accessibilityRole="button" accessibilityLabel={props.strings.generateTitle}
       accessibilityState={{ disabled: autoDisabled, busy: generating || props.autoTitlePending === true }} disabled={autoDisabled}
       onPress={() => {

@@ -44,7 +44,7 @@ import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import { hostLanguage, resetTasksLanguage, resolveTasksLanguage } from "../../client/tasks/i18n";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { sampleCards } from "../../client/tasks/sample-cards";
-import { ACTIVE_LANE_ORDER, EMPTY_FILTERS, LANE_ORDER, openOnHost, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
+import { ACTIVE_LANE_ORDER, EMPTY_FILTERS, LANE_ORDER, openOnHost, taskKey, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
 import { filterLanes, type TasksHandle } from "../../client/tasks/data";
 
 const defaults = { hideSubtasks: false, doneWindow: "24h" as const };
@@ -136,6 +136,19 @@ describe("title refresh", () => {
     expect(released).toBe(next);
     expect(released[lane].cards[0]).toBe(updated);
     expect(released[lane].cards[1]).toBe(first);
+  });
+
+  it.each(LANE_ORDER)("isolates a remote reveal from the same local id (%s)", (lane) => {
+    const lanes = handle().lanes;
+    const local = { ...lanes.done.cards[0]!, lane, title: "Local" };
+    const remote = { ...local, title: "Remote", host: { id: "other", label: "Other", online: true, local: false } };
+    const last = { ...lanes, [lane]: { ...lanes[lane], cards: [local, remote] } };
+    const changed = { ...local, title: "Changed locally" };
+    const next = { ...lanes, [lane]: { ...lanes[lane], cards: [{ ...remote, title: "Generated" }, changed] } };
+    const held = holdRevealingTitles(last, next, new Set([taskKey(remote)]));
+    expect(held[lane].cards[0]).toBe(changed);
+    expect(held[lane].cards[1]).toBe(remote);
+    expect(holdRevealingTitles(held, next, new Set())).toBe(next);
   });
 
   it("does not defer a status update or a move to another lane", () => {

@@ -1478,6 +1478,7 @@ interface TaskStore {
   refreshUnreads(): void;
   refreshSubagentArchives(): void;
   refreshMarks(): Promise<boolean>;
+  beginRemoteMarks(): (snapshot: RpcOutput<typeof tasksSyncRpc>) => boolean;
   openedAgent(id: string): void;
   requestProjectIcon(projectId: string): void;
 }
@@ -6299,10 +6300,25 @@ function createStore(api: PaseoApi): TaskStore {
     refreshUnreads,
     refreshSubagentArchives,
     refreshMarks,
+    beginRemoteMarks() {
+      const run = generation;
+      const read = ++readRequest;
+      const unread = ++unreadRequest;
+      return (snapshot) => {
+        if (local || run !== generation || revokedApis.has(api) || stores.get(api) !== store) return false;
+        if (!snapshot.reads || !snapshot.unreads) return false;
+        applyAgentMarks(read, snapshot.reads, unread, snapshot.unreads, "agent");
+        return true;
+      };
+    },
     openedAgent,
     requestProjectIcon,
   };
   return store;
+}
+
+export function beginRemoteMarks(api: PaseoApi) {
+  return getStore(api).beginRemoteMarks();
 }
 
 function getStore(given: PaseoApi): TaskStore {

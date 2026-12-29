@@ -25,6 +25,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   };
 });
 import "./helpers/quiet-renderer";
+import { setHostApi } from "../../client/tasks/data/route-owner";
 import { TaskRenameDialog } from "../../client/tasks/cards/rename-dialog";
 import { CardContextMenu } from "../../client/tasks/cards/card-menu";
 import { TasksTypography } from "../../client/tasks/typography";
@@ -405,6 +406,21 @@ describe("task card rename entry", () => {
     expect(onClose).toHaveBeenCalledOnce();
     expect(tree.toJSON()).toBeNull();
     await act(async () => tree.unmount());
+  });
+  it("renames with R on the owning SDK without calling the local plugin", async () => {
+    const host = { id: "other", label: "Other", local: false, online: true, writable: true };
+    const update = vi.fn().mockResolvedValue(undefined);
+    const ref = vi.fn(() => ({ update }));
+    setHostApi(host, { agents: { ref } } as never);
+    await act(async () => {
+      tree = TestRenderer.create(<CardContextMenu point={null} shortcut="r" card={{ ...card, host }} strings={cardStrings("en")} actions={{ children: 0 }} theme={theme} onClose={onClose} />);
+    });
+    await act(async () => input().props.onChangeText("Remote title"));
+    await act(async () => save().props.onPress());
+    expect(ref).toHaveBeenCalledWith(card.id);
+    expect(update).toHaveBeenCalledExactlyOnceWith({ title: "Remote title" });
+    expect(rpc.rename).not.toHaveBeenCalled();
+    expect(rpc.generate).not.toHaveBeenCalled();
   });
   it("stops with S, as the menu's single Stop row does", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";

@@ -17,6 +17,6 @@ export const boardRole = () => access;
 export const canCarryAcrossConnections = () => !scoped && access === "owner";
 export const ownsBoard = () => access === "owner";
 export const canWriteBoard = (host?: TaskHost) => host && !host.local
-  ? host.writable !== false
+  ? host.online && host.writable !== false
   : access === "owner" || access === "write";
 export const collaboratorSettings = () => sharedSettings;

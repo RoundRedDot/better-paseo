@@ -22,6 +22,7 @@ import { BrandMark, DETAIL_CARD, DetailActionBar, DetailCard, detailGutter, deta
 import { TASK_TOOLBAR_METRICS } from "../toolbar-metrics";
 import { LANE_STATUS, searchMessageKey, taskKey, turnRunning, type LaneId, type TaskCard } from "../model";
 
+import { cardActions } from "../actions/card-actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { SheetFoot, SheetScrollRoom } from "../sheet-motion";
 import { useFirstPrompt } from "../data/first-prompt";
@@ -96,6 +97,7 @@ export function sameDetailsBoard(last: BoardController, next: BoardController): 
 /** The action bar's part of a card's details: what it can do now. */
 function detailActions(board: BoardController, card: TaskCard) {
   const local = !remoteCard(card);
+  const actions = cardActions(card, board.callbacks);
   return {
     card,
     language: board.language,
@@ -112,10 +114,10 @@ function detailActions(board: BoardController, card: TaskCard) {
     archive: card.subagent
       ? (local && ownsBoard() ? { pending: () => board.subagentArchive.pending(readKey(card)) || board.read.pending(readKey(card)) || (board.unread?.pending(readKey(card)) ?? false), press: () => board.subagentArchive.archive(card) } : null)
       : canWriteBoard(card.host) && board.callbacks.onArchive ? board.archive : null,
-    markRead: local && board.read.available
+    markRead: actions.onRead
       ? (card.subagent ? { pending: (key: string) => board.read.pending(key) || board.subagentArchive.pending(key), press: board.read.press } : board.read)
       : null,
-    markUnread: local && board.callbacks.onUnread
+    markUnread: actions.onUnread
       ? (card.subagent && board.unread ? { pending: (key: string) => board.unread.pending(key) || board.subagentArchive.pending(key), press: board.unread.press } : board.unread ?? null)
       : null,
 
@@ -338,7 +340,7 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
         props.onReveal(agentId, card.host, null);
       }}
       onSubtaskMenu={props.onMenu}
-      titleUpdates={remoteCard(card) || card.subagent ? undefined : board.callbacks.titleUpdates}
+      titleUpdates={cardActions(card, board.callbacks).titleUpdates}
       todo={todo}
       firstPrompt={firstPrompt}
       sessionTokens={sessionTokens}
@@ -359,24 +361,23 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
 
 function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme: PluginTheme; point: { x: number; y: number }; onClose(): void }) {
   const { board, card } = props;
-  const callbacks = board.callbacks;
-  const localReal = !remoteCard(card) && !card.subagent;
-  const titleUpdates = localReal ? callbacks.titleUpdates : undefined;
+  const callbacks = { ...board.callbacks, ...cardActions(card, board.callbacks) };
+  const titleUpdates = callbacks.titleUpdates;
   const title = useTitleUpdateState(titleUpdates, card.id);
   const children = activeStopChildren(card).length;
-  const canStop = localReal && (card.stoppable || children > 0) && !!callbacks.onStop;
+  const canStop = !card.subagent && (card.stoppable || children > 0) && !!callbacks.onStop;
   return <CardContextMenu point={props.point} card={card} theme={props.theme} strings={cardStrings(board.language)} onClose={props.onClose} actions={{
     autoTitle: titleUpdates ? () => titleUpdates.start(card.id) : undefined,
-    autoTitlePending: localReal && (title.state === "running" || board.callbacks.titleUpdates?.revealing().has(card.id)),
+    autoTitlePending: title.state === "running" || titleUpdates?.revealing().has(card.id),
     open: callbacks.onOpen && !card.subagent ? () => openOnHost(card.id, card, callbacks.onOpen) : undefined,
     focusHost: callbacks.onFocusHost ? () => callbacks.onFocusHost?.(card) : undefined,
     openParent: callbacks.onOpen && parentOpensInPaseo(card) ? () => openParent(card, callbacks.onOpen) : undefined,
     revealParent: card.parent ? () => revealOnHost(card.parent!.id, card, callbacks.onReveal, undefined, null) : undefined,
-    stop: canStop && board.stop.phase(card.id) !== "stopping" ? (withChildren) => callbacks.onStop?.(card, { withChildren, dialog: true }) : undefined,
+    stop: canStop && board.stop.phase(taskKey(card)) !== "stopping" ? (withChildren) => callbacks.onStop?.(card, { withChildren, dialog: true }) : undefined,
     children: canStop && card.stoppable ? children : 0,
     childrenOnly: !card.stoppable,
-    read: !canStop && card.readable && !remoteCard(card) && callbacks.onRead && !board.read.pending(readKey(card)) && !(card.subagent && board.subagentArchive.pending(readKey(card))) ? () => callbacks.onRead?.(card) : undefined,
-    unread: !remoteCard(card) && card.lane === "done" && !card.archived && callbacks.onUnread && !board.unread?.pending(readKey(card)) && !(card.subagent && board.subagentArchive.pending(readKey(card))) ? () => callbacks.onUnread?.(card) : undefined,
+    read: !canStop && card.readable && callbacks.onRead && !board.read.pending(readKey(card)) && !(card.subagent && board.subagentArchive.pending(readKey(card))) ? () => callbacks.onRead?.(card) : undefined,
+    unread: card.lane === "done" && !card.archived && callbacks.onUnread && !board.unread?.pending(readKey(card)) && !(card.subagent && board.subagentArchive.pending(readKey(card))) ? () => callbacks.onUnread?.(card) : undefined,
     unarchive: card.subagent
       ? (!remoteCard(card) && card.archived === "agent" && callbacks.onSubagentUnarchive && !board.subagentArchive.pending(readKey(card)) ? () => callbacks.onSubagentUnarchive?.(card) : undefined)
       : (card.archived === "agent" && remoteUnarchiveBlocked(card) === null && callbacks.onUnarchive && board.unarchive.availableOn(card.host) && !board.unarchive.pending(card.id, card.host) ? () => pressOnHost(card.id, card, callbacks.onUnarchive) : undefined),

@@ -1,4 +1,4 @@
-import { ownsBoard } from "../board/access";
+import { canRename, cardPermissions } from "../actions/card-actions";
 import { pluginRoot } from "../../components/focus-ring";
 import { SHEET_SURFACE_INSET, SHEET_SURFACE_PADDING } from "../../ui/tokens/sheet";
 import React, { useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -11,7 +11,7 @@ import { TaskText as Text, TasksTypography, HOST_FONT as F, HOST_LINE, useTasksF
 import { getEnhancerPreferences } from "../../preferences";
 import { copiedToast, toolbarLabel } from "../../i18n/toolbar-strings";
 import { COPY_FAILED_MESSAGE } from "../../ui/copy-controller";
-import { canFocusHost, remoteCard, type TaskCard } from "../model";
+import { canFocusHost, type TaskCard } from "../model";
 import type { CardFilterKind, CardFilterState } from "../board/filter-options";
 import { cardStrings } from "./strings";
 import { TaskRenameDialog } from "./rename-dialog";
@@ -64,9 +64,17 @@ export interface CardMenuActions {
  * is a write the task cannot take, and so is an empty group.
  */
 export function cardMenuSections(card: TaskCard, strings: ReturnType<typeof cardStrings>, given: CardMenuActions): MenuSection[] {
-  // Another host's task on the all-hosts board: renames, titles and marks
-  // go through this plugin's server, which only knows its own host.
-  const actions = !ownsBoard() || remoteCard(card) ? { ...given, rename: undefined, autoTitle: undefined, read: undefined, unread: undefined, stop: undefined } : given;
+  const allowed = cardPermissions(card);
+  const actions = {
+    ...given,
+    rename: canRename(card) ? given.rename : undefined,
+    autoTitle: allowed.autoTitle ? given.autoTitle : undefined,
+    read: allowed.read ? given.read : undefined,
+    unread: allowed.unread ? given.unread : undefined,
+    stop: allowed.stop ? given.stop : undefined,
+    archive: allowed.writable ? given.archive : undefined,
+    unarchive: allowed.writable ? given.unarchive : undefined,
+  };
   const location = card.location;
   const copies: [key: string, label: string, toast: string, icon: string, shortcut: string, text: string | null][] = [
     // A provider subagent's id is its tool call's, not a session's.
@@ -217,7 +225,7 @@ export function CardContextMenu(props: {
   if (shortcut && shortcut.kind === "none") return null;
   if (shortcut && shortcut.kind === "select" && !editing) return null;
   if (editing) {
-    return <TaskRenameDialog agentId={props.card.id} title={props.card.title} strings={props.strings} theme={props.theme} onClose={props.onClose}
+    return <TaskRenameDialog card={props.card} agentId={props.card.id} title={props.card.title} strings={props.strings} theme={props.theme} onClose={props.onClose}
       blockedReason={taskOperationIssue(props.card, "rename") ? taskIssueText(taskOperationIssue(props.card, "rename")!, props.strings === cardStrings("en") ? "en" : "zh") : undefined}
       autoTitleBlockedReason={taskOperationIssue(props.card, "autoTitle") ? taskIssueText(taskOperationIssue(props.card, "autoTitle")!, props.strings === cardStrings("en") ? "en" : "zh") : undefined}
       canAutoTitle={Boolean(props.actions.autoTitle)} autoTitlePending={props.actions.autoTitlePending} />;

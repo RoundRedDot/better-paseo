@@ -4,6 +4,7 @@ import { useRpc } from "../../debug/use-rpc";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Platform } from "react-native";
+import { remotePlugin } from "./card-actions";
 import { ownsBoard } from "../board/access";
 import { tasksArchiveSubagentRpc, tasksCapabilitiesRpc, tasksReadRpc, tasksReadSubagentRpc, tasksStopRpc, tasksStoppedRpc, tasksUnarchiveRpc, tasksUnarchiveSubagentRpc, tasksUnreadRpc, tasksUnreadSubagentRpc } from "../../../shared/tasks-rpc";
 import { readKey, remoteCard, taskKey, taskKeyOn, type TaskCard, type TaskPermission, type TaskPermissionAction } from "../model";
@@ -692,13 +693,16 @@ export function useReadControl(options: {
   }, [settle]);
 
   const press = useCallback((card: TaskCard) => {
-    if (!available || card.readable !== true) return;
+    const remote = remoteCard(card);
+    const plugin = remotePlugin(card.host);
+    if (card.readable !== true || (remote ? !plugin || !card.host?.pluginRead || card.subagent : !available)) return;
     const key = readKey(card);
     if (pendingRef.current.has(key) || latest.current.isBusy?.(key)) return;
     const agentId = card.id;
     setPending(key, true);
     const timeoutMessage = latest.current.language === "zh" ? "请求没有响应。" : "The request did not answer.";
     const send = () => {
+      if (plugin) return plugin.read(agentId);
       if (card.subagent) {
         return latest.current.readSubagent({ parentAgentId: card.parent!.id, id: agentId, updatedAt: card.timing.updatedAt });
       }
@@ -802,12 +806,14 @@ export function useUnreadControl(options: {
 
   const press = useCallback((card: TaskCard) => {
     if (card.lane !== "done" || card.archived) return;
+    const plugin = remotePlugin(card.host);
+    if (remoteCard(card) && (!plugin || card.subagent)) return;
     const key = readKey(card);
     if (pendingRef.current.has(key) || latest.current.isBusy?.(key)) return;
     const agentId = card.id;
     setPending(key, true);
     const timeoutMessage = latest.current.language === "zh" ? "请求没有响应。" : "The request did not answer.";
-    const send = () => card.subagent
+    const send = () => plugin ? plugin.unread(agentId) : card.subagent
       ? latest.current.unreadSubagentRpc({ parentAgentId: card.parent!.id, id: agentId, updatedAt: card.timing.updatedAt })
       : latest.current.unreadRpc({ agentIds: [agentId] });
     void withTimeout(Promise.resolve().then(send), READ_RPC_TIMEOUT_MS, timeoutMessage)

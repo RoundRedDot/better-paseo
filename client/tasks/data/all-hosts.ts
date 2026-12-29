@@ -35,7 +35,7 @@ export function cardOnHost(tasks: Pick<TasksHandle, "byId" | "cardOn">, agentId:
 const tagged = new WeakMap<TaskCard, { host: TaskHost; card: TaskCard }>();
 
 /**
- * Another host can cancel its own running turn. Read marks stay local.
+ * A remote task can only use capabilities reported by its own host.
  * Kept by identity while the card and the host hold, so a snapshot that left
  * a card alone draws it again as the same object.
  */
@@ -45,7 +45,7 @@ export function tagHost(card: TaskCard, host: TaskHost): TaskCard {
   const next: TaskCard = host.local ? { ...card, host } : {
     ...card, host,
     stoppable: card.stoppable && card.lane === "running" && !card.subagent && !!remoteCancel(host, card.id),
-    readable: false,
+    readable: card.readable === true && host.pluginRead === true && !card.subagent,
     location: keyedOn(card.location, host),
   };
   tagged.set(card, { host, card: next });
