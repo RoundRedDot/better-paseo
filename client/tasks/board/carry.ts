@@ -54,9 +54,13 @@ function carried(hostId: string): HostCarry {
   return entry;
 }
 
+export function clearConnectionCarry(): void {
+  connectionCarry.clear();
+}
+
 /** Tests only: what every host carries, gone. */
 export function forgetCarried(): void {
-  connectionCarry.clear();
+  clearConnectionCarry();
   delete (globalThis as Record<string, unknown>)[CARRY];
 }
 

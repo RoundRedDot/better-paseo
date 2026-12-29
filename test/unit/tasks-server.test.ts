@@ -1138,6 +1138,9 @@ it("shares only board presentation and code with workspace readers", async () =>
   } as never);
   try {
     expect(shared.sort()).toEqual(["tasks.access", "tasks.access.watch", "tasks.chunk"]);
+    const { tasksChunkRpc, tasksAccessRpc } = await import("../../shared/tasks-rpc");
+    expect(tasksChunkRpc).toMatchObject({ permissions: expect.arrayContaining(["daemon.manage", "workspace.read"]) });
+    expect(tasksAccessRpc).toMatchObject({ permissions: ["workspace.read"] });
     const access = handlers.get("tasks.access")!;
     for (const [permissions, expected] of [
       [["workspace.read"], "read"], [["workspace.read", "workspace.write"], "write"],

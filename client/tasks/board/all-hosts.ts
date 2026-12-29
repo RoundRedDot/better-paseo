@@ -332,10 +332,14 @@ function observeAccess(api: AccountApi, listener: () => void) {
   current.listeners.add(listener);
   return () => {
     current.listeners.delete(listener);
-    if (current.listeners.size === 0) {
+    if (current.listeners.size) return;
+    // React re-subscribes to the whole host list in one commit. A retained
+    // connection must keep its task store while a different host drops.
+    queueMicrotask(() => {
+      if (current.listeners.size || accessWatches.get(api) !== current) return;
       clearInterval(current.timer);
       accessWatches.delete(api);
-    }
+    });
   };
 }
 

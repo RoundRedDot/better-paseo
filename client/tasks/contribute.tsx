@@ -1,6 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
 import { tasksAccessRpc, tasksAccessWatch } from "../../shared/tasks-rpc";
+import { clearConnectionCarry } from "./board/carry";
 import { boardRole, ownsBoard, setBoardAccess } from "./board/access";
 import { tasksSettingsSchema } from "../../shared/tasks-settings";
 import { subscribeEnhancerPreferences } from "../preferences";
@@ -200,6 +201,7 @@ export function contributeTasks(client: PluginClientContext): () => void {
     stop?.();
     stopData?.();
     stopData = null;
+    clearConnectionCarry();
     setBoardAccess("pending");
     setTasksEnabled(null);
     setTasksStartupRead("failed", () => readAccess());

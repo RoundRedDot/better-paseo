@@ -5131,9 +5131,14 @@ describe("Tasks board, desktop", () => {
 
   it("lets the host own H/J/K/L only in the active board, even after a rebind or unassignment", async () => {
     const noop = () => () => {};
+    // A reconnect must authorize the carried board before activating its shortcuts.
+    host.settings = null;
+    carrySettings("host-1", DEFAULT_TASKS_SETTINGS);
     const cleanup = contributeTasks({
       addScreen: noop, addSidebarHeaderItem: noop, addCommandCenterItem: noop,
-      rpc: () => new Promise(() => {}),
+      rpc: async ({ name }: { name: string }) => name === "tasks.access"
+        ? { status: "ready", access: "owner", scoped: false, values: DEFAULT_TASKS_SETTINGS }
+        : { entries: [] },
       addAction: ({ id }: { id: string }) => {
         expect(shortcuts.actions.has(id)).toBe(false);
         shortcuts.actions.add(id);
@@ -5149,13 +5154,12 @@ describe("Tasks board, desktop", () => {
       },
     } as never);
     try {
-      // A reconnect can render the carried board before the new installation registers actions.
-      host.settings = null;
-      carrySettings("host-1", DEFAULT_TASKS_SETTINGS);
       const { doc, root, board, focus, key } = renderFocusBoard();
+      expect(cards()).toHaveLength(0);
       expect(shortcuts.handlers.size).toBe(0);
       expect(key("j").preventDefault).not.toHaveBeenCalled();
-      act(() => setTasksEnabled(true));
+      await act(async () => {});
+      layOut(2000);
       const moves = () => [...shortcuts.bindings.values()].filter((binding) => binding.when?.scope === "tasks.board");
       expect(moves().map((binding) => binding.combo).sort()).toEqual(["H", "J", "K", "L"]);
       expect(shortcuts.handlers.size).toBe(4);

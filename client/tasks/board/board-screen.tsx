@@ -65,7 +65,7 @@ export function TasksBoardScreen(props: PluginScreenProps) {
   // The startup read is still out: wait for it rather than read a second time,
   // unless this host's board was on before a reconnect (`carry.ts`): then draw
   // it now, from what it carried, and let the board's own read catch up.
-  if (store.startupRead === "pending" && carriedSettings(props.host.id)?.enabled !== true) {
+  if (store.startupRead === "pending" && (boardRole() === "pending" || carriedSettings(props.host.id)?.enabled !== true)) {
     return <BoardBlank {...props} />;
   }
   return <BoardReader key={boardRole()} {...props} />;

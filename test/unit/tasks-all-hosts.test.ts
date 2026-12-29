@@ -668,17 +668,20 @@ describe("useAllHostsBoard", () => {
   const agent = (id: string) => makeAgent({ id, workspaceId: "ws", status: "running", lastUserMessageAt: recent(1_000), updatedAt: recent(1_000), activeTurn: { turnId: "t", startedAt: recent(1_000) } } as never);
   const space = () => makeWorkspace({ id: "ws", projectId: "project-id", projectDisplayName: "Project", name: "project" });
 
-  async function mount(on: boolean, access?: { status(): Promise<unknown> }) {
+  async function mount(on: boolean, access?: { status(): Promise<unknown> }, extra?: PaseoApi) {
     const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
     const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
     if (access) Object.assign(remote.paseo, { access });
+    const extraHost = { serverId: "extra", label: "Extra", status: "online" };
     const hosts = [
       { serverId: "own", label: "This Mac", status: "online" },
       { serverId: "studio", label: "Studio", status: "online" },
     ];
+    if (extra) hosts.push(extraHost);
     setHostsApiForTests({
       useHosts: () => hosts,
       getPaseoClient: (serverId) => {
+        if (serverId === "extra" && extra) return extra;
         if (serverId !== "studio" || hosts[1]!.status !== "online") throw new Error(`Paseo host is disconnected: ${serverId}`);
         return remote.paseo;
       },
@@ -707,7 +710,7 @@ describe("useAllHostsBoard", () => {
       remote,
       get current() { return current; },
       settle,
-      connection: hosts[1]!,
+      connection: hosts[1]!, extraHost,
       async secondBoard() {
         let second!: TestRenderer.ReactTestRenderer;
         await act(async () => { second = TestRenderer.create(React.createElement(Probe, { on })); });
@@ -739,6 +742,25 @@ describe("useAllHostsBoard", () => {
       await mounted.unmount();
       setHostsApiForTests(null);
       setBoardAccess("owner");
+    }
+  });
+
+  it("retains a remote card and its access watch while another host disconnects", async () => {
+    const status = vi.fn(async () => ({ currentAccount: { id: "test", permissions: ["workspace.read"] } }));
+    const extra = createFakePaseo({ agents: [agent("extra-1")], workspaces: [space()] });
+    Object.assign(extra.paseo, { access: { status: async () => ({ currentAccount: { id: "other", permissions: ["workspace.read"] } }) } });
+    const mounted = await mount(true, { status }, extra.paseo);
+    try {
+      const first = mounted.current.tasks.byId.get("studio-1");
+      expect(first).toBeDefined();
+      mounted.extraHost.status = "offline";
+      await mounted.set(true);
+      await mounted.settle();
+      expect(status).toHaveBeenCalledOnce();
+      expect(mounted.current.tasks.byId.get("studio-1")).toBe(first);
+    } finally {
+      await mounted.unmount();
+      setHostsApiForTests(null);
     }
   });
 

@@ -491,6 +491,23 @@ describe("Tasks registrations, opt-in", () => {
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
+  it("does not show carried cards while retrying after the host revokes access", async () => {
+    const plugin = client(() => Promise.resolve({ status: "ready", scoped: true, access: "read", values: { enabled: true } }));
+    let revoke!: () => void;
+    const stop = contributeTasks({ ...plugin.value, subscribe: (_contract: unknown, _input: unknown, _listener: unknown, options: { onClosed(): void }) => {
+      revoke = options.onClosed;
+      return Object.assign(vi.fn(), { ready: Promise.resolve() });
+    } } as never);
+    await mount(screen());
+    expect(textOf(renderer!.root)).toContain("1 task");
+    await act(() => revoke());
+    plugin.value.rpc.mockReturnValueOnce(new Promise(() => {}));
+    const retry = renderer!.root.find((node) => (node.type as unknown) === "Pressable" && textOf(node) === "Retry");
+    await act(async () => retry.props.onPress());
+    expect(renderer!.root.findAllByType(DesktopBoard)).toHaveLength(0);
+    await act(() => stop());
+  });
+
   it("allows retrying access on a direct board link without assuming owner access", async () => {
     const plugin = client(() => Promise.resolve({ status: "ready", access: "read", values: { enabled: true } }));
     plugin.value.rpc.mockRejectedValueOnce(new Error("offline"));

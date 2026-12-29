@@ -4,6 +4,7 @@ import { tasksSettingsSchema } from "./tasks-settings";
 
 // 0.23 checks these on the daemon. Older SDKs predate contract permissions.
 const boardRead = { permissions: ["workspace.read"] as const };
+const boardCode = { permissions: ["workspace.read", "daemon.manage"] as const };
 export const tasksAccessWatch = {
   ...boardRead,
   name: "tasks.access.watch",
@@ -356,7 +357,8 @@ export const tasksSessionTokensWatch: PluginSubscriptionContract<typeof sessionT
  * is null when this server holds another (or none: a checkout has none).
  */
 export const tasksChunkRpc = defineRpc({
-  ...boardRead,
+  // The settings screen also lives in this code-only chunk.
+  ...boardCode,
   name: "tasks.chunk",
   input: z.object({ id: z.string().min(1) }),
   output: z.object({ code: z.string().nullable() }),
