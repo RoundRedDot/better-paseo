@@ -2084,6 +2084,51 @@ describe("useAllHostsCounts", () => {
     }
   });
 
+  it("retains completed cards while offline across a quick board reopen with only sidebar counts", async () => {
+    const own = createFakePaseo();
+    const now = new Date().toISOString();
+    const done = makeAgent({ id: "done", workspaceId: "ws", status: "idle", updatedAt: now, lastUserMessageAt: now });
+    const remote = createFakePaseo({ agents: [done], workspaces: [space()] });
+    Object.assign(remote.paseo, { access: { status: async () => ({ currentAccount: { id: "test", permissions: ["workspace.read"] } }) } });
+    let online = true;
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "studio", label: "Studio", status: online ? "online" : "offline" }],
+      getPaseoClient: () => remote.paseo,
+    });
+    const options: TasksOptions = { doneWindow: "all", includeDone: true };
+    const scope: CountScope = { filters: { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true, hosts: null } };
+    const linger = (api: PaseoApi) => holdTasks(api, "linger", 30_000);
+    let board!: AllHostsBoard;
+    function Sidebar() {
+      useAllHostsCounts({ id: "own", label: "Local" }, own.paseo, false, scope);
+      return null;
+    }
+    function Board() {
+      const tasks = useTasks(own.paseo, options);
+      board = useAllHostsBoard({ id: "own", label: "Local" }, own.paseo, tasks, options, null, linger);
+      return null;
+    }
+    const view = (open: boolean) => React.createElement(React.Fragment, null, React.createElement(Sidebar), open && React.createElement(Board));
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(view(true)); });
+    await settle();
+    try {
+      expect(board.tasks.byId.get("done")?.lane).toBe("done");
+      online = false;
+      await act(async () => { renderer.update(view(true)); });
+      const release = remote.holdSnapshotAnswers();
+      await act(async () => { renderer.update(view(false)); });
+      await act(async () => { renderer.update(view(true)); });
+      expect(board.tasks.byId.get("done")?.host).toMatchObject({ online: false, writable: false });
+      release();
+    } finally {
+      await act(async () => { renderer.unmount(); });
+      releaseTasksHolds();
+      setHostsApiForTests(null);
+    }
+    expect(remote.openSubscriptions()).toBe(0);
+  });
+
   it("shares an offline remote connection between mounted sidebar and newly mounted board, and forgets on removal", async () => {
     const own = createFakePaseo({ agents: [runningAgent("own-1")], workspaces: [space()] });
     const remote = createFakePaseo({ agents: [runningAgent("studio-1")], workspaces: [space()] });

@@ -112,7 +112,13 @@ function recordSharedSeen(observer: object, serverId: string, api: PaseoApi, onl
 function releaseSharedSeen(observer: object): void {
   for (const [serverId, holders] of [...sharedSeen]) {
     holders.delete(observer);
-    if (holders.size === 0) sharedSeen.delete(serverId);
+    if (holders.size === 0) {
+      sharedSeen.delete(serverId);
+      // A sidebar and board can hand off during the same commit.
+      queueMicrotask(() => {
+        if (!sharedSeen.has(serverId)) rememberGrant(serverId, undefined);
+      });
+    }
   }
 }
 
@@ -217,7 +223,7 @@ interface Remote {
 /** A host taken off the configuration: its borrowed API and its cards' facades go, so one added back under its id starts anew. */
 function forgetRemovedHosts(configured: readonly ConfiguredHost[]): void {
   const ids = new Set(configured.map((host) => host.serverId));
-  for (const id of offlineGrants.keys()) if (!ids.has(id)) offlineGrants.delete(id);
+  for (const id of offlineGrants.keys()) if (!ids.has(id)) rememberGrant(id, undefined);
   for (const id of [...borrowed.keys()]) if (!ids.has(id)) borrowed.delete(id);
   for (const id of [...cardApis.keys()]) if (!ids.has(id)) cardApis.delete(id);
   for (const id of [...sharedSeen.keys()]) if (!ids.has(id)) sharedSeen.delete(id);
@@ -294,6 +300,14 @@ const accessWatches = new WeakMap<AccountApi, AccessWatch>();
 // it on a new connection, or after a denied status on the old connection.
 const offlineGrants = new Map<string, PaseoApi>();
 
+function rememberGrant(id: string, api: PaseoApi | undefined) {
+  const previous = offlineGrants.get(id);
+  if (previous === api) return;
+  if (api) offlineGrants.set(id, api);
+  else offlineGrants.delete(id);
+  if (previous) queueMicrotask(() => revokeRemoteTasksApi(previous));
+}
+
 function observeAccess(api: AccountApi, listener: () => void) {
   let watch = accessWatches.get(api);
   if (!watch) {
@@ -317,7 +331,6 @@ function observeAccess(api: AccountApi, listener: () => void) {
       }
       if (!watch || accessWatches.get(api) !== watch) return;
       const previous = watch.current;
-      if (previous && account !== previous.account) revokeRemoteTasksApi(previous.api);
       if (account === null) {
         if (!previous) return;
         watch.current = undefined;
@@ -344,8 +357,6 @@ function observeAccess(api: AccountApi, listener: () => void) {
     queueMicrotask(() => {
       if (current.listeners.size || accessWatches.get(api) !== current) return;
       clearInterval(current.timer);
-      // A warm store must not outlive the account check which authorized it.
-      if (current.current) revokeRemoteTasksApi(current.current.api);
       accessWatches.delete(api);
     });
   };
@@ -383,9 +394,7 @@ function useRemotes(others: readonly ConfiguredHost[], seen: ReadonlyMap<string,
   useInsertionEffect(() => {
     for (const { host, online, cards } of sources) {
       if (!online) continue;
-      const grant = access.get(cards);
-      if (grant) offlineGrants.set(host.serverId, grant.api);
-      else offlineGrants.delete(host.serverId);
+      rememberGrant(host.serverId, access.get(cards)?.api);
     }
   });
   const next = sources.flatMap(({ host, online, api, cards }) => {
