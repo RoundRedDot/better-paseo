@@ -31,8 +31,8 @@ export function sidePanelWidth(width: number, phoneLandscape = false): number {
  * timeline's content column already sits inside the timeline's own padding,
  * so it passes 0 rather than doubling the margin.
  */
-export function floatingWidth(width: number, gutter = 16): number {
-  return Math.min(width - gutter * 2, 760);
+export function floatingWidth(width: number, gutter = 16, maxWidth = 760): number {
+  return Math.max(0, Math.min(width - gutter * 2, maxWidth));
 }
 
 function fitsSide(input: LayoutInput): boolean {

@@ -58,6 +58,7 @@ describe("details form", () => {
     expect(sidePanelWidth(2000)).toBe(640);
     expect(floatingWidth(390)).toBe(358);
     expect(floatingWidth(900)).toBe(760);
+    expect(floatingWidth(1200, 16, Number.POSITIVE_INFINITY)).toBe(1168);
   });
 });
 

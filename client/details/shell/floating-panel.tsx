@@ -16,7 +16,7 @@ import type { FormPanelProps } from "./bottom-drawer";
 export function FloatingPanel(props: FormPanelProps) {
   const { onOutside, ...panel } = props;
   const { stage, insets, inSidebar } = props;
-  const width = floatingWidth(stage.width, stage.gutter);
+  const width = floatingWidth(stage.width, stage.gutter, inSidebar ? Number.POSITIVE_INFINITY : undefined);
   const baseBottom = inSidebar ? 0 : floatingBottom(insets);
   const bottom = inSidebar || stage.viewportBottom === undefined ? baseBottom
     : Math.max(baseBottom, Math.ceil(stage.height - stage.viewportBottom) + baseBottom);

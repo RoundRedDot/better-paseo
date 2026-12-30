@@ -232,7 +232,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   const previousShadow = useNativeAnimatedValue(0);
   const nextShadow = useNativeAnimatedValue(0);
   const panelWidth = form === "side" ? sideWidth(layout.stage, fullscreen)
-    : form === "floating" ? floatingWidth(layout.stage.width, layout.stage.gutter)
+    : form === "floating" ? floatingWidth(layout.stage.width, layout.stage.gutter, layout.sidebarChat ? Number.POSITIVE_INFINITY : undefined)
       : layout.stage.width;
   const timelineSpace = useRef<ReturnType<typeof bindTimelineSpace> | null>(null);
   useLayoutEffect(() => {

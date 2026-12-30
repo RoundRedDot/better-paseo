@@ -91,10 +91,10 @@ ${chatPreviewRules()}
  * 8px clear of the host's 8px overlay scrollbar on the right.
  *
  * When a wide sidebar crosses the host's chat-outline threshold (>= 918px),
- * Paseo activates an asymmetric left outline gutter (`--paseo-chat-rail-left`)
- * for `[data-chat-rail-lane="true"]` (including the composer). Because the
- * embedded sidebar timeline already removes that left gutter, hide the
- * outline rail here and keep symmetric 16px rail gutters so the composer
+ * Paseo shows `ChatOutlineRail` on the left (`left: 8px`, `width: 36px`) and
+ * sets `data-chat-rail-active="true"`. Keep the outline rail visible and use
+ * symmetric 44px horizontal gutters for both the timeline and the composer
+ * lane so the outline rail never overlaps the transcript and the composer
  * stays horizontally centred.
  */
 function chatPreviewRules(): string {
@@ -104,12 +104,13 @@ ${scroll} > div {
   padding-left: 4px !important;
   padding-right: 8px !important;
 }
-[data-bcdetailchat] [data-testid="chat-outline-rail"] {
-  display: none !important;
-}
 [data-bcdetailchat] [data-chat-rail-active="true"] {
-  --paseo-chat-rail-left: 16px !important;
-  --paseo-chat-rail-right: 16px !important;
+  --paseo-chat-rail-left: 44px !important;
+  --paseo-chat-rail-right: 44px !important;
+}
+[data-bcdetailchat] [data-chat-rail-active="true"] [data-testid="agent-chat-scroll"] > div {
+  padding-left: 44px !important;
+  padding-right: 44px !important;
 }`;
 }
 

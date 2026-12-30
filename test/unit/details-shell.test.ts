@@ -757,7 +757,7 @@ describe("form", () => {
     expect(value((frame.transform as { translateY: unknown }[])[0]!.translateY)).toBe(220);
     expect(heldMotion.pending.some((item) => item.duration === 280)).toBe(true);
     expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 1440 - width, width });
-    const panelWidth = Math.min(width - 32, 760);
+    const panelWidth = width - 32;
     expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ width: panelWidth, left: (width - panelWidth) / 2 });
     // The sidebar popup dims the whole sidebar surface, padding included, and sits on its bottom edge.
     expect(flat(byTestId(renderer, "details-outside")!.props.style)).toMatchObject({ left: -12, top: 0, width: width + 28, height: screen.height });

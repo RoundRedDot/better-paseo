@@ -509,6 +509,19 @@ describe("file links in the timeline", () => {
     expect(body().marginTop ?? 0).toBe(0);
   });
 
+  it("lets the sidebar floating popup grow with a wide sidebar instead of capping at 760px", async () => {
+    platform.__rnMockOS = "web";
+    state.hover = true;
+    state.read.mockResolvedValueOnce({ path: "/repo/page.html", text: "<p>Page</p>", bytes: 11, error: null });
+    act(() => { renderer = TestRenderer.create(React.createElement(SidebarFileBleedContext.Provider, { value: { left: 12, right: 16 } },
+      React.createElement(SidebarFilePanel, { taskId: "wide-sidebar" },
+        React.createElement(MarkdownView, { text: "[Page](/repo/page.html)", tokens, variant: "document", onRevealPath: reveal })))); });
+    await pressLink("/repo/page.html");
+    const host = (id: string) => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === id);
+    act(() => host("sidebar-file-panel").props.onLayout({ nativeEvent: { layout: { width: 1100, height: 800 } } }));
+    expect(StyleSheet.flatten(host("details-floating-frame").props.style)).toMatchObject({ left: 16, width: 1068 });
+  });
+
   it("lets an HTML page reach the foot of the phone body, while text keeps its own height", async () => {
     updateEnhancerPreferences({ blockDetails: true });
     for (const [link, fills] of [["/repo/page.html", true], ["/repo/notes.md", false]] as const) {
