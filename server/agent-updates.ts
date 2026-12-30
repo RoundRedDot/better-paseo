@@ -193,29 +193,34 @@ function releasePackage(provider: string, current: string | null): string | null
 
 export function createAgentUpdateCheck(deps: { fetchVersion: typeof fetch; identify: typeof identifyInstallation; customSource?: typeof customReleasePackage; serverVersion?: typeof openCodeServerVersion; officialAgy?: typeof officialAntigravity; agyLatest?: (fetchVersion: typeof fetch) => Promise<string> } = { fetchVersion: fetch, identify: identifyInstallation }) {
   let state: AgentUpdates = { state: "idle", entries: [], error: null };
-  let running: Promise<void> | null = null;
   let lastAttempt = 0;
+  function fail() { state = { ...state, state: "failed", error: "snapshot_failed" }; }
   async function run(paseo: Pick<PaseoApi, "providers" | "config">) {
     const snapshot = await paseo.providers.snapshot();
     const entries = snapshot.entries.filter((entry) => entry.enabled);
-    let providers: Promise<Map<string, { parent?: string; overridden: boolean }>> | undefined;
-    function providerConfig() {
-      return providers ??= paseo.config.get().then(({ config }) => {
-        const result = new Map<string, { parent?: string; overridden: boolean }>();
-        for (const [id, provider] of Object.entries(config.providers)) {
-          const parent = z.string().safeParse(provider.extends);
-          result.set(id, { parent: parent.success ? parent.data : undefined, overridden: provider.command !== undefined });
-        }
-        return result;
-      });
+    if (!entries.length) {
+      state = { state: "done", entries: [], error: null };
+      return;
     }
+    // Paseo 0.23 closes the caller's client when the initiating RPC returns.
+    // Only local inspection and release lookups may outlive that call.
+    const providers = paseo.config.get().then(({ config }) => {
+      const result = new Map<string, { parent?: string; overridden: boolean }>();
+      for (const [id, provider] of Object.entries(config.providers)) {
+        const parent = z.string().safeParse(provider.extends);
+        result.set(id, { parent: parent.success ? parent.data : undefined, overridden: provider.command !== undefined });
+      }
+      return result;
+    });
+    const diagnostics = entries.map(async (entry) => paseo.providers.diagnostic(entry.provider));
+    const reads = Promise.allSettled([providers, ...diagnostics]);
     state = { state: "checking", entries: state.entries.filter((row) => entries.some((entry) => entry.provider === row.provider)), error: null };
     // Publish each completed row independently of slow or failing providers.
-    await Promise.all(entries.map(async (entry) => {
+    const checks = entries.map(async (entry, index) => {
       const result: AgentUpdate = { provider: entry.provider, label: entry.label ?? entry.provider, executable: null, current: null, latest: null, method: "unknown", status: "unknown", issue: null, command: null, updateAvailable: state.entries.find((row) => row.provider === entry.provider)?.updateAvailable ?? false };
       let stage: "diagnostic_failed" | "config_failed" | "latest_fetch_failed" = "diagnostic_failed";
       try {
-        const diagnostic = await paseo.providers.diagnostic(entry.provider);
+        const diagnostic = await diagnostics[index]!;
         Object.assign(result, parseAgentDiagnostic(diagnostic.diagnostic));
         const server = entry.provider === "opencode" && /^OpenCode server: /m.test(diagnostic.diagnostic);
         if (server) result.server = true;
@@ -234,7 +239,7 @@ export function createAgentUpdateCheck(deps: { fetchVersion: typeof fetch; ident
         if (result.method === "npm") result.issue = "npm_runtime_unverified";
         if (result.method === "homebrew") result.issue = "homebrew_command_unverified";
         stage = "config_failed";
-        const config = await providerConfig();
+        const config = await providers;
         const custom = entry.source === "custom" || (!server && config.get(entry.provider)?.overridden === true);
         if (entry.provider === "antigravity" && result.executable && result.current && await (deps.officialAgy ?? officialAntigravity)(result.executable)) {
           result.method = "native";
@@ -298,14 +303,15 @@ export function createAgentUpdateCheck(deps: { fetchVersion: typeof fetch; ident
         result.issue = stage;
       }
       state = { ...state, entries: [...state.entries.filter((row) => row.provider !== result.provider), result].sort((a, b) => entries.findIndex((entry) => entry.provider === a.provider) - entries.findIndex((entry) => entry.provider === b.provider)) };
-    }));
-    state = { ...state, state: "done" };
+    });
+    void Promise.all(checks).then(() => { state = { ...state, state: "done" }; }, fail);
+    await reads;
   }
-  return (action: "check" | "status", paseo: Pick<PaseoApi, "providers" | "config">, automatic = false): AgentUpdates => {
-    if (!running && (action === "check" || (automatic && Date.now() - lastAttempt >= 24 * 60 * 60 * 1000))) {
+  return async (action: "check" | "status", paseo: Pick<PaseoApi, "providers" | "config">, automatic = false): Promise<AgentUpdates> => {
+    if (state.state !== "checking" && (action === "check" || (automatic && Date.now() - lastAttempt >= 24 * 60 * 60 * 1000))) {
       lastAttempt = Date.now();
       state = { ...state, state: "checking", error: null };
-      running = run(paseo).catch(() => { state = { ...state, state: "failed", error: "snapshot_failed" }; }).finally(() => { running = null; });
+      await run(paseo).catch(fail);
     }
     return state;
   };

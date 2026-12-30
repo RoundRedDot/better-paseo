@@ -11,8 +11,8 @@ afterEach(async () => { await Promise.all(directories.splice(0).map((path) => rm
 const diagnostic = (path: string, version = "codex-cli 1.0.0") => `Codex\n  Resolved path: ${path}\n  Version: ${version}`;
 const entry = (provider: string, enabled = true, source = "builtin") => ({ provider, enabled, source, status: "ready" });
 async function finish(check: ReturnType<typeof createAgentUpdateCheck>, paseo: Parameters<ReturnType<typeof createAgentUpdateCheck>>[1]) {
-  for (let i = 0; i < 40 && check("status", paseo).state === "checking"; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-  return agentUpdatesRpc.output.parse(check("status", paseo));
+  for (let i = 0; i < 40 && (await check("status", paseo)).state === "checking"; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  return agentUpdatesRpc.output.parse(await check("status", paseo));
 }
 function api(entries = [entry("codex")], read = async () => ({ diagnostic: diagnostic("/opt/codex") })) {
   return { providers: { snapshot: vi.fn(async () => ({ entries })), diagnostic: vi.fn(read) }, config: { get: vi.fn(async () => ({ config: { providers: {} } })) } } as unknown as Parameters<ReturnType<typeof createAgentUpdateCheck>>[1];
@@ -233,7 +233,7 @@ describe("host-scoped agent checks", () => {
   it("checks only enabled snapshot providers, coalesces calls and reports actual diagnostic binary", async () => {
     const paseo = api([entry("codex"), entry("gemini", false)]);
     const check = createAgentUpdateCheck({ fetchVersion, identify });
-    expect(check("status", paseo).state).toBe("idle");
+    expect((await check("status", paseo)).state).toBe("idle");
     check("check", paseo); check("check", paseo);
     const result = await finish(check, paseo);
     expect(result.entries).toEqual([expect.objectContaining({ provider: "codex", executable: "/opt/codex", current: "1.0.0", latest: "1.2.0", status: "available", method: "unknown", command: null })]);
@@ -266,16 +266,39 @@ describe("host-scoped agent checks", () => {
       expect(hasAgentUpdate(await finish(check, paseo))).toBe(false);
     }
   });
+  it.each(["check", "status"] as const)("finishes caller-scoped reads before returning %s but leaves release lookups in progress", async (action) => {
+    const paseo = api();
+    let finishConfig!: () => void;
+    vi.mocked(paseo.config.get).mockImplementation(async () => {
+      await new Promise<void>((resolve) => { finishConfig = resolve; });
+      return { config: { providers: {} } } as never;
+    });
+    let finishRelease!: (response: Response) => void;
+    const release = new Promise<Response>((resolve) => { finishRelease = resolve; });
+    const check = createAgentUpdateCheck({ fetchVersion: async () => release, identify });
+    const returned = vi.fn();
+    const response = check(action, paseo, true).then(returned);
+    await vi.waitFor(() => expect(paseo.providers.diagnostic).toHaveBeenCalledOnce());
+    expect(returned).not.toHaveBeenCalled();
+    finishConfig();
+    await response;
+    expect(returned).toHaveBeenCalledWith(expect.objectContaining({ state: "checking" }));
+    finishRelease(new Response(JSON.stringify({ latest: "1.2.0" })));
+    expect((await finish(check, paseo)).entries[0]?.status).toBe("available");
+  });
   it("publishes completed providers before a slow provider finishes", async () => {
     let resolve!: (value: { diagnostic: string }) => void;
     const slow = new Promise<{ diagnostic: string }>((done) => { resolve = done; });
     const paseo = api([entry("claude"), entry("codex")]);
     vi.mocked(paseo.providers.diagnostic).mockReturnValueOnce(slow as never).mockResolvedValueOnce({ diagnostic: diagnostic("/opt/codex") } as never);
     const check = createAgentUpdateCheck({ fetchVersion, identify });
-    check("check", paseo);
-    for (let i = 0; i < 10 && check("status", paseo).entries.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(check("status", paseo)).toMatchObject({ state: "checking", entries: [expect.objectContaining({ provider: "codex" })] });
+    const returned = vi.fn();
+    const response = check("check", paseo).then(returned);
+    for (let i = 0; i < 10 && (await check("status", paseo)).entries.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await check("status", paseo)).toMatchObject({ state: "checking", entries: [expect.objectContaining({ provider: "codex" })] });
+    expect(returned).not.toHaveBeenCalled();
     resolve({ diagnostic: diagnostic("/opt/claude", "2.0.0 (Claude Code)") });
+    await response;
     await finish(check, paseo);
   });
   it("reports snapshot failure explicitly and allows manual retry", async () => {
@@ -336,7 +359,7 @@ it("keeps confirmed availability during checking, snapshot failure and per-provi
   const paseo = api();
   const check = createAgentUpdateCheck({ fetchVersion, identify });
   check("check", paseo); await finish(check, paseo);
-  expect(hasAgentUpdate(check("check", paseo))).toBe(true);
+  expect(hasAgentUpdate(await check("check", paseo))).toBe(true);
   await finish(check, paseo);
   vi.mocked(paseo.providers.snapshot).mockRejectedValueOnce(new Error("secret"));
   check("check", paseo);
