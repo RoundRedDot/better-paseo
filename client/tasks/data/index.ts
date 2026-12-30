@@ -948,7 +948,7 @@ function hiddenListChanged(previous: TaskCard, card: TaskCard): boolean {
     || previous.subagent?.subtitle !== card.subagent?.subtitle || previous.subagent?.type !== card.subagent?.type
     || was.projectName !== location.projectName || was.workspaceName !== location.workspaceName || was.workspaceTitle !== location.workspaceTitle
     || was.branch !== location.branch || was.folder !== location.folder
-    || previous.error !== card.error || previous.children.length !== card.children.length
+    || previous.error !== card.error || previous.errorProvider !== card.errorProvider || previous.children.length !== card.children.length
     || previous.labels.length !== card.labels.length
     || previous.labels.some((label, index) => label.name !== card.labels[index]?.name || label.color !== card.labels[index]?.color);
 }

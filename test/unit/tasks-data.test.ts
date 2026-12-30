@@ -5,7 +5,7 @@ import TestRenderer, { act } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PaseoAgentListOptions, PaseoProject, PaseoProviderModelsResult } from "@getpaseo/client";
 import { activeStopChildren, stopTargets } from "../../client/tasks/actions/stop-targets";
-import { ATTENTION_CLEAR_HOLD_MS, LIST_RECOVERY_DELAYS_MS, START_IDLE_HOLD_MS, START_INIT_HOLD_MS, filterLanes, holdTasks, releaseTasksHolds, resetTaskStores, setLabelDefinitionsLoader, setTasksArchivedLane, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentArchiveMarksLoader, setSubagentLoader, setTasksSyncLoader, setSubagentMarksLoader, useTaskCounts, useTasks, withActiveSubtasks, type CountScope, withLastTurn, withReadMark, withSubagentCards, withSubagents, withUnreadMark, setUnreadMarksLoader, setUnreadClearer, openedTask, planTitle, type LastTurnLoader, type TasksHandle } from "../../client/tasks/data";
+import { ATTENTION_CLEAR_HOLD_MS, LIST_RECOVERY_DELAYS_MS, START_IDLE_HOLD_MS, START_INIT_HOLD_MS, filterLanes, summarizeCountLanes, holdTasks, releaseTasksHolds, resetTaskStores, setLabelDefinitionsLoader, setTasksArchivedLane, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentArchiveMarksLoader, setSubagentLoader, setTasksSyncLoader, setSubagentMarksLoader, useTaskCounts, useTasks, withActiveSubtasks, type CountScope, withLastTurn, withReadMark, withSubagentCards, withSubagents, withUnreadMark, setUnreadMarksLoader, setUnreadClearer, openedTask, planTitle, type LastTurnLoader, type TasksHandle } from "../../client/tasks/data";
 
 import type { ProviderSubagent } from "../../shared/tasks-rpc";
 import { buildFilterOptions, shownFilterOptions } from "../../client/tasks/board/filter-options";
@@ -7500,8 +7500,12 @@ describe("Tasks data store", () => {
       await settleWorkspaceCheck();
       const card = () => mounted.current.byId.get(target.id);
       expect(card()).toMatchObject({ status: "failed", error });
+      const scope = { filters: { ...EMPTY_FILTERS, providers: ["codex"] } };
+      const { counts } = summarizeCountLanes(mounted.current.lanes, true, scope);
+      expect(counts.hidden?.[0]?.id).toBe(target.id);
       await act(async () => release([{ agentId: target.id, endedAt: Date.parse(target.updatedAt), error, claudeInstance: true }]));
       expect(card()).toMatchObject({ status: "failed", error, provider: "work", errorProvider: "claude" });
+      expect(summarizeCountLanes(mounted.current.lanes, true, scope, counts).counts.hidden?.[0]?.errorProvider).toBe("claude");
     } finally {
       mounted.unmount();
       setLastTurnLoader(null);

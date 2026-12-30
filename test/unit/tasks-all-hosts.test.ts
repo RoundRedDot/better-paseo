@@ -817,6 +817,55 @@ describe("useAllHostsBoard", () => {
     },
   );
 
+  it.each(["access_denied", "DAEMON_IDENTITY_MISMATCH", "no read", "new account", "superseded"])(
+    "applies an access result across a simultaneous disconnect (%s)", async (reason) => {
+      const granted = { currentAccount: { id: "one", permissions: ["workspace.read"] } };
+      const status = vi.fn(async () => granted);
+      const mounted = await mount(true, { status }, undefined, (api) => holdTasks(api, "linger", 30_000));
+      const card = () => mounted.current.tasks.byId.get("studio-1");
+      try {
+        mounted.connection.status = "offline";
+        await mounted.set(true);
+        let finish!: () => void;
+        status.mockImplementationOnce(() => new Promise((resolve, reject) => {
+          finish = () => {
+            if (reason === "no read") resolve({ currentAccount: { id: "one", permissions: [] } });
+            else if (reason === "new account") resolve({ currentAccount: { id: "two", permissions: ["workspace.read"] } });
+            else reject(Object.assign(new Error(reason), { code: reason === "superseded" ? "access_denied" : reason }));
+          };
+        }));
+        mounted.connection.status = "online";
+        await mounted.set(true);
+        expect(card()).toBeUndefined();
+        if (reason === "DAEMON_IDENTITY_MISMATCH") mounted.disconnect();
+        else {
+          mounted.connection.status = "offline";
+          await mounted.set(true);
+          await mounted.settle();
+          expect(card()?.host?.online).toBe(false);
+        }
+        if (reason === "superseded") {
+          mounted.connection.status = "online";
+          await mounted.set(true);
+          await mounted.settle();
+          mounted.connection.status = "offline";
+          await mounted.set(true);
+        }
+        await act(async () => finish());
+        await mounted.settle();
+        if (reason === "superseded") expect(card()?.host?.online).toBe(false);
+        else {
+          expect(card()).toBeUndefined();
+          expect(mounted.remote.openSubscriptions()).toBe(0);
+        }
+      } finally {
+        await mounted.unmount();
+        releaseTasksHolds();
+        setHostsApiForTests(null);
+      }
+    },
+  );
+
   it("uses only the offline view when borrowing fails before the host status changes", async () => {
     const status = vi.fn(async () => ({ currentAccount: { id: "one", permissions: ["workspace.read", "workspace.write"] } }));
     const mounted = await mount(true, { status });

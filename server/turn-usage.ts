@@ -253,6 +253,7 @@ export function registerTurnUsageServer(
   server.handle(lastTurnsRpc, async ({ agentIds }, context) => {
     const scoped = requireTaskRead(context);
     const { paseo } = context;
+    let claudeNames: Promise<Set<string>> | undefined;
     const turns = await Promise.all([...new Set(agentIds)].map(async (agentId): Promise<LastTurn | null> => {
       await ending.get(agentId);
       const turns = await ledger.read(agentId);
@@ -268,6 +269,21 @@ export function registerTurnUsageServer(
       let claudeInstance = last?.claudeInstance ?? false;
       // Older ACP turns may end on a quota reply after billable work or with no usage at all.
       const zeroUsage = last?.usage?.inputTokens === 0 && last.usage.outputTokens === 0;
+      // Old failures and turns recorded during a config outage lack the family.
+      // Read the configuration once per batch and never replace a recorded error.
+      if (error && !claudeInstance && homes.providers) {
+        try {
+          const names = await (claudeNames ??= homes.providers().then((providers) =>
+            new Set(Object.keys(providers).filter((id) => namedProvider(id) && providerFamily(id, providers) === "claude"))));
+          if (names.size) {
+            const snapshot = scoped ? current ?? (await projectlessAgent(paseo, agentId)).source
+              : await (await workspaceApi(paseo)).agents.ref(agentId).refresh();
+            if (snapshot) claudeInstance = names.has(snapshot.agent.provider);
+          }
+        } catch {
+          // Keep the original error when its provider is unavailable.
+        }
+      }
       if (last && !error && (zeroUsage || last.turnId.startsWith("acp:"))) {
         try {
           const extra = scoped && !current ? await projectlessAgent(paseo, agentId) : null;

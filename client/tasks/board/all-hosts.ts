@@ -272,9 +272,12 @@ interface AccessWatch {
 const accessWatches = new WeakMap<AccountApi, AccessWatch>();
 // Only the last authorized store may remain visible offline. Never reuse
 // it on a new connection, or after a denied status on the old connection.
-const offlineGrants = new Map<string, { connection: PaseoApi; api: PaseoApi }>();
+type OfflineGrant = { connection: PaseoApi; api: PaseoApi; account: string };
+const offlineGrants = new Map<string, OfflineGrant>();
+const revocationListeners = new Set<() => void>();
+let revocations = 0;
 
-function rememberGrant(id: string, grant: { connection: PaseoApi; api: PaseoApi } | undefined) {
+function rememberGrant(id: string, grant: OfflineGrant | undefined) {
   const previous = offlineGrants.get(id)?.api;
   if (previous === grant?.api) return;
   if (grant) offlineGrants.set(id, grant);
@@ -289,6 +292,8 @@ function observeAccess(api: AccountApi, listener: () => void) {
     const refresh = async () => {
       if (pending) return;
       pending = true;
+      // A late answer may retire only the snapshot this probe actually checked.
+      const checked = [...offlineGrants].filter(([, grant]) => grant.connection === api);
       let account: string | null | undefined = null;
       let writable = false;
       try {
@@ -305,6 +310,14 @@ function observeAccess(api: AccountApi, listener: () => void) {
         } else if (accessWatches.get(api) === watch) console.warn("Could not read workspace access", error);
       } finally {
         pending = false;
+      }
+      // The host can go offline before the denial lands, after the last
+      // access listener detached. A transport failure is not a denial.
+      for (const [id, grant] of checked) {
+        if (account === undefined || account === grant.account || offlineGrants.get(id) !== grant) continue;
+        rememberGrant(id, undefined);
+        revocations++;
+        queueMicrotask(() => { for (const notify of revocationListeners) notify(); });
       }
       if (!watch || accessWatches.get(api) !== watch) return;
       const previous = watch.current;
@@ -342,14 +355,22 @@ function observeAccess(api: AccountApi, listener: () => void) {
 function useRemoteAccess(targets: readonly AccountApi[]) {
   const store = useMemo(() => {
     let snapshot = new Map<AccountApi, RemoteAccess | null | undefined>();
+    let seen = revocations;
     return {
       subscribe(listener: () => void) {
+        revocationListeners.add(listener);
         const releases = targets.map((api) => observeAccess(api, listener));
-        return () => releases.forEach((release) => release());
+        return () => {
+          revocationListeners.delete(listener);
+          releases.forEach((release) => release());
+        };
       },
       read() {
         const current = (api: AccountApi) => accessWatches.get(api)?.current;
-        if (targets.some((api) => current(api) !== snapshot.get(api))) snapshot = new Map(targets.map((api) => [api, current(api)]));
+        if (seen !== revocations || targets.some((api) => current(api) !== snapshot.get(api))) {
+          seen = revocations;
+          snapshot = new Map(targets.map((api) => [api, current(api)]));
+        }
         return snapshot;
       },
     };
@@ -375,7 +396,7 @@ function useRemotes(others: readonly ConfiguredHost[], seen: ReadonlyMap<string,
       // A probe interrupted by another disconnect may keep the same connection's
       // read-only snapshot. It must never supply cards while the host is online.
       if (grant === undefined && offlineGrants.get(host.serverId)?.connection === cards) continue;
-      rememberGrant(host.serverId, grant ? { connection: cards, api: grant.api } : undefined);
+      rememberGrant(host.serverId, grant ? { connection: cards, api: grant.api, account: grant.account } : undefined);
     }
   });
   const next = sources.flatMap(({ host, online, api, cards }) => {

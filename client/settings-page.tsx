@@ -1,12 +1,13 @@
 import { useHomeDirectory } from "./state/home-directory";
 import { UPDATE_INDICATOR_COLOR } from "./ui/update-indicator";
 import { useRpc } from "./debug/use-rpc";
-import { updateCheckRpc } from "../shared/update-check";
+import { hasUpdate, updateCheckRpc } from "../shared/update-check";
 import { hasAgentUpdate, type AgentUpdate } from "../shared/agent-updates";
 import { TimelineTranslationSettings } from "./translation/settings";
 import { clearTranslationSettingsTarget, translationSettingsTarget } from "./translation/navigation";
 import { useAgentUpdates } from "./agent-updates";
-import { recordPluginUpdate, useKnownPluginUpdate } from "./tasks/board/update-indicator";
+import { recordPluginUpdate } from "./tasks/board/update-indicator";
+import { subscribeBoardRole } from "./tasks/board/access";
 import { openTerminalRpc, updateCommand } from "../shared/open-terminal";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from "react-native";
@@ -612,42 +613,40 @@ function useInstalledFileOpenApps(): readonly FileOpenApp[] | null {
 function useVersionCheck(hostId: string) {
   const check = useRpc(updateCheckRpc);
   const [state, setState] = useState<Awaited<ReturnType<typeof check>> | { state: "starting" }>({ state: "idle" });
-  const started = useRef(false);
-  useEffect(() => {
-    let active = true;
-    void check({ action: "status" }).then((result) => {
-      if (!active || started.current) return;
+  const request = useRef(0);
+  const load = React.useCallback(async (action: "status" | "check" | "retry") => {
+    const id = ++request.current;
+    try {
+      let result = await check({ action: action === "retry" ? "status" : action });
+      if (id !== request.current) return;
+      if (action === "retry" && result.state !== "checking" && result.state !== "done") {
+        result = await check({ action: "check" });
+        if (id !== request.current) return;
+      }
       recordPluginUpdate(hostId, result);
       setState(result);
-    }).catch(() => { if (active && !started.current) setState({ state: "failed" }); });
-    return () => { active = false; };
+    } catch {
+      if (id === request.current) setState({ state: "failed" });
+    }
   }, [check, hostId]);
   useEffect(() => {
+    // The RPC checks daemon.manage independently of workspace access.
+    const recheck = () => {
+      setState({ state: "idle" });
+      void load("status");
+    };
+    recheck();
+    const unsubscribe = subscribeBoardRole(recheck);
+    return () => { request.current++; unsubscribe(); };
+  }, [load]);
+  useEffect(() => {
     if (state.state === "starting") return;
-    let active = true;
-    const timer = setTimeout(() => {
-      void check({ action: "status" }).then((result) => {
-        if (active) { recordPluginUpdate(hostId, result); setState(result); }
-      }).catch(() => { if (active) setState({ state: "failed" }); });
-    }, state.state === "checking" ? 2000 : 30_000);
-    return () => { active = false; clearTimeout(timer); };
-  }, [check, state, hostId]);
-  async function run() {
-    started.current = true;
+    const timer = setTimeout(() => void load("status"), state.state === "checking" ? 2000 : 30_000);
+    return () => clearTimeout(timer);
+  }, [load, state]);
+  function run() {
     setState({ state: "starting" });
-    try {
-      if (state.state === "failed") {
-        const previous = await check({ action: "status" });
-        if (previous.state === "checking" || previous.state === "done") {
-          recordPluginUpdate(hostId, previous);
-          return setState(previous);
-        }
-      }
-      const result = await check({ action: "check" });
-      recordPluginUpdate(hostId, result);
-      setState(result);
-    }
-    catch { setState({ state: "failed" }); }
+    return load(state.state === "failed" ? "retry" : "check");
   }
   return { state, run };
 }
@@ -774,13 +773,13 @@ function AgentVersionSection({ look, agents, host }: { look: PageLook; agents: R
   </View>;
 }
 
-function VersionSection({ look, language, version, performanceLog, autoUpdateCheck, native, agents, host, knownUpdate }: { look: PageLook; language: SupportedLocale; version: ReturnType<typeof useVersionCheck>; performanceLog: boolean; autoUpdateCheck: boolean; native: boolean; agents: ReturnType<typeof useAgentUpdates>; host: PluginSurfaceProps["host"]; knownUpdate: boolean }) {
+function VersionSection({ look, language, version, performanceLog, autoUpdateCheck, native, agents, host }: { look: PageLook; language: SupportedLocale; version: ReturnType<typeof useVersionCheck>; performanceLog: boolean; autoUpdateCheck: boolean; native: boolean; agents: ReturnType<typeof useAgentUpdates>; host: PluginSurfaceProps["host"] }) {
   const { state, run } = version;
   const { copied, copy } = useCopy();
   const openTerminal = useRpc(openTerminalRpc);
   const [terminalStatus, setTerminalStatus] = useState<"idle" | "opening" | "opened" | "unsupported" | "failed" | "copyFailed">("idle");
   const t = look.t;
-  const updateAvailable = knownUpdate;
+  const updateAvailable = state.state === "done" && !state.matches && hasUpdate(state);
   const orderUnknown = state.state === "done" && !state.matches && (state.versions.status === "unavailable" || state.versions.current === null || state.versions.latest === null || state.versions.currentBuild === null || state.versions.latestBuild === null);
   const command = state.state === "done" ? updateCommand() : "";
   async function goToUpdate() {
@@ -851,7 +850,6 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
   const [translationTarget] = useState(translationSettingsTarget);
   useEffect(() => { if (translationTarget) clearTranslationSettingsTarget(); }, [translationTarget]);
   const version = useVersionCheck(host.id);
-  const knownUpdate = useKnownPluginUpdate(host.id);
   const agents = useAgentUpdates(host.id);
   const updateAvailable = hasAgentUpdate(agents.state);
   // The settings screen reads (and, through the store, saves) the daemon
@@ -1580,7 +1578,7 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
 
       {tab === "display" && translationTarget ? <TimelineTranslationSettings look={look} /> : null}
       {tab === "version" ? (
-        <VersionSection key={host.id} look={look} language={activeUiLocale} version={version} performanceLog={preferences.performanceLog} autoUpdateCheck={preferences.autoUpdateCheck} native={native} agents={agents} host={host} knownUpdate={knownUpdate} />
+        <VersionSection key={host.id} look={look} language={activeUiLocale} version={version} performanceLog={preferences.performanceLog} autoUpdateCheck={preferences.autoUpdateCheck} native={native} agents={agents} host={host} />
       ) : tab === "tasks" ? (
         <TasksSettingsPanel look={look} theme={theme} side={side} hostId={host?.id} layout={{ compact, platform }} />
       ) : side ? (

@@ -18,8 +18,9 @@ function register(lastUsage: () => unknown, providers: Record<string, unknown> =
   let ended: TurnEnded | null = null;
   let started: TurnStarted | null = null;
   const handlers = new Map<string, (input: unknown, context: unknown) => Promise<unknown>>();
+  const getConfig = vi.fn(async () => ({ config: { providers } }));
   const server = {
-    paseo: { config: { get: async () => ({ config: { providers } }) } },
+    paseo: { config: { get: getConfig } },
     addHook(name: string, handler: TurnEnded & TurnStarted) {
       if (name === "agent.turn.after") ended = handler;
       if (name === "agent.turn.before") started = handler;
@@ -33,6 +34,7 @@ function register(lastUsage: () => unknown, providers: Record<string, unknown> =
   const refetch = vi.fn(async (): Promise<{ entries: Array<{ turnId: string; item: unknown }>; error: null }> => ({ entries: [], error: null }));
   const paseo = { agents: { ref: () => ({ refresh, timeline: { refetch } }) } };
   return {
+    getConfig,
     refresh,
     refetch,
     start: (turnId: string | null, at: number, agentId = "agent-a") => {
@@ -284,6 +286,16 @@ describe("turn errors", () => {
       { agentId: "agent-a", startedAt: 2000, endedAt: 2500, error: limit },
       { agentId: "agent-b", endedAt: 3000, error: "You've hit your usage limit." },
     ]);
+  });
+
+  it("restores the Claude family for a recorded failure after configuration recovers", async () => {
+    const server = register(() => undefined, { work: { extends: "claude" } });
+    server.getConfig.mockRejectedValueOnce(new Error("offline"));
+    const error = "API Error: 529 Overloaded";
+    await server.end("failed", "failed", 1000, "agent-a", { provider: "work", error });
+    server.refresh.mockResolvedValue({ agent: { provider: "work" } });
+    expect((await server.last(["agent-a"])).turns).toEqual([{ agentId: "agent-a", endedAt: 1000, claudeInstance: true, error }]);
+    expect(server.refetch).not.toHaveBeenCalled();
   });
 
   it("recognizes a named Claude limit at turn end and when recovering a cold turn", async () => {
