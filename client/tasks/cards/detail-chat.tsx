@@ -12,7 +12,7 @@ import { hoverFill } from "../hover-fill";
 import { SafeInset } from "../../ui/safe-inset";
 import { androidContentBottomPad, useSafeInsets } from "../../details/shell/safe-area";
 import { HOST_FONT as F, TaskText as Text } from "../typography";
-import { openOnHost, type TaskCard, type TaskHost } from "../model";
+import { openOnHost, parentOpensInPaseo, type TaskCard, type TaskHost } from "../model";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { BoardTips, tipProps } from "./card-hints";
 import type { TaskTokens } from "./tokens";
@@ -20,8 +20,28 @@ import { SidebarFileBleed, SidebarFileBleedContext, SidebarFilePanel } from "../
 
 const sidebarPreview = { dataSet: { bcdetailchat: "" } } as unknown as ViewProps;
 
+type ProviderSubagentChatProps = {
+  parentAgentId: string;
+  subagentId: string;
+  hostId?: string;
+  testID?: string;
+};
+
+type ProviderSubagentChatComponent = React.ComponentType<ProviderSubagentChatProps>;
+
+function providerSubagentChatComponent(): ProviderSubagentChatComponent | undefined {
+  try {
+    if (!("ProviderSubagentChat" in ui)) return undefined;
+    const candidate = (ui as unknown as { ProviderSubagentChat?: unknown }).ProviderSubagentChat;
+    return typeof candidate === "function" ? (candidate as ProviderSubagentChatComponent) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function chatTarget(card: TaskCard, boardHost?: string) {
-  if (!boardHost || card.archived || card.subagent || card.host?.online === false) return;
+  if (!boardHost || card.archived || card.host?.online === false) return;
+  if (card.subagent && (!card.parent?.id || !providerSubagentChatComponent())) return;
   return card.host?.id ?? boardHost;
 }
 
@@ -88,13 +108,22 @@ export function DetailChat(props: {
 }) {
   const pageRef = useRef<View>(null);
   const { card, tokens, zh, onBack, phone, hostId } = props;
+  const subagentChat = card.subagent ? providerSubagentChatComponent() : undefined;
+  const SubagentChat = subagentChat && card.parent?.id ? subagentChat : undefined;
   const open = () => {
     onBack();
     openOnHost(card.id, card, props.onOpen);
   };
-  const openInTab = props.onOpen ? { label: zh ? "打开对话" : "Open conversation", onPress: open } : undefined;
-  // Patched hosts also render this action inside the composer.
-  const composer = canWriteBoard(card.host) ? { controls: "all", openInTab } as const : false;
+  const canOpen = !!props.onOpen && (!card.subagent || parentOpensInPaseo(card));
+  const openInTab = canOpen
+    ? {
+        label: card.subagent ? (zh ? "打开父任务" : "Open parent") : (zh ? "打开对话" : "Open conversation"),
+        shortLabel: card.subagent ? (zh ? "打开父任务" : "Open parent") : (zh ? "打开对话" : "Open"),
+        onPress: open,
+      }
+    : undefined;
+  // Patched hosts also render this action inside the composer. Provider subagents are read-only.
+  const composer = !card.subagent && canWriteBoard(card.host) ? { controls: "all", openInTab } as const : false;
   const selection = composer ? selectionWithComposer : selectionWithoutComposer;
   const rootProps = phone
     ? surfaceProps(pluginRoot, selection)
@@ -103,6 +132,9 @@ export function DetailChat(props: {
   // The board's own panel sits underneath this preview inside a modal, a board
   // sheet or a floating sidebar: its links open a drawer of their own on top.
   const ownDrawer = phone || !bleed || bleed.inPlace === true;
+  const panelTaskId = card.subagent && card.parent?.id
+    ? `${hostId}\u0000${card.id}\u0000sub\u0000${card.parent.id}`
+    : `${hostId}\u0000${card.id}`;
   const content = (
     <View {...rootProps} ref={pageRef} testID="detail-chat-page" style={{ flex: 1, minHeight: 0, backgroundColor: phone ? tokens.card.background : undefined }}>
       <View style={{ flexDirection: "row", alignItems: "center", zIndex: 1, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
@@ -110,7 +142,7 @@ export function DetailChat(props: {
           testID="detail-chat-back" tokens={tokens} onPress={onBack} />
         <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: tokens.foreground, fontSize: F.base, fontWeight: "600" }}>{card.title}</Text>
         {openInTab && (
-          <ChatLink external label={zh ? openInTab.label : "Open"} tip={openInTab.label} shortcut={!phone && Platform.OS === "web" ? "O" : undefined}
+          <ChatLink external label={openInTab.shortLabel} tip={openInTab.label} shortcut={!phone && Platform.OS === "web" ? "O" : undefined}
             testID="detail-chat-open-tab" tokens={tokens} onPress={open} />
         )}
         {props.onClose && (
@@ -122,14 +154,18 @@ export function DetailChat(props: {
         )}
       </View>
       <NoComposerContext.Provider value={!composer}>
-        <ui.AgentChat hostId={hostId} agentId={card.id} testID="detail-chat" composer={composer} />
+        {SubagentChat && card.parent?.id ? (
+          <SubagentChat hostId={hostId} parentAgentId={card.parent.id} subagentId={card.id} testID="detail-chat" />
+        ) : (
+          <ui.AgentChat hostId={hostId} agentId={card.id} testID="detail-chat" composer={composer} />
+        )}
       </NoComposerContext.Provider>
       {/* The compact modal lives outside the board’s tip layer. */}
       {phone && Platform.OS === "web" ? <BoardTips root={pageRef} theme={props.theme} color={tokens.foreground} /> : null}
     </View>
   );
   const framed = ownDrawer
-    ? <SidebarFileBleed insets={{ left: 0, right: 0 }}><SidebarFilePanel taskId={`${hostId}\u0000${card.id}`}>{content}</SidebarFilePanel></SidebarFileBleed>
+    ? <SidebarFileBleed insets={{ left: 0, right: 0 }}><SidebarFilePanel taskId={panelTaskId}>{content}</SidebarFilePanel></SidebarFileBleed>
     : content;
   if (!phone) return framed;
   const backKey = Platform.OS === "web" ? {

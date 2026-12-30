@@ -419,7 +419,7 @@ export function useDetailReads(board: BoardController, card: TaskCard | undefine
       version: subagent ? `${subagent.status}|${subagent.timing.updatedAt}` : "",
     },
     // Read by this plugin's server, which knows its own host's agents only.
-    subagent !== undefined && !remoteCard(subagent),
+    board.visible && !preview && subagent !== undefined && !remoteCard(subagent),
   );
   const asking = shown && agent.lane === "needs_input" && agent.permission?.kind === "question" ? agent.permission : null;
   const questionRead = useQuestionContext(paseo, agent?.id ?? "", asking);
