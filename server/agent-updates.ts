@@ -192,14 +192,16 @@ function releasePackage(provider: string, current: string | null): string | null
 }
 
 export function createAgentUpdateCheck(deps: { fetchVersion: typeof fetch; identify: typeof identifyInstallation; customSource?: typeof customReleasePackage; serverVersion?: typeof openCodeServerVersion; officialAgy?: typeof officialAntigravity; agyLatest?: (fetchVersion: typeof fetch) => Promise<string> } = { fetchVersion: fetch, identify: identifyInstallation }) {
-  let state: AgentUpdates = { state: "idle", entries: [], error: null };
+  let state: AgentUpdates["state"] = "idle";
+  let rows = new Map<string, AgentUpdate | undefined>();
   let lastAttempt = 0;
-  function fail() { state = { ...state, state: "failed", error: "snapshot_failed" }; }
+  function fail() { state = "failed"; }
   async function run(paseo: Pick<PaseoApi, "providers" | "config">) {
     const snapshot = await paseo.providers.snapshot();
     const entries = snapshot.entries.filter((entry) => entry.enabled);
     if (!entries.length) {
-      state = { state: "done", entries: [], error: null };
+      rows.clear();
+      state = "done";
       return;
     }
     // Paseo 0.23 closes the caller's client when the initiating RPC returns.
@@ -214,10 +216,16 @@ export function createAgentUpdateCheck(deps: { fetchVersion: typeof fetch; ident
     });
     const diagnostics = entries.map(async (entry) => paseo.providers.diagnostic(entry.provider));
     const reads = Promise.allSettled([providers, ...diagnostics]);
-    state = { state: "checking", entries: state.entries.filter((row) => entries.some((entry) => entry.provider === row.provider)), error: null };
-    // Publish each completed row independently of slow or failing providers.
+    // Keep the previous order until the first result, then use snapshot order
+    // regardless of completion order. Empty slots are invisible to readers.
+    const ordered = new Map(entries.map(({ provider }) => [provider, rows.get(provider)]));
+    for (const id of rows.keys()) if (!ordered.has(id)) rows.delete(id);
+    function publish(row: AgentUpdate) {
+      ordered.set(row.provider, row);
+      rows = ordered;
+    }
     const checks = entries.map(async (entry, index) => {
-      const result: AgentUpdate = { provider: entry.provider, label: entry.label ?? entry.provider, executable: null, current: null, latest: null, method: "unknown", status: "unknown", issue: null, command: null, updateAvailable: state.entries.find((row) => row.provider === entry.provider)?.updateAvailable ?? false };
+      const result: AgentUpdate = { provider: entry.provider, label: entry.label ?? entry.provider, executable: null, current: null, latest: null, method: "unknown", status: "unknown", issue: null, command: null, updateAvailable: rows.get(entry.provider)?.updateAvailable ?? false };
       let stage: "diagnostic_failed" | "config_failed" | "latest_fetch_failed" = "diagnostic_failed";
       try {
         const diagnostic = await diagnostics[index]!;
@@ -250,7 +258,7 @@ export function createAgentUpdateCheck(deps: { fetchVersion: typeof fetch; ident
           result.latest = await (deps.agyLatest ?? antigravityLatest)(deps.fetchVersion);
           result.updateAvailable = isNewerVersion(result.current, result.latest, 0, 0);
           result.status = result.updateAvailable ? "available" : "current";
-          state = { ...state, entries: [...state.entries.filter((row) => row.provider !== result.provider), result].sort((a, b) => entries.findIndex((entry) => entry.provider === a.provider) - entries.findIndex((entry) => entry.provider === b.provider)) };
+          publish(result);
           return;
         }
         let parentPackage = entry.source === "custom" ? null : releasePackage(entry.provider, result.current);
@@ -302,17 +310,17 @@ export function createAgentUpdateCheck(deps: { fetchVersion: typeof fetch; ident
         result.status = "error";
         result.issue = stage;
       }
-      state = { ...state, entries: [...state.entries.filter((row) => row.provider !== result.provider), result].sort((a, b) => entries.findIndex((entry) => entry.provider === a.provider) - entries.findIndex((entry) => entry.provider === b.provider)) };
+      publish(result);
     });
-    void Promise.all(checks).then(() => { state = { ...state, state: "done" }; }, fail);
+    void Promise.all(checks).then(() => { state = "done"; }, fail);
     await reads;
   }
   return async (action: "check" | "status", paseo: Pick<PaseoApi, "providers" | "config">, automatic = false): Promise<AgentUpdates> => {
-    if (state.state !== "checking" && (action === "check" || (automatic && Date.now() - lastAttempt >= 24 * 60 * 60 * 1000))) {
+    if (state !== "checking" && (action === "check" || (automatic && Date.now() - lastAttempt >= 24 * 60 * 60 * 1000))) {
       lastAttempt = Date.now();
-      state = { ...state, state: "checking", error: null };
+      state = "checking";
       await run(paseo).catch(fail);
     }
-    return state;
+    return { state, entries: [...rows.values()].filter(row => row !== undefined), error: state === "failed" ? "snapshot_failed" : null };
   };
 }

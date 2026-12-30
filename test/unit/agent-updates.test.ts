@@ -230,6 +230,83 @@ it("compares the server version when the diagnostic only supplies its address", 
 });
 
 describe("host-scoped agent checks", () => {
+  // 3e6980bcc: the initiating RPC owns all diagnostic reads, even the slowest one.
+  it("publishes immutable ordered snapshots under every completion order and one failed read", async () => {
+    const ids = ["codex", "gemini", "claude"];
+    for (const direction of [ids, [...ids].reverse()]) for (let i = 0; i < ids.length; i++) {
+      const order = direction.slice(i).concat(direction.slice(0, i));
+      const enabled = ids.map(id => entry(id));
+      const paseo = api([...enabled, entry("unused", false)]);
+      const release = new Map<string, () => void>();
+      vi.mocked(paseo.providers.diagnostic).mockImplementation(id => new Promise((resolve, reject) => {
+        release.set(id, () => id === "gemini" ? reject(new Error("synthetic failure")) :
+          resolve({ diagnostic: diagnostic("/opt/" + id, "1.0.0") } as never));
+      }));
+      const check = createAgentUpdateCheck({ fetchVersion, identify });
+      const returned = vi.fn();
+      const request = Promise.resolve(check("check", paseo)).then(returned);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect([...release.keys()]).toEqual(ids);
+      const previous = [];
+      for (const id of order) {
+        expect(returned).not.toHaveBeenCalled();
+        release.get(id)!();
+        release.delete(id);
+        await new Promise<void>(resolve => setImmediate(resolve));
+        const partial = await check("status", paseo);
+        const visible = ids.filter(key => !release.has(key));
+        expect(partial.entries.map(row => row.provider)).toEqual(visible);
+        previous.push({ partial, visible });
+      }
+      await request;
+      const result = await finish(check, paseo);
+      expect(result.entries.map(row => row.status)).toEqual(["available", "error", "available"]);
+      vi.mocked(paseo.providers.snapshot).mockResolvedValueOnce({ entries: [enabled[2], enabled[0]] } as never);
+      const retry = check("check", paseo);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect((await check("status", paseo)).entries.map(row => row.provider)).toEqual(["codex", "claude"]);
+      release.get("claude")!();
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect((await check("status", paseo)).entries.map(row => row.provider)).toEqual(["claude", "codex"]);
+      release.get("codex")!();
+      await retry;
+      const next = await finish(check, paseo);
+      expect(next.entries.map(row => [row.provider, row.updateAvailable])).toEqual([["claude", true], ["codex", true]]);
+      for (const { partial, visible } of previous) expect(partial.entries.map(row => row.provider)).toEqual(visible);
+    }
+  });
+
+  // 0e0ec2605 and a2cb326b1: the selected service is authoritative for both package families.
+  it.each(["default", "overridden"])("checks discovered OpenCode versions under %s local command settings", async mode => {
+    for (const major of [1, 2]) for (const patch of [0, 1, 2]) {
+      const paseo = api([entry("opencode")], async () => ({ diagnostic: "OpenCode server: http://127.0.0.1:49374" }));
+      if (mode === "overridden") vi.mocked(paseo.config.get).mockResolvedValue({ config: { providers: { opencode: { command: ["/opt/opencode"] } } } } as never);
+      const current = major + ".1." + patch;
+      const latest = major + ".1.1";
+      const check = createAgentUpdateCheck({ identify, serverVersion: async () => current, fetchVersion: async () => new Response(JSON.stringify({ latest })) });
+      await check("check", paseo);
+      expect((await finish(check, paseo)).entries[0]).toMatchObject({
+        current, latest, status: patch < 1 ? "available" : "current", updateAvailable: patch < 1,
+        releasePackage: major === 1 ? "opencode-ai" : "@opencode/cli",
+      });
+    }
+  });
+
+  // f5e1c9926: ancestry supplies a reference only. Adding aliases cannot verify a release.
+  it("keeps an inherited release unverified at every alias depth", async () => {
+    for (const parent of ["codex", "claude"]) for (const depth of [1, 2, 5, 16]) {
+      const providers = Object.fromEntries(Array.from({ length: depth }, (_, i) =>
+        ["alias-" + i, { extends: i + 1 === depth ? parent : "alias-" + (i + 1) }]));
+      const paseo = api([entry("alias-0", true, "custom")]);
+      vi.mocked(paseo.config.get).mockResolvedValue({ config: { providers } } as never);
+      const check = createAgentUpdateCheck({ fetchVersion, identify, customSource: async () => null });
+      await check("check", paseo);
+      expect((await finish(check, paseo)).entries[0]).toMatchObject({
+        current: "1.0.0", latest: "1.2.0", status: "reference", command: null, updateAvailable: false,
+      });
+    }
+  });
+
   it("checks only enabled snapshot providers, coalesces calls and reports actual diagnostic binary", async () => {
     const paseo = api([entry("codex"), entry("gemini", false)]);
     const check = createAgentUpdateCheck({ fetchVersion, identify });
@@ -318,6 +395,19 @@ describe("host-scoped agent checks", () => {
     check("status", paseo, true);
     expect(paseo.providers.snapshot).toHaveBeenCalledOnce();
   });
+});
+
+// c3a117b99, 725b9da6b and 2514df98e: stable channels report the public version, once.
+it.each(["grok stable", "opencode", "grok unified"])("extracts exactly one public version across %s diagnostics", format => {
+  for (const major of [0, 1, 23]) for (const patch of [0, 9, 10, 1234]) {
+    const version = major + ".1." + patch;
+    const raw = format === "opencode" ? "opencode v" + version : format === "grok stable"
+      ? "grok " + version + " (abcdef1) [stable]" : "grok 0.2.3 (abcdef1, public " + version + ") [unified]";
+    const output = diagnostic("/opt/cli", raw);
+    expect(parseAgentDiagnostic(output).current).toBe(version);
+    expect(parseAgentDiagnostic(output + "\n  Version: " + raw).current).toBeNull();
+    expect(parseAgentDiagnostic(output + "-beta").current).toBeNull();
+  }
 });
 
 it("does not guess version or executable from ambiguous diagnostics", () => {
