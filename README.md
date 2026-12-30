@@ -29,39 +29,27 @@ The timeline film follows one turn on iPhone from its plan to the reply, steps t
 
 > Both the Paseo app and daemon require version `>=0.20.0`. Run `paseo plugin install roundreddot/better-paseo` to install the reviewed marketplace release. This README describes the `main` branch, and the marketplace release may lag behind it. See [Installation Guide](docs/install.md) for marketplace updates and Git branch tracking.
 
-## What’s new in 1.11.0
+## What’s new in 1.12.0
 
-Read a full conversation, quote a reply and follow up without leaving the Tasks board. Empty lanes can now fold away to make room for active tasks.
+Reduced stutter on Android and iOS when scrolling up through long chats, back down to the latest message or through task lanes.
 
-Before updating, make sure both the Paseo app and daemon are on **0.20.0 or later**. The board imports your existing preferences the first time you open it.
+- **Performance** · Simulated iOS scrolling triggered 91.7% fewer settings reads. In a 500-card board benchmark, title filtering took 32.8% less computation time.
+- Choose Traditional Chinese, Japanese or Korean, or follow Paseo’s language.
+- Stop remote tasks from the board. Shared boards now track permission changes and handle stale or disappearing cards more reliably.
+- Desktop sidebars can open wider. Quotes stay in the current pane, and Paseo 0.23 opens web links beside the main chat.
+- Antigravity quota failures move to Review. Questions remain visible in compact mode, and multiline answer fields can be resized.
+- Open illustrated release notes from desktop board notifications.
 
-### Reply from the task sidebar
+### Link and shortcut fixes
 
-In task details, choose **View full conversation** next to **Open**. Type your reply in the Paseo composer at the bottom. Opening the full conversation may mark the task as read.
+- Long-press a web link in a reply on mobile to copy its address. ([#153](https://github.com/RoundRedDot/better-paseo/pull/153) BY [@bowenshi-ai](https://github.com/bowenshi-ai))
+- Select an image path on a remote host to preview it in the client. ([#156](https://github.com/RoundRedDot/better-paseo/pull/156) BY [@yJader](https://github.com/yJader))
+- Workspace video links open in Paseo’s file panel. ([#157](https://github.com/RoundRedDot/better-paseo/pull/157) BY [@cmjang](https://github.com/cmjang))
+- Markdown reference links now work when the definition is in a different block. ([#155](https://github.com/RoundRedDot/better-paseo/pull/155) BY [@akashiceth](https://github.com/akashiceth))
+- With block details off, file links open in the system’s default app. ([#161](https://github.com/RoundRedDot/better-paseo/pull/161) BY [@LeaWron](https://github.com/LeaWron))
+- Board shortcuts no longer fire while a chat control or input has focus. ([#165](https://github.com/RoundRedDot/better-paseo/pull/165) BY [@lawzava](https://github.com/lawzava))
 
-On desktop and web, quote a whole reply or select a passage and choose **Add to chat**. Press **O** to open the conversation in a tab.
-
-### Continue on a phone or tablet
-
-Tap a task card, then **View full conversation** to reply from the composer at the bottom. When task details appear in a bottom sheet, it opens at its maximum height over the toolbar. Tap the close button in the header or the shaded area outside the sheet to return to the board.
-
-### Fold empty lanes automatically
-
-Turn on **Auto-collapse empty lanes** in the board toolbar. Empty lanes shrink to narrow strips and reopen when a task arrives. If you reopen a lane manually and it stays empty for 5 seconds, it folds again. This setting is off by default and applies to each device separately.
-
-### Messages and files
-
-- Hover over or tap a Feishu @mention with an avatar to see the contact card and open a chat in Feishu. The task host loads the avatar and profile.
-- Review the original options alongside your submitted answers to Codex async questions.
-- Switch translation on or off separately in the raw and rendered views of agent status notifications and reply previews.
-- Markdown now recognizes absolute local paths even when invisible characters precede them.
-- Inline link icons sit more evenly alongside text on Android. Links to the Alibaba Cloud Help Center now have their own icon.
-
-### Interface refinements
-
-- Reduced the extra space below the composer in iOS conversation previews and thinned the borders of task card buttons on phones.
-- The two open buttons in task details now have matching borders. The chat header also labels the action to open the conversation.
-- Narrow cards keep the pending request count visible even when permission requests contain long paths.
+Requires Paseo app and daemon 0.20.0 or later.
 
 ## Highlights
 

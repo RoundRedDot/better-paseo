@@ -10,6 +10,8 @@ Read streaming Markdown with syntax highlighting, open hover previews or block d
 
 The plugin interface supports English, Simplified Chinese, Traditional Chinese, Japanese and Korean, following Paseo's language by default. Agent messages keep their original text until you translate them on demand.
 
+Better Paseo 1.12.0 reduces scroll stutter in long chats and task lanes on mobile. You can stop remote tasks from the board, choose Traditional Chinese, Japanese or Korean in settings, and open web links beside the main chat on Paseo 0.23 desktop.
+
 ## Setup and settings
 
 The Paseo app and daemon both require version 0.20.0 or later.
