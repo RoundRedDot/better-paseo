@@ -1161,7 +1161,17 @@ const PhoneLane = memo(function PhoneLane(props: {
         if (restoring) setRestoring(false);
         updateEdges(contentOffset.y, contentSize.height, layoutMeasurement.height);
       }}
-      scrollEventThrottle={16}
+      onScrollEndDrag={(event) => {
+        const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+        if (isNative()) rememberPhoneLaneOffset(board.hostId, lane.id, contentOffset.y);
+        updateEdges(contentOffset.y, contentSize.height, layoutMeasurement.height);
+      }}
+      onMomentumScrollEnd={(event) => {
+        const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+        if (isNative()) rememberPhoneLaneOffset(board.hostId, lane.id, contentOffset.y);
+        updateEdges(contentOffset.y, contentSize.height, layoutMeasurement.height);
+      }}
+      scrollEventThrottle={isNative() ? 64 : 16}
       refreshing={refreshing}
       refreshControl={Platform.OS === "android" ? (
         <RefreshControl
@@ -1182,9 +1192,10 @@ const PhoneLane = memo(function PhoneLane(props: {
       renderItem={renderItem}
       ItemSeparatorComponent={Separator}
       contentContainerStyle={{ paddingTop: 12, paddingHorizontal: 12, paddingBottom: endSpace }}
-      initialNumToRender={6}
-      maxToRenderPerBatch={6}
-      windowSize={7}
+      initialNumToRender={props.active === false ? 4 : 6}
+      maxToRenderPerBatch={isNative() ? (props.active === false ? 2 : 3) : 6}
+      updateCellsBatchingPeriod={isNative() ? 30 : 50}
+      windowSize={isNative() && props.active === false ? 3 : 7}
       onScrollToIndexFailed={({ index, averageItemLength, highestMeasuredFrameIndex }) => {
         if (scrollTimer.current !== null) clearTimeout(scrollTimer.current);
         scrollTimer.current = null;

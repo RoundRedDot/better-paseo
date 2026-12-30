@@ -71,7 +71,7 @@ import { defaultToolExpanded, toolDisclosureKey } from "./tools/disclosure";
 import { PathContext, useAgentPathContext } from "./ui/path-text";
 import { probeCard, textItemKey } from "./debug/perf";
 import { SelectionTranslationScope } from "./translation/ui";
-import { inlineTranslationLoading, inlineTranslationStreaming, inlineTranslationText, InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "./translation/inline";
+import { inlineTranslationLoading, inlineTranslationStreaming, inlineTranslationText, InlineTranslation, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "./translation/inline";
 import { replyTranslationKey, useReplyTranslationPending } from "./translation/reply-pending";
 import { useWholeReplyTranslation, useWholeReplyTranslationPending, useWholeReplyTranslationVisible } from "./translation/reply-whole";
 import {
@@ -252,10 +252,6 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
   // renders (opening, closing, a new member), before the frame is drawn.
   const membersBelow = hostStacks || group === null ? 0 : group.length - 1;
   const [rowHeight, setRowHeight] = useState(0);
-  useLayoutEffect(() => {
-    // Whole points: a native height can alternate by a fraction between layouts.
-    if (membersBelow > 0) setRowHeight(Math.floor(viewBox(rootRef.current)?.height ?? 0));
-  });
 
   // The daemon side owns the shell, so revealing a file is one RPC. Paths
   // arrive absolute (PathText resolves them); errors are shown in a toast.
@@ -291,6 +287,10 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
     disclosureKey,
     defaultToolExpanded(groupFailed ? { ...view, status: "failed" } : view, preferences.toolDetail),
   );
+  useLayoutEffect(() => {
+    // Whole points: a native height can alternate by a fraction between layouts.
+    if (membersBelow > 0) setRowHeight(Math.floor(viewBox(rootRef.current)?.height ?? 0));
+  }, [membersBelow, group, expanded]);
 
   // Only a read or write of an image that is open, or has been previewed or
   // long-pressed for the viewer, asks the daemon for bytes; the hook itself refuses every other path, so a
@@ -711,15 +711,15 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const translateSlot = useMemo(() => (enabled && (!actionBelow || state.active) ? <View testID="reply-translation-slot" {...focusProps}
     style={[{ opacity: showTranslateSlot ? 1 : 0 }, actionBelow ? { alignSelf: "flex-end", marginRight: -gutter } : !actionInProse && { position: "absolute", right: warningCard ? WARNING_ACTION_INSET : 0, top }]}
     pointerEvents={showTranslateSlot ? "auto" : "none"}>
-    <InlineTranslateButton state={state} theme={theme} testID="reply-translate" timeline alignRight={!warningCard}
+    <InlineTranslateButtonWithTokens state={state} tokens={given} testID="reply-translate" timeline alignRight={!warningCard}
       size={warningCard ? timelineActionSize : REPLY_TRANSLATE_GUTTER} />
-  </View> : null), [enabled, actionBelow, state.active, state.view?.status, state.toggle, focusProps, showTranslateSlot, gutter, actionInProse, warningCard, top, theme]);
+  </View> : null), [enabled, actionBelow, state.active, state.view?.status, state.toggle, focusProps, showTranslateSlot, gutter, actionInProse, warningCard, top, given]);
   // The slot is positioned in the content's own box, so a status notice above
   // the content does not shift it, and that box spans the gutter so the slot
   // lands beside the text instead of over its last column.
   return <View ref={rootRef} onPointerEnter={hoverProps.onHoverIn} onPointerLeave={hoverProps.onHoverOut}
     style={{ position: "relative", marginTop: hasReplyBoundary ? REPLY_BOUNDARY_GAP - HOST_ITEM_GAP : undefined }}>
-    <View style={{ paddingRight: gutter }}><InlineTranslationNotice state={state} theme={theme} /></View>
+    <View style={{ paddingRight: gutter }}><InlineTranslationNoticeWithTokens state={state} tokens={given} /></View>
     <View style={{ position: "relative", paddingRight: gutter }}>
       {/* The block the open menu acts on, tinted as a double-tapped block is on a phone. */}
       {menuTarget === "block" ? <View pointerEvents="none" testID="reply-block-menu-highlight"

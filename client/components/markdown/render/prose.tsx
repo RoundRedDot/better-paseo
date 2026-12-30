@@ -184,7 +184,27 @@ export function NativeProseGroup({ context, tokens, inQuote = false }: {
     blockTokens={tokens} gap={inQuote ? space.xs : context.metrics.blockGap} />;
 }
 
+// Cache native markdownStyle per (MarkdownStyles, style object, gap, unordered)
+// so scrolling iOS replies reuses flattened styles and processed colors in O(1).
+const nativeStyleCache = new WeakMap<object, WeakMap<object, Map<string, ReturnType<typeof buildNativeStyle>>>>();
+
 function nativeStyle(style: TextProps["style"], context: RenderContext, gap = 0, unordered = false) {
+  if (style && typeof style === "object" && !Array.isArray(style)) {
+    let byStyle = nativeStyleCache.get(context.styles);
+    let byKey = byStyle?.get(style);
+    const cacheKey = `${gap}|${unordered ? 1 : 0}|${context.variant}|${context.tokens.codePath}`;
+    const cached = byKey?.get(cacheKey);
+    if (cached) return cached;
+    const built = buildNativeStyle(style, context, gap, unordered);
+    if (!byStyle) nativeStyleCache.set(context.styles, byStyle = new WeakMap());
+    if (!byKey) byStyle.set(style, byKey = new Map());
+    byKey.set(cacheKey, built);
+    return built;
+  }
+  return buildNativeStyle(style, context, gap, unordered);
+}
+
+function buildNativeStyle(style: TextProps["style"], context: RenderContext, gap = 0, unordered = false) {
   const base = StyleSheet.flatten(style) ?? {};
   const { styles, tokens, metrics } = context;
   const faviconSize = linkFaviconSize(metrics.bodySize);

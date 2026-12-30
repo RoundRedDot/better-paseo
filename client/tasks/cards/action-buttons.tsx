@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Platform, View, useWindowDimensions } from "react-native";
+import { Platform, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { TaskText as Text, HOST_FONT as F, useTasksFontScale, taskControlHeight } from "../typography";
+import { TaskText as Text, HOST_FONT as F, useSystemFontScale, useTasksFontScale, taskControlHeight } from "../typography";
 import { useHover } from "../../ui/use-hover";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { openOptionExpansion, optionTextClipped } from "../../web";
@@ -86,7 +86,7 @@ export function CardButton(props: {
   const baseHeight = compact ? COMPACT_CARD_BUTTON_HEIGHT : cardButtonHeight();
   const height = taskControlHeight(baseHeight, scale);
   const hasIcon = !!props.icon || props.glyph !== undefined || props.busy || answer || props.arrow;
-  const fit = useActionFit(props.label, `${scale}|${useWindowDimensions().fontScale}`, baseHeight, 2 * (compact ? 12 : 10) + (hasIcon ? size + 4 : 0) + 1, forcedSquare, kind === "primary", props.labelOnly, props.wrapLabel);
+  const fit = useActionFit(props.label, `${scale}|${useSystemFontScale()}`, baseHeight, 2 * (compact ? 12 : 10) + (hasIcon ? size + 4 : 0) + 1, forcedSquare, kind === "primary", props.labelOnly, props.wrapLabel);
   const square = fit.iconOnly;
   const wrap = props.wrapLabel === true;
   return (

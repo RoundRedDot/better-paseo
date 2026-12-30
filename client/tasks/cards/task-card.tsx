@@ -2,10 +2,10 @@ import { canWriteBoard, ownsBoard } from "../board/access";
 import { performanceLog } from "../../debug/metrics";
 import { useHomeDirectory } from "../../state/home-directory";
 import React, { memo, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewProps, type ViewStyle } from "react-native";
+import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewProps, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { TaskText as Text, HOST_LINE, HOST_FONT as F, laneTitle, TASK_MONO, useTasksFontScale, taskControlHeight } from "../typography";
+import { TaskText as Text, HOST_LINE, HOST_FONT as F, laneTitle, TASK_MONO, useSystemFontScale, useTasksFontScale, taskControlHeight } from "../typography";
 import { densityOf, labelLimitCount, type CardSettings } from "../../../shared/tasks-settings";
 import { useHover } from "../../ui/use-hover";
 import { hoverFill } from "../hover-fill";
@@ -713,7 +713,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     : opened;
   const { card, fields, compact, theme } = props;
   const scale = useTasksFontScale();
-  const fontScale = useWindowDimensions().fontScale;
+  const fontScale = useSystemFontScale();
   const tokens = taskTokens(theme);
   const look = tokens.card;
   const preferred = useTasksLanguage();
@@ -781,8 +781,10 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     onOverlayChange(true);
     return () => onOverlayChange(false);
   }, [overlayOpen, onOverlayChange]);
-  // The meta row's widths while a context ring shares it: the row, its text, and the archived tag.
-  const [metaFit, setMetaFit] = useState({ row: 0, text: 0, tag: 0 });
+  // The meta row's widths while a context ring shares it: kept in a ref so
+  // only flipping the clipped-fade boolean re-renders the card on mount.
+  const metaFitRef = useRef({ row: 0, text: 0, tag: 0 });
+  const [, setMetaCutState] = useState(false);
   // Right click and tablet long press keep their window point.
   // Opened for one task occurrence (`menuKey`): a host switch or provider retry under the same id closes it.
   const menuKey = (target: TaskCard) => target.subagent ? `${taskKey(target)}\u0000${target.parent?.id ?? ""}\u0000${target.timing.updatedAt}` : taskKey(target);
@@ -1032,15 +1034,22 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // an ellipsis: clipped, with the fade only once the text no longer fits.
   const metaRing = hasMeta && !ringInPill ? ringFor(m.metaLine, historyTip !== null) : null;
   const clip = metaRing !== null;
-  const fit = (key: keyof typeof metaFit) =>
+  const tagSpace = shownParentTag !== null ? metaFitRef.current.tag + ARCHIVED_TAG_GAP : 0;
+  const metaCut = clip && metaFitRef.current.row > 0 && metaFitRef.current.text + tagSpace >= metaFitRef.current.row - 0.5;
+  const metaClipRef = useRef({ clip, hasTag: shownParentTag !== null, cut: metaCut });
+  metaClipRef.current = { clip, hasTag: shownParentTag !== null, cut: metaCut };
+  const fit = (key: "row" | "text" | "tag") =>
     clip
       ? (event: LayoutChangeEvent) => {
           const width = event.nativeEvent.layout.width;
-          setMetaFit((was) => (was[key] === width ? was : { ...was, [key]: width }));
+          if (metaFitRef.current[key] === width) return;
+          metaFitRef.current[key] = width;
+          const state = metaClipRef.current;
+          const nextTagSpace = state.hasTag ? metaFitRef.current.tag + ARCHIVED_TAG_GAP : 0;
+          const nextCut = state.clip && metaFitRef.current.row > 0 && metaFitRef.current.text + nextTagSpace >= metaFitRef.current.row - 0.5;
+          if (nextCut !== state.cut) setMetaCutState(nextCut);
         }
       : undefined;
-  const tagSpace = shownParentTag !== null ? metaFit.tag + ARCHIVED_TAG_GAP : 0;
-  const metaCut = clip && metaFit.row > 0 && metaFit.text + tagSpace >= metaFit.row - 0.5;
   const clipText = clip ? CLIP_TEXT : null;
   // A pill that copies takes the touch, so it carries the card's long press too.
   const longPress = compact || TOUCH ? (event: GestureResponderEvent) => {
@@ -2478,7 +2487,7 @@ function ReadControl(props: {
   const height = taskControlHeight(baseHeight, scale);
   const label = strings.markRead;
   const iconSize = compact ? 14 : 13;
-  const fit = useActionFit(label, `${scale}|${useWindowDimensions().fontScale}`, baseHeight, 2 * (compact ? 12 : 10) + iconSize + 4);
+  const fit = useActionFit(label, `${scale}|${useSystemFontScale()}`, baseHeight, 2 * (compact ? 12 : 10) + iconSize + 4);
   const disabled = pending || props.disabled;
   const hover = hovered && !disabled;
   const hue = buttonHue(tokens, props.unread ? "read" : "plain");
@@ -2603,7 +2612,7 @@ function StopControl(props: StopControlProps) {
   const iconSize = compact ? 14 : 13;
   const label = confirming ? (props.all ? strings.confirmStopAll : strings.confirmStop) : props.childrenOnly ? strings.stopChildren : strings.stop;
   const chevronWidth = props.parent ? (compact ? 36 : 26) : 0;
-  const fit = useActionFit(label, `${scale}|${useWindowDimensions().fontScale}`, baseHeight + chevronWidth, 2 * (compact ? (confirming ? 10 : 12) : 10) + iconSize + 4 + chevronWidth);
+  const fit = useActionFit(label, `${scale}|${useSystemFontScale()}`, baseHeight + chevronWidth, 2 * (compact ? (confirming ? 10 : 12) : 10) + iconSize + 4 + chevronWidth);
   const segment: ViewStyle = {
     ...(compact ? { minHeight: height, paddingVertical: 4 } : { height }),
     flexDirection: "row",
@@ -2840,7 +2849,7 @@ function ArchiveSplitControl(props: ArchiveSplitControlProps) {
   const iconSize = compact ? 14 : 13;
   const label = strings.details.archive;
   const chevronWidth = compact ? 36 : 26;
-  const fit = useActionFit(label, `${scale}|${useWindowDimensions().fontScale}`, baseHeight + chevronWidth, 2 * (compact ? 12 : 10) + iconSize + 4 + chevronWidth);
+  const fit = useActionFit(label, `${scale}|${useSystemFontScale()}`, baseHeight + chevronWidth, 2 * (compact ? 12 : 10) + iconSize + 4 + chevronWidth);
   const segment: ViewStyle = {
     ...(compact ? { minHeight: height, paddingVertical: 4 } : { height }),
     flexDirection: "row",

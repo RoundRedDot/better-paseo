@@ -99,10 +99,29 @@ export function anchorsReplyTranslation(token: Token): boolean {
     token.type !== "table" && replyTranslationCard(token) === null;
 }
 
+const FIRST_LINE_LRU_LIMIT = 200;
+const firstLineTokensLru = new Map<string, readonly Token[]>();
+
+function cachedFirstLineTokens(source: string, mode: DirectiveMode): readonly Token[] {
+  const key = `${mode}\0${source}`;
+  const hit = firstLineTokensLru.get(key);
+  if (hit) {
+    firstLineTokensLru.delete(key);
+    firstLineTokensLru.set(key, hit);
+    return hit;
+  }
+  const tokens = lexBlockTokens(source, mode);
+  firstLineTokensLru.set(key, tokens);
+  if (firstLineTokensLru.size > FIRST_LINE_LRU_LIMIT) {
+    firstLineTokensLru.delete(firstLineTokensLru.keys().next().value!);
+  }
+  return tokens;
+}
+
 /** The first line's center and the top of the content after any opening rules. */
 export function firstLinePosition(text: string, layout: FirstLineLayout) {
   const mode = directiveModeOf(layout.directives ?? true);
-  const tokens = lexBlockTokens(firstLineSource(text, mode), mode);
+  const tokens = cachedFirstLineTokens(firstLineSource(text, mode), mode);
   let leadingRuleOffset = 0;
   let openingCard: ReturnType<typeof replyTranslationCard> = null;
   for (const token of tokens) {

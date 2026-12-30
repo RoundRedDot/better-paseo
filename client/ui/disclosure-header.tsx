@@ -20,7 +20,7 @@ import { useScrollAnchor, type ScrollAnchor } from "./scroll-anchor";
 import { useContainerButton } from "./container-button";
 import { BlockPlacementContext, type BlockEntry, type CopyItem } from "../details/contracts";
 import { registerBlock, type BlockRegistration } from "../details/block-registry";
-import { detailsApi, useDetails } from "../details/details-store";
+import { detailsApi, readDetails, useMarkerPhase } from "../details/details-store";
 import { rowPressAction } from "../details/click-model";
 import { CurrentMarker } from "../details/current-marker";
 import { RowMenu, type RowMenuAnchor } from "../details/row-menu";
@@ -359,12 +359,12 @@ export function DisclosureHeader({
   const selectionScope = useContext(SelectionTranslationContext);
   const previewOwner = useContext(HoverPreviewContext);
   const detailsEnabled = Boolean(preferences.blockDetails && placement && previewKey && !previewOwner);
-  const details = useDetails(detailsEnabled ? placement!.agentId : "");
-  const isCurrent = detailsEnabled && details.openId === previewKey;
+  const markerPhase = useMarkerPhase(detailsEnabled ? placement!.agentId : "", detailsEnabled ? previewKey! : "");
+  const isCurrent = detailsEnabled && markerPhase === "on";
   // A row needs no marker subscription before its first selection. Once
   // selected, retain the instance through linger, fade and later reopening.
   const hasMarker = useRef(false);
-  if (detailsEnabled && (isCurrent || details.lingerId === previewKey)) hasMarker.current = true;
+  if (detailsEnabled && markerPhase !== "off") hasMarker.current = true;
   const [menuAnchor, setMenuAnchor] = useState<RowMenuAnchor | null>(null);
   const menuOpen = menuAnchor !== null;
   useEffect(() => { if (!detailsEnabled) setMenuAnchor(null); }, [detailsEnabled]);
@@ -434,19 +434,38 @@ export function DisclosureHeader({
   const label = count && count > 1 ? `${baseLabel}, ${count} operations` : baseLabel;
   const title = typeof detailsTitle === "object" ? detailsTitle.text : detailsTitle ?? baseLabel;
   const registration = useRef<BlockRegistration | null>(null);
+  const registeredKey = useRef<string | null>(null);
+  const justRegistered = useRef(false);
+  const liveCallbacks = useRef<{
+    render(): ReactNode;
+    copies(): CopyItem[];
+    onOpen?: () => void;
+  }>({ render: () => null, copies: () => [] });
+  liveCallbacks.current = {
+    render: previewContent && selectionScope ? () => <SelectionTranslationScope
+      agentId={selectionScope.agentId} kind={selectionScope.kind} streaming={selectionScope.streaming}>
+      {previewContent()}
+    </SelectionTranslationScope> : previewContent ?? (() => null),
+    copies: copyItems ?? (() => []),
+    onOpen: onPreviewOpen,
+  };
+  const subtitle = detailsEnabled
+    ? (detailsSubtitle ?? meta?.filter((part): part is string => typeof part === "string") ?? [])
+      .map((part) => toolbarLabel(part, preferences.language))
+    : null;
+  const metaKey = detailsEnabled
+    ? `${placement!.at}|${placement!.kind}|${inert ? 1 : 0}|${title}|${typeof detailsTitle === "object" ? detailsTitle.mono : typeof target === "string"}|${detailsTone ?? ""}|${detailsIcon ?? "FileText"}|${readsImage ? 1 : 0}|${subtitle!.join("\u0000")}`
+    : null;
   const entry = useRef<BlockEntry | null>(null);
   entry.current = detailsEnabled ? {
     id: previewKey!, agentId: placement!.agentId, at: placement!.at, kind: placement!.kind,
     seq: 0, mounted: true, navigable: !inert, hasBody: !inert,
     title, titleMono: typeof detailsTitle === "object" ? detailsTitle.mono : typeof target === "string",
-    subtitle: (detailsSubtitle ?? meta?.filter((part): part is string => typeof part === "string") ?? [])
-      .map((part) => toolbarLabel(part, preferences.language)),
+    subtitle: subtitle!,
     tone: detailsTone, icon: detailsIcon ?? "FileText", readsImage,
-    render: previewContent && selectionScope ? () => <SelectionTranslationScope
-      agentId={selectionScope.agentId} kind={selectionScope.kind} streaming={selectionScope.streaming}>
-      {previewContent()}
-    </SelectionTranslationScope> : previewContent ?? (() => null),
-    copies: copyItems ?? (() => []), onOpen: onPreviewOpen,
+    render: () => liveCallbacks.current.render(),
+    copies: () => liveCallbacks.current.copies(),
+    onOpen: () => liveCallbacks.current.onOpen?.(),
     measure: () => new Promise((resolve) => {
       const node = anchorRef.current;
       if (!node) return resolve(null);
@@ -457,10 +476,23 @@ export function DisclosureHeader({
     if (!entry.current) return;
     const handle = registerBlock(entry.current);
     registration.current = handle;
-    return () => { handle.release(); registration.current = null; };
+    registeredKey.current = metaKey;
+    justRegistered.current = true;
+    return () => {
+      handle.release();
+      registration.current = null;
+      registeredKey.current = null;
+    };
   }, [detailsEnabled, placement?.agentId, previewKey]);
   useEffect(() => {
-    if (entry.current) registration.current?.update(entry.current);
+    if (justRegistered.current) {
+      justRegistered.current = false;
+      return;
+    }
+    if (!entry.current || !registration.current) return;
+    if (!isCurrent && registeredKey.current === metaKey) return;
+    registeredKey.current = metaKey;
+    registration.current.update(entry.current);
   });
   const pressedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (pressedTimer.current) clearTimeout(pressedTimer.current); }, []);
@@ -477,8 +509,9 @@ export function DisclosureHeader({
   const bodyPress = () => {
     if (menuOpen || moved.current) return;
     if (expandOnBodyPress && !inert) return toggle();
+    const currentDetails = placement ? readDetails(placement.agentId) : null;
     const action = rowPressAction({ pointer: capabilities.hover, hasBody: !inert, readsImage,
-      isCurrent, form: details.openId ? details.form : null });
+      isCurrent, form: currentDetails?.openId ? currentDetails.form : null });
     switch (action) {
       case "details": preview.close(); detailsApi.open(placement!.agentId, previewKey!); break;
       case "viewer": preview.close(); onViewImage?.(); break;

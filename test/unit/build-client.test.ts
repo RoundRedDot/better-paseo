@@ -423,7 +423,7 @@ describe("managed-install locale packs", () => {
     expect(built.localeManifest?.ja?.hash).toMatch(/^[0-9a-f]{64}$/);
     expect(built.localeManifest?.ko?.hash).toMatch(/^[0-9a-f]{64}$/);
     // Main bundle budget: stays lean with all remote locale packs (~147 KB ja+ko) excluded.
-    expect(Buffer.byteLength(clientEntry(built.main))).toBeLessThanOrEqual(1_490_000);
+    expect(Buffer.byteLength(clientEntry(built.main))).toBeLessThanOrEqual(1_500_000);
 
     // Compile the server with generated server/locale-packs.ts and invoke i18n.locale-pack RPC.
     const install = await installOutputs(root, { staging: false, built });

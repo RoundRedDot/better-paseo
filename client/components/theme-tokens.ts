@@ -494,11 +494,25 @@ export function buildThemeTokens(
   };
 }
 
+const themeTokensCache = new Map<string, ExtendedThemeTokens>();
+const THEME_TOKENS_CACHE_LIMIT = 16;
+
+function appearanceCacheKey(appearance: HostAppearance | null): string {
+  if (!appearance) return "";
+  return `${appearance.uiBaseFontSize ?? ""}|${appearance.monoFontFamily ?? ""}|${appearance.codeFontSize ?? ""}|${appearance.contentFontSize ?? ""}`;
+}
+
+function preferenceTokenKey(preferences: EnhancerPreferences): string {
+  return `${preferences.accent}|${preferences.uiFont}|${preferences.inlineCodeColor}|${preferences.monoFont}|${preferences.customMonoFont}|${preferences.codeFontSize ?? ""}|${preferences.blockFontSize ?? ""}`;
+}
+
 /**
  * Tokens for a renderer, memoised on the theme's colour strings rather than
  * on the `theme.colors` object, which Paseo 0.11.2 rebuilds on every render
- * (plan §3.2). `preferences` is the store's own object and only changes when
- * the reader changes a setting.
+ * (plan §3.2). Shared across mounted rows through a small module-level cache
+ * so scrolling a virtualized timeline does not recompute derived colours and
+ * typography on every mounting row, and downstream WeakMap caches (`buildStyles`,
+ * `useCardStyles`, `zoomTokens`) hit in O(1).
  */
 export function useThemeTokens(
   theme: PluginTheme,
@@ -513,16 +527,27 @@ export function useThemeTokens(
   const drawn = useRef(preferences);
   if (drawn.current !== preferences && !sameButZoom(drawn.current, preferences)) drawn.current = preferences;
   const tokenPreferences = drawn.current;
+  const cacheKey = `${key}\0${resolvedPlatform}\0${preferenceTokenKey(tokenPreferences)}\0${appearanceCacheKey(appearance)}`;
   return useMemo(
     () => {
       // Inter is installed only once a reader picks it.
       ensureEmbeddedFonts(tokenPreferences, resolvedPlatform);
-      const tokens = buildThemeTokens(theme.colors, tokenPreferences, { platform, theme, appearance });
+      let tokens = themeTokensCache.get(cacheKey);
+      if (tokens) {
+        themeTokensCache.delete(cacheKey);
+        themeTokensCache.set(cacheKey, tokens);
+      } else {
+        tokens = buildThemeTokens(theme.colors, tokenPreferences, { platform, theme, appearance });
+        themeTokensCache.set(cacheKey, tokens);
+        if (themeTokensCache.size > THEME_TOKENS_CACHE_LIMIT) {
+          themeTokensCache.delete(themeTokensCache.keys().next().value!);
+        }
+      }
       applyTextSelection(tokens.textSelection, resolvedPlatform === "web");
       return tokens;
     },
     // `theme` is read through `key`; its identity is exactly what must not count.
-    [key, tokenPreferences, platform, appearance],
+    [cacheKey, tokenPreferences, resolvedPlatform, platform, appearance],
   );
 }
 

@@ -206,18 +206,19 @@ export function PathText({
   const touchFirst = capabilities.touch && !capabilities.hover;
 
   // `fit`: the slot's width, in whole points; 0 until the first layout.
-  const [slotWidth, setSlotWidth] = useState(0);
-  const onSlotLayout = useCallback((event: LayoutChangeEvent) => {
-    const width = Math.round(event.nativeEvent.layout.width);
-    setSlotWidth((previous) => (previous === width ? previous : width));
-  }, []);
+  // Keep measured width in a ref and only re-render when the displayed
+  // truncated path actually changes, so short paths mount once without a
+  // post-layout re-render on every scrolling row.
+  const slotWidthRef = useRef(0);
+  const [, setSlotFitTick] = useState(0);
   const flat = StyleSheet.flatten(style) ?? {};
   const fontSize = typeof flat.fontSize === "number" ? flat.fontSize : TEXT_SIZE;
   const family = typeof flat.fontFamily === "string" ? flat.fontFamily : tokens.fontMono;
   // The hover copy icon's reserved space comes out of the slot.
   const reserved = copyOnHover && capabilities.hover ? COPY_ICON + space.xs : 0;
-  const measured = fit ? budgetForWidth(slotWidth - reserved, fontSize, family) : null;
   const fallback = budget ?? (compact ? BUDGET.compact : BUDGET.desktop);
+  const slotWidth = slotWidthRef.current;
+  const measured = fit ? budgetForWidth(slotWidth - reserved, fontSize, family) : null;
   const limit = measured === null ? fallback : budget ? Math.min(budget, measured) : measured;
   const strict = measured !== null;
 
@@ -240,6 +241,26 @@ export function PathText({
     : shownPath(formatted, limit, strict);
   const label = shownParts.label;
   const shown = shownParts.text;
+  const fitStateRef = useRef({
+    reserved, fontSize, family, budget, fallback, verbatim, path, formatted, label, shown,
+  });
+  fitStateRef.current = {
+    reserved, fontSize, family, budget, fallback, verbatim, path, formatted, label, shown,
+  };
+  const onSlotLayout = useCallback((event: LayoutChangeEvent) => {
+    const width = Math.round(event.nativeEvent.layout.width);
+    if (slotWidthRef.current === width) return;
+    slotWidthRef.current = width;
+    const current = fitStateRef.current;
+    const nextMeasured = budgetForWidth(width - current.reserved, current.fontSize, current.family);
+    const nextLimit = nextMeasured === null ? current.fallback : current.budget ? Math.min(current.budget, nextMeasured) : nextMeasured;
+    const nextStrict = nextMeasured !== null;
+    const nextParts = current.verbatim
+      ? { label: null, text: nextStrict ? fitMiddle(current.path.trim(), nextLimit) : truncateMiddle(current.path.trim(), nextLimit) }
+      : shownPath(current.formatted, nextLimit, nextStrict);
+    if (nextParts.label === current.label && nextParts.text === current.shown) return;
+    setSlotFitTick((tick) => tick + 1);
+  }, []);
 
   const copyAbsolute = () => void copy(formatted.absolutePath, { feedback: "toast", label: "Copy path" });
   const onPress = (event?: GestureResponderEvent) => {

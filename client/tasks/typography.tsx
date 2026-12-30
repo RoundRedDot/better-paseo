@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useMemo, type ReactNode, type Ref } from "react";
-import { Platform, StyleSheet, Text, type TextProps, type TextStyle } from "react-native";
+import React, { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { Dimensions, Platform, StyleSheet, Text, type TextProps, type TextStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useHostAppearance } from "../ui/tokens/host-appearance-shim";
 import { hostFontSizes, readHostTypography } from "../ui/tokens/typography";
@@ -66,4 +66,33 @@ export function TaskText({ style, ...props }: TextProps & { ref?: Ref<Text> }) {
 /** Keep the authored target size, growing only when larger text needs room. */
 export function taskControlHeight(height: number, scale: number): number {
   return Math.round(height * Math.max(1, scale));
+}
+
+// One shared Dimensions subscription for every card and button on the board,
+// avoiding per-card `useWindowDimensions` listener churn during scrolling.
+const fontScaleListeners = new Set<() => void>();
+let fontScaleSubscription: { remove(): void } | null = null;
+
+function subscribeFontScale(listener: () => void): () => void {
+  fontScaleListeners.add(listener);
+  if (fontScaleListeners.size === 1 && typeof Dimensions?.addEventListener === "function") {
+    fontScaleSubscription = Dimensions.addEventListener("change", () => {
+      for (const notify of fontScaleListeners) notify();
+    });
+  }
+  return () => {
+    fontScaleListeners.delete(listener);
+    if (fontScaleListeners.size === 0 && fontScaleSubscription) {
+      fontScaleSubscription.remove();
+      fontScaleSubscription = null;
+    }
+  };
+}
+
+function readSystemFontScale(): number {
+  return Dimensions.get("window")?.fontScale ?? 1;
+}
+
+export function useSystemFontScale(): number {
+  return useSyncExternalStore(subscribeFontScale, readSystemFontScale, readSystemFontScale);
 }

@@ -452,7 +452,7 @@ it("samples split calls together and reuses progress for unchanged result object
   noteRowGap(16);
   try {
     mounted = await mountTools(agent, rows);
-    expect(measures).toBe(4 * count);
+    expect(measures).toBe(2 * count);
     expect(serializations).toBe(0);
     expect(evaluations).toBe(2 * count);
     expect(mounted.snapshots.get("0-false")?.copiesBelow).toBe(1);

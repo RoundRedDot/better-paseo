@@ -271,6 +271,9 @@ export interface MarkdownStyles {
 }
 
 // Each row owns its tokens, so equal values must share styles across mounts.
+// Shared `ExtendedThemeTokens` objects hit the O(1) WeakMap to avoid repeated JSON.stringify,
+// while still routing through `stylesCache` so LRU eviction and display density stay exact.
+const stylesKeyByTokens = new WeakMap<ExtendedThemeTokens, WeakMap<VariantMetrics, Map<string, string>>>();
 const stylesCache = new Map<string, MarkdownStyles>();
 const STYLES_CACHE_LIMIT = 64;
 
@@ -284,12 +287,24 @@ export function buildStyles(
   tone: MarkdownTextTone = "default",
 ): MarkdownStyles {
   const rule = hairline(tokens.platform);
-  const key = JSON.stringify([
-    tokens.platform, tokens.fontUi, tokens.fontMono, tokens.foreground, tokens.foregroundMuted,
-    tokens.warning, tokens.warningBg, tokens.accent, tokens.accentBg, tokens.link, tokens.codeInline, tokens.isDark,
-    tokens.v2.surface1, tokens.v2.surface2, tokens.v2.surfaceCode, tokens.v2.border, tokens.v2.borderSubtle,
-    variant, metrics, quiet, tone, rule,
-  ]);
+  const ruleScale = tokens.platform === "web"
+    ? (rule.transform?.[0] as { scaleY?: number } | undefined)?.scaleY ?? 1
+    : rule.height ?? 1;
+  const fastKey = `${variant}|${quiet ? 1 : 0}|${tone}|${ruleScale}`;
+  let byMetrics = stylesKeyByTokens.get(tokens);
+  let byVariant = byMetrics?.get(metrics);
+  let key = byVariant?.get(fastKey);
+  if (key === undefined) {
+    key = JSON.stringify([
+      tokens.platform, tokens.fontUi, tokens.fontMono, tokens.foreground, tokens.foregroundMuted,
+      tokens.warning, tokens.warningBg, tokens.accent, tokens.accentBg, tokens.link, tokens.codeInline, tokens.isDark,
+      tokens.v2.surface1, tokens.v2.surface2, tokens.v2.surfaceCode, tokens.v2.border, tokens.v2.borderSubtle,
+      variant, metrics, quiet, tone, rule,
+    ]);
+    if (!byMetrics) stylesKeyByTokens.set(tokens, byMetrics = new WeakMap());
+    if (!byVariant) byMetrics.set(metrics, byVariant = new Map());
+    byVariant.set(fastKey, key);
+  }
   const cached = stylesCache.get(key);
   if (cached) {
     stylesCache.delete(key);

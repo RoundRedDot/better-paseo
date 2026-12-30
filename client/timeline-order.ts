@@ -150,6 +150,8 @@ interface AgentTimeline {
   lowest?: { at: number; key: string | null };
   /** Copies of one tied item that could not be placed on the last scan. */
   unplacedTie?: { at: number; entries: Entry[] };
+  /** Mounted views already verified to sit above a specific mounted next entry. */
+  verifiedBelow?: WeakMap<object, WeakSet<Entry>>;
 }
 
 // A streamed result replaces its ToolCallView, so earlier views can keep their score.
@@ -314,7 +316,7 @@ function leftBehind(
       const own = progress[index]!;
       if (own[0] < best[0] || (own[0] === best[0] && own[1] < best[1])) superseded.add(entry);
     });
-    const copies = hostDuplicates(list.filter((entry) => !superseded.has(entry)));
+    const copies = hostDuplicates(list.filter((entry) => !superseded.has(entry)), measured);
     for (const entry of copies) superseded.add(entry);
     if (copies.length > 0) splitCalls.add(id);
   }
@@ -343,7 +345,7 @@ function leftBehind(
  * placed its row first, as rows arriving after a reconnect do, and each hidden
  * row left the host's 16pt gap behind.
  */
-function hostDuplicates(tied: Entry[]): Entry[] {
+function hostDuplicates(tied: Entry[], measured?: Map<Entry, ViewBox | null>): Entry[] {
   if (tied.length < 2) return [];
   // A row hidden for one that turns out to be its own item draws again.
   for (const entry of tied) {
@@ -354,7 +356,7 @@ function hostDuplicates(tied: Entry[]): Entry[] {
   const kept: { entry: Entry; box: ViewBox }[] = [];
   const placed = tied
     .filter((entry) => !entry.duplicate)
-    .map((entry) => ({ entry, box: entry.measure?.() ?? null }))
+    .map((entry) => ({ entry, box: measureEntry(entry, measured) }))
     .filter((row): row is { entry: Entry; box: ViewBox } => row.box !== null && row.box.height > 0)
     .sort((a, b) => a.box.top - b.box.top);
   for (const row of placed) {
@@ -389,8 +391,7 @@ function columnCell(coordinate: number): number {
 function countCopiesBelow(splitCalls: Set<string>, entries: Iterable<Entry>, measured?: Map<Entry, ViewBox | null>): void {
   const placed: { entry: Entry; box: ViewBox }[] = [];
   for (const entry of entries) {
-    const box = entry.measure?.() ?? null;
-    measured?.set(entry, box);
+    const box = measureEntry(entry, measured);
     if (box) placed.push({ entry, box });
   }
   placed.sort((a, b) => a.box.top - b.box.top || a.box.height - b.box.height);
@@ -543,7 +544,26 @@ const pendingTimelines = new Set<AgentTimeline>();
 const pendingAgents = new Set<string>();
 const pendingGapProbes = new Set<string>();
 let batchTieMeasurements: Map<AgentTimeline, { at: number; key: string | null }> | undefined;
+let batchViewBoxes: Map<object, ViewBox | null> | undefined;
+let batchEntryBoxes: Map<Entry, ViewBox | null> | undefined;
 let notificationPending = false;
+
+function measureEntry(entry: Entry, local?: Map<Entry, ViewBox | null>): ViewBox | null {
+  if (local?.has(entry)) return local.get(entry)!;
+  if (batchEntryBoxes?.has(entry)) {
+    const cached = batchEntryBoxes.get(entry)!;
+    local?.set(entry, cached);
+    return cached;
+  }
+  const box = entry.measure?.() ?? null;
+  local?.set(entry, box);
+  batchEntryBoxes?.set(entry, box);
+  return box;
+}
+
+function hasDomFooterCheck(view: unknown): boolean {
+  return typeof (view as { closest?: unknown } | null)?.closest === "function";
+}
 let sequence = 0;
 
 /** The snapshot of a `rowBelow` the row does not follow. */
@@ -591,9 +611,9 @@ function unordered(a: Tie, b: Tie): boolean {
  * Items keep their order on screen, so the answer holds until one mounts or
  * unmounts, however the list scrolls; an unplaced one is asked again.
  */
-function lowestTiedKey(timeline: AgentTimeline, at: number, measured?: ReadonlyMap<Entry, ViewBox | null>): string | null {
+function lowestTiedKey(timeline: AgentTimeline, at: number, measured?: Map<Entry, ViewBox | null>): string | null {
   if (timeline.lowest?.at === at) return timeline.lowest.key;
-  const boxOf = (entry: Entry) => measured?.has(entry) ? measured.get(entry)! : entry.measure?.() ?? null;
+  const boxOf = (entry: Entry) => measureEntry(entry, measured);
   // One missing key is enough to keep the tie unresolved. Recheck its copies
   // on every read so a view becoming measurable needs no timeline update.
   const missing = timeline.unplacedTie;
@@ -662,15 +682,19 @@ export function viewBox(view: unknown): ViewBox | null {
     measureInWindow?: (callback: (x: number, y: number, width: number, height: number) => void) => void;
   } | null;
   if (!node) return null;
+  if (batchViewBoxes?.has(node)) return batchViewBoxes.get(node)!;
+  let measured: ViewBox | null = null;
   if (typeof node.getBoundingClientRect === "function") {
     const box = node.getBoundingClientRect();
-    if (box.width === 0 && box.height === 0) return null;
-    return { left: box.left ?? 0, top: box.top, width: box.width, height: box.height };
+    if (box.width !== 0 || box.height !== 0) {
+      measured = { left: box.left ?? 0, top: box.top, width: box.width, height: box.height };
+    }
+  } else {
+    node.measureInWindow?.((left, top, width, height) => {
+      if (width !== 0 || height !== 0) measured = { left, top, width, height };
+    });
   }
-  let measured: ViewBox | null = null;
-  node.measureInWindow?.((left, top, width, height) => {
-    if (width !== 0 || height !== 0) measured = { left, top, width, height };
-  });
+  batchViewBoxes?.set(node, measured);
   return measured;
 }
 
@@ -744,7 +768,7 @@ export function probeRowGap(agentId: string): void {
       nonStacked.push(entry);
       continue;
     }
-    const box = entry.measure?.() ?? null;
+    const box = measureEntry(entry);
     if (box !== null && box.height > 0) placed.push({ entry, box });
   }
   if (placed.length < 2) return;
@@ -828,8 +852,7 @@ function toolNeighbours(ordered: readonly Entry[], measured: Map<Entry, ViewBox 
     // Timestamps cannot order two calls in the same millisecond. Only measure
     // the tied entries unless a boundary already needs the full column.
     if (!boundaries && ordered[index - 1]?.at !== entry.at && ordered[index + 1]?.at !== entry.at) continue;
-    const box = measured.has(entry) ? measured.get(entry) : entry.measure?.();
-    measured.set(entry, box ?? null);
+    const box = measureEntry(entry, measured);
     if (box && box.height > 0) placed.push({ entry, box, index });
   }
   placed.sort((a, b) => a.box.top - b.box.top);
@@ -951,28 +974,29 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
   let prevSequence = -1;
   const firstAt = ordered[0]?.at;
   const hasMultipleTimestamps = firstAt !== undefined && newestAt !== undefined && firstAt < newestAt;
+  const mountedKeys = new Set<string>();
   for (const entry of ordered) {
     if (entry.sequence < prevSequence) nonMonotonicSequence = true;
     prevSequence = entry.sequence;
-    if (entry.settledKey !== undefined) hasAnySettled = true;
+    if (entry.settledKey !== undefined) {
+      hasAnySettled = true;
+      mountedKeys.add(entry.settledKey);
+    }
+    if (entry.callId !== undefined) mountedKeys.add(entry.callId);
   }
   const needsGeometry = nonMonotonicSequence || (hasMultipleTimestamps && hasAnySettled);
   let geometry: {
-    mountedKeys: Set<string>;
     boxes: Map<Entry, ViewBox>;
     unmeasuredMaxAt: number;
     columnLowest: Array<{ box: ViewBox; entry: Entry; bottom: number }>;
   } | null = null;
   const ensureGeometry = () => {
     if (geometry) return geometry;
-    const mountedKeys = new Set<string>();
     const boxes = new Map<Entry, ViewBox>();
     let unmeasuredMaxAt = -Infinity;
     const columnLowest: Array<{ box: ViewBox; entry: Entry; bottom: number }> = [];
     for (const entry of ordered) {
-      if (entry.callId !== undefined) mountedKeys.add(entry.callId);
-      if (entry.settledKey !== undefined) mountedKeys.add(entry.settledKey);
-      const box = measuredBoxes.has(entry) ? measuredBoxes.get(entry)! : (entry.measure?.() ?? null);
+      const box = measureEntry(entry, measuredBoxes);
       if (box && box.height > 0) {
         boxes.set(entry, box);
         const bottom = box.top + box.height;
@@ -988,7 +1012,7 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
         unmeasuredMaxAt = entry.at;
       }
     }
-    geometry = { mountedKeys, boxes, unmeasuredMaxAt, columnLowest };
+    geometry = { boxes, unmeasuredMaxAt, columnLowest };
     return geometry;
   };
   let lowestKey: string | null | undefined;
@@ -1033,18 +1057,23 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
     if (run.anythingBelow && (lowest.at < newestAt! || hasSettledAfter)) {
       const head = run.members[0]!;
       if (needsGeometry) {
-        const { mountedKeys, boxes, unmeasuredMaxAt, columnLowest } = ensureGeometry();
         const viewers = [head, ...(copies.get(head) ?? [])];
-        const placed = viewers.find((viewer) => boxes.has(viewer));
-        const headBox = placed ? boxes.get(placed) : undefined;
-        if (placed && headBox) {
-          const isLowestInColumn = columnLowest.every((col) =>
-            !sharesColumn(col.box, headBox) || col.entry === placed || col.bottom <= headBox.top + 1);
-          if (isLowestInColumn) {
-            if (isImmediatelyBeforeHostFooter(placed.view?.())) {
-              run.anythingBelow = false;
-            } else if (unmeasuredMaxAt <= lowest.at && !unmountedSettledAfter(timeline.agentId, lowest.at, own, mountedKeys)) {
-              run.anythingBelow = false;
+        const maybeDomFooter = viewers.some((viewer) => hasDomFooterCheck(viewer.view?.()));
+        // Scrolling through settled history leaves newer settled items unmounted;
+        // on native (no DOM footer), anythingBelow stays true without measuring views.
+        if (maybeDomFooter || !unmountedSettledAfter(timeline.agentId, lowest.at, own, mountedKeys)) {
+          const { boxes, unmeasuredMaxAt, columnLowest } = ensureGeometry();
+          const placed = viewers.find((viewer) => boxes.has(viewer));
+          const headBox = placed ? boxes.get(placed) : undefined;
+          if (placed && headBox) {
+            const isLowestInColumn = columnLowest.every((col) =>
+              !sharesColumn(col.box, headBox) || col.entry === placed || col.bottom <= headBox.top + 1);
+            if (isLowestInColumn) {
+              if (maybeDomFooter && isImmediatelyBeforeHostFooter(placed.view?.())) {
+                run.anythingBelow = false;
+              } else if (unmeasuredMaxAt <= lowest.at && !unmountedSettledAfter(timeline.agentId, lowest.at, own, mountedKeys)) {
+                run.anythingBelow = false;
+              }
             }
           }
         }
@@ -1153,20 +1182,27 @@ function publish(): void {
     pendingGapProbes.clear();
     // Layout effects have registered every row in the commit. Settle the host
     // gap before notifying readers that depend on it.
+    batchViewBoxes = new Map();
+    batchEntryBoxes = new Map();
     try {
-      for (const agentId of probes) probeRowGap(agentId);
-    } finally {
-      for (const timeline of changed) {
-        for (const entry of timeline.entries) notifyGroup(entry);
-      }
-      batchTieMeasurements = new Map();
       try {
-        for (const agentId of agents) {
-          for (const listener of listeners.get(agentId) ?? []) listener();
-        }
+        for (const agentId of probes) probeRowGap(agentId);
       } finally {
-        batchTieMeasurements = undefined;
+        for (const timeline of changed) {
+          for (const entry of timeline.entries) notifyGroup(entry);
+        }
+        batchTieMeasurements = new Map();
+        try {
+          for (const agentId of agents) {
+            for (const listener of listeners.get(agentId) ?? []) listener();
+          }
+        } finally {
+          batchTieMeasurements = undefined;
+        }
       }
+    } finally {
+      batchViewBoxes = undefined;
+      batchEntryBoxes = undefined;
     }
   });
 }
@@ -1442,16 +1478,26 @@ function timelineLookup(timeline: AgentTimeline): TimelineLookup {
 }
 
 /** A tool's completion can stamp it after a reply even when the host lays it above. */
-function renderedRowBelow(ordered: readonly Entry[], expected: Position, anchor: ViewBox, useStacked = false): boolean {
+function renderedRowBelow(
+  ordered: readonly Entry[],
+  expected: Position,
+  anchor: ViewBox,
+  useStacked = false,
+  onVerified?: (entry: Entry) => void,
+): boolean {
   const matches = (entry: Entry) => (useStacked ? entry.stacked : entry.row);
   const inColumn = (box: ViewBox | null | undefined): box is ViewBox =>
     box != null && box.height > 0 && Math.abs(box.left - anchor.left) <= 1 && Math.abs(box.width - anchor.width) <= 1;
   const first = lowerBound(ordered.length, (i) => compare(ordered[i]!, expected) >= 0);
   let foundAbove = false;
   for (let i = first; i < ordered.length && compare(ordered[i]!, expected) === 0; i++) {
-    const box = ordered[i]!.measure?.();
+    const entry = ordered[i]!;
+    const box = measureEntry(entry);
     if (!inColumn(box)) continue;
-    if (box.top >= anchor.top) return true;
+    if (box.top >= anchor.top) {
+      onVerified?.(entry);
+      return true;
+    }
     foundAbove = true;
   }
   if (!foundAbove) return true;
@@ -1461,7 +1507,7 @@ function renderedRowBelow(ordered: readonly Entry[], expected: Position, anchor:
   let nextTop = Infinity;
   let row = false;
   for (const entry of ordered) {
-    const box = entry.measure?.();
+    const box = measureEntry(entry);
     if (!inColumn(box) || box.top <= anchor.top || box.top > nextTop) continue;
     row = box.top === nextTop ? row && matches(entry) : matches(entry);
     nextTop = box.top;
@@ -1476,7 +1522,13 @@ function renderedRowBelow(ordered: readonly Entry[], expected: Position, anchor:
  * measured box sits directly below a host-stacked row. Nothing after it (the
  * reply is the newest, or the next row is not mounted) is false: the gap stays.
  */
-export function nextEntryIsRow(agentId: string, at: number, kind: TimelineEntryKind, measure?: () => ViewBox | null): boolean {
+export function nextEntryIsRow(
+  agentId: string,
+  at: number,
+  kind: TimelineEntryKind,
+  measure?: () => ViewBox | null,
+  anchorNode?: object | null,
+): boolean {
   const self = { at, order: KIND_ORDER[kind] };
   const useStacked = isRow(kind);
   const timeline = timelines.get(agentId);
@@ -1492,7 +1544,7 @@ export function nextEntryIsRow(agentId: string, at: number, kind: TimelineEntryK
         for (let i = first; i < lookup.ordered.length && compare(lookup.ordered[i]!, self) === 0; i++) {
           const entry = lookup.ordered[i]!;
           if (!entry.stacked) continue;
-          const box = entry.measure?.();
+          const box = measureEntry(entry);
           if (!box || box.height <= 0 || box.top <= anchor.top || !sharesColumn(anchor, box)) continue;
           if (classifyRowGap(box.top - anchor.top - anchor.height) === true) return true;
         }
@@ -1508,8 +1560,27 @@ export function nextEntryIsRow(agentId: string, at: number, kind: TimelineEntryK
   const mounted = positions[lowerBound(positions.length, (i) => compare(positions[i]!, self) > 0)];
   const next = mounted && (!remembered || compare(mounted, remembered) <= 0) ? mounted : remembered;
   if (!(useStacked ? next?.stacked : next?.row)) return false;
+  if (!lookup || !measure || next !== mounted) return true;
+  const first = lowerBound(lookup.ordered.length, (i) => compare(lookup.ordered[i]!, next!) >= 0);
+  const verified = anchorNode && timeline ? timeline.verifiedBelow?.get(anchorNode) : undefined;
+  let anyMeasurable = false;
+  for (let i = first; i < lookup.ordered.length && compare(lookup.ordered[i]!, next!) === 0; i++) {
+    const entry = lookup.ordered[i]!;
+    if (verified?.has(entry)) return true;
+    if (entry.measure) anyMeasurable = true;
+  }
+  if (!anyMeasurable) return true;
   const anchor = getOwnBox();
-  return !anchor || anchor.height === 0 || !lookup || renderedRowBelow(lookup.ordered, next!, anchor, useStacked);
+  if (!anchor || anchor.height === 0) return true;
+  return renderedRowBelow(lookup.ordered, next!, anchor, useStacked, anchorNode && timeline ? (entry) => {
+    const map = (timeline.verifiedBelow ??= new WeakMap());
+    let set = map.get(anchorNode);
+    if (!set) {
+      set = new WeakSet();
+      map.set(anchorNode, set);
+    }
+    set.add(entry);
+  } : undefined);
 }
 
 /**
@@ -1613,7 +1684,13 @@ export function useHiddenQuestion(agentId: string, question?: { callId: string; 
 /** `nextEntryIsRow`, kept current as rows mount and unmount; pinned to false unless `follow`. */
 export function useNextEntryIsRow(agentId: string, at: number, kind: TimelineEntryKind, follow = true, view?: RefObject<unknown>): boolean {
   const getSnapshot = useCallback(
-    () => nextEntryIsRow(agentId, at, kind, view ? () => viewBox(view.current) : undefined),
+    () => nextEntryIsRow(
+      agentId,
+      at,
+      kind,
+      view ? () => viewBox(view.current) : undefined,
+      view && view.current && typeof view.current === "object" ? (view.current as object) : null,
+    ),
     [agentId, at, kind, view],
   );
   const subscribeAgent = useCallback((listener: () => void) => subscribe(agentId, listener), [agentId]);

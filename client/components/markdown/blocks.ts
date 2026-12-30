@@ -525,9 +525,25 @@ function reuse(previous: BlockCache, input: string, mode: DirectiveMode): BlockC
   };
 }
 
+const SPLIT_LRU_LIMIT = 150;
+const SPLIT_LRU_MAX_CHARS = 100_000;
+const splitLru = new Map<string, { blocks: string[]; links: Links }>();
+
 function splitWhole(input: string, mode: DirectiveMode): BlockCache {
+  const key = `${mode}\0${input}`;
+  const cached = splitLru.get(key);
+  if (cached) {
+    splitLru.delete(key);
+    splitLru.set(key, cached);
+    return { input, mode, blocks: cached.blocks, links: cached.links, verifiedCount: 0, verifiedLength: 0, primed: true };
+  }
   const { tokens, links } = lexMessage(input, mode);
-  return { input, mode, blocks: mergeTokensIntoBlocks(tokens).map(copyString), links, verifiedCount: 0, verifiedLength: 0, primed: true };
+  const blocks = mergeTokensIntoBlocks(tokens).map(copyString);
+  if (input.length <= SPLIT_LRU_MAX_CHARS) {
+    splitLru.set(key, { blocks, links });
+    if (splitLru.size > SPLIT_LRU_LIMIT) splitLru.delete(splitLru.keys().next().value!);
+  }
+  return { input, mode, blocks, links, verifiedCount: 0, verifiedLength: 0, primed: true };
 }
 
 /**

@@ -14,8 +14,10 @@ vi.mock("../../client/details/block-registry", () => ({ registerBlock: (entry: u
 } }));
 vi.mock("../../client/details/details-store", () => ({
   detailsApi: { open: state.open, close: state.close },
+  readDetails: () => ({ openId: state.current, lingerId: state.linger, form: state.form }),
   useDetails: () => ({ openId: state.current, lingerId: state.linger, form: state.form }),
-  useMarkerPhase: () => state.marker,
+  useMarkerPhase: (_agentId: string, id: string) =>
+    id && state.current === id ? "on" : id && state.linger === id ? "linger" : state.marker,
 }));
 vi.mock("../../client/ui/use-reduced-motion", () => ({ useReducedMotion: vi.fn(() => state.reduced) }));
 vi.mock("../../client/ui/use-input-capabilities", () => ({ noteHover: () => {}, useInputCapabilities: () => {

@@ -323,23 +323,65 @@ export function fitOneLine(widths: Partial<Record<FooterSlot, number>>, row: num
 
 const FIT_ALL: FooterFit = { model: true, clock: true };
 
+function computeFooterFit(
+  widths: Partial<Record<FooterSlot | "row", number>>,
+  compact: boolean,
+  hasModel: boolean,
+  hasDuration: boolean,
+  hasTranslate: boolean,
+  hosted: boolean,
+  noClock: boolean,
+): FooterFit {
+  const { row, model, duration, copy, clock } = widths;
+  if (!compact || !row) return FIT_ALL;
+  // Copy is not drawn above the host's footer, nor the clock without a start time.
+  const rest = { ...(hosted ? {} : { copy }), ...(noClock ? {} : { clock }) };
+  return fitOneLine(
+    {
+      ...rest,
+      ...(hasTranslate ? { translate: FOOTER_HEIGHT } : {}),
+      ...(hasModel ? { model } : {}),
+      ...(hasDuration ? { duration } : {}),
+    },
+    row,
+    space.sm,
+  );
+}
+
 /**
  * Measures the compact row and its items. A dropped item keeps its last width,
  * so a wider row brings it back; an item not drawn at all counts for nothing.
+ * Widths live in a ref and only the resulting `FooterFit` commits state, so a
+ * footer whose items fit on one line renders once on mount instead of once per
+ * child `onLayout`.
  */
 function useOneLineFit(compact: boolean, hasModel: boolean, hasDuration: boolean, hasTranslate: boolean, hosted: boolean, noClock: boolean) {
-  const [widths, setWidths] = useState<Partial<Record<FooterSlot | "row", number>>>({});
+  const widthsRef = useRef<Partial<Record<FooterSlot | "row", number>>>({});
+  const flagsRef = useRef({ compact, hasModel, hasDuration, hasTranslate, hosted, noClock });
+  flagsRef.current = { compact, hasModel, hasDuration, hasTranslate, hosted, noClock };
+  const [, setFitState] = useState<FooterFit>(FIT_ALL);
+  const fit = computeFooterFit(widthsRef.current, compact, hasModel, hasDuration, hasTranslate, hosted, noClock);
+  const drawnFitRef = useRef<FooterFit>(fit);
+  drawnFitRef.current = fit;
   const measure = useMemo(() => {
     const slot = (name: FooterSlot | "row") => (event: LayoutChangeEvent) => {
       const width = event.nativeEvent.layout.width;
-      setWidths((previous) => previous[name] === width ? previous : { ...previous, [name]: width });
+      if (widthsRef.current[name] === width) return;
+      widthsRef.current[name] = width;
+      const flags = flagsRef.current;
+      const next = computeFooterFit(
+        widthsRef.current,
+        flags.compact,
+        flags.hasModel,
+        flags.hasDuration,
+        flags.hasTranslate,
+        flags.hosted,
+        flags.noClock,
+      );
+      if (next.model === drawnFitRef.current.model && next.clock === drawnFitRef.current.clock) return;
+      setFitState(next);
     };
     return { row: slot("row"), copy: slot("copy"), model: slot("model"), clock: slot("clock"), duration: slot("duration") };
   }, []);
-  const { row, model, duration, copy, clock } = widths;
-  // Copy is not drawn above the host's footer, nor the clock without a start time.
-  const rest = { ...(hosted ? {} : { copy }), ...(noClock ? {} : { clock }) };
-  const fit = compact && row ? fitOneLine({ ...rest, ...(hasTranslate ? { translate: FOOTER_HEIGHT } : {}), ...(hasModel ? { model } : {}), ...(hasDuration ? { duration } : {}) },
-    row, space.sm) : FIT_ALL;
   return { fit, measure };
 }
