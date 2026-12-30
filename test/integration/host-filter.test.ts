@@ -185,23 +185,9 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the host filter, in the rea
       }, { timeout: 5000 }).toBe(true);
       return item;
     };
-    const chooseFocus = async (accept: boolean) => {
-      const item = await openMenu("Open and focus host…");
-      await shot("focus-menu");
-      const answer = page.waitForEvent("dialog", { timeout: 5000 }).then(async (dialog) => {
-        const message = dialog.message();
-        if (accept) await dialog.accept();
-        else await dialog.dismiss();
-        return message;
-      });
-      const [message] = await Promise.all([answer, item.click()]);
-      expect(message).toContain("Second host");
-      expect(message).toContain("project and label filters");
-    };
-    await chooseFocus(false);
-    expect(await sidebar()).toEqual(initial);
-    await cardB.waitFor();
     const open = await openMenu("Open");
+    expect(await page.getByRole("menuitem", { name: /Open and focus host/ }).count()).toBe(0);
+    await shot("remote-menu");
     await open.click({ timeout: 5000 });
     await page.waitForURL((url) => url.pathname.includes("/h/" + entryB.serverId + "/"), { timeout: 10000 });
     await shot("ordinary-open");
@@ -209,13 +195,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the host filter, in the rea
     await page.getByTestId("plugin-sidebar-better-paseo-tasks").click({ timeout: 8000 });
     await cardB.waitFor({ timeout: 30_000 });
     expect(await cardA.count()).toBe(0);
-    await chooseFocus(true);
-    await page.waitForURL((url) => url.pathname.includes("/h/" + entryB.serverId + "/"), { timeout: 10000 });
-    await expect.poll(sidebar).toMatchObject({ hostFilters: [entryB.serverId], projectFilters: [], labelFilter: { labels: [] } });
-    await page.getByTestId("plugin-sidebar-better-paseo-tasks").click({ timeout: 8000 });
-    await cardB.waitFor({ timeout: 30_000 });
-    expect(await cardA.count()).toBe(0);
-    await shot("focus-return");
+    await shot("ordinary-return");
     expect(errors).toEqual([]);
   }, 600_000);
   it("unarchives a task on the second host without touching the same id on the board's host", async () => {

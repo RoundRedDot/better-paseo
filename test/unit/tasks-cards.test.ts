@@ -3309,22 +3309,14 @@ describe("TaskCardView actions", () => {
     expect(open).toEqual(["打开", "打开父任务", "显示父任务卡片"]);
   });
 
-  it("offers host focus only for an openable online remote main task", () => {
+  it("opens an online remote task directly from the menu", () => {
     const host = { id: "studio", label: "Studio", online: true, local: false };
     const card = { ...sample("sample-running"), host, parent: null };
-    const focusHost = vi.fn();
-    const item = (task: TaskCard, focus: (() => void) | undefined, open = true) =>
-      cardMenuSections(task, cardStrings("zh"), { copy() {}, children: 0, open: open ? vi.fn() : undefined, focusHost: focus })
-        .flatMap((section) => section.items).find((row) => row.key === "focus-host");
-    expect(item(card, focusHost)).toMatchObject({ label: "打开并聚焦主机…", detail: "Studio" });
-    item(card, focusHost)!.onSelect?.();
-    expect(focusHost).toHaveBeenCalledOnce();
-    expect(item(card, undefined)).toBeUndefined();
-    expect(item(card, focusHost, false)).toBeUndefined();
-    for (const change of [{ host: undefined }, { host: { ...host, local: true } }, { host: { ...host, online: false } },
-      { archived: "agent" as const }, { archived: "workspace" as const }, { subagent: { subtitle: null } }, { parent: sample("sample-child-1").parent }]) {
-      expect(item({ ...card, ...change }, focusHost)).toBeUndefined();
-    }
+    const open = vi.fn();
+    const items = cardMenuSections(card, cardStrings("zh"), { copy() {}, children: 0, open })[0]!.items;
+    expect(items.map((item) => item.key)).toEqual(["open"]);
+    items[0]!.onSelect?.();
+    expect(open).toHaveBeenCalledOnce();
   });
 
   it("offers a single children-only menu action instead of an invalid self-stop", () => {

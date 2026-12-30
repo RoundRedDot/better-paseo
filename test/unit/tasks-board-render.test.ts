@@ -11488,63 +11488,6 @@ describe("the host filter on the desktop bar", () => {
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["web", "ios", "android"])("confirms remote host focus on %s before opening", async (os) => {
-    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
-    const phone = os !== "web";
-    const workspace = makeWorkspace({ id: "focus-workspace" });
-    const agent = makeAgent({ id: "shared-focus", workspaceId: workspace.id, title: "Remote", status: "running" });
-    const other = createFakePaseo({ agents: [agent], workspaces: [workspace] });
-    host.liveTasks = createFakePaseo({ agents: [agent], workspaces: [workspace] }).paseo;
-    setHostsApiForTests({
-      useHosts: () => [{ serverId: "host-1", label: "Local", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }],
-      getPaseoClient: () => other.paseo,
-    });
-    const view = (target: string, supportsFocusHost: boolean) => React.cloneElement(screen(phone, { host: target }), {
-      navigation: { openAgent, openWorkspace: vi.fn(), supportsFocusHost },
-    } as never);
-    const row = () => cards().find((node) => node.props.card.id === agent.id)!;
-    const settle = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(800); }); };
-    await act(async () => { renderer = TestRenderer.create(view("studio", false)); });
-    layOut(phone ? 390 : 2400);
-    await settle();
-    expect(row().props.onFocusHost).toBeUndefined();
-    await act(async () => { renderer!.update(view("studio", true)); });
-    const card = row().props.card;
-    const focus = row().props.onFocusHost;
-    expect(card.host.id).toBe("studio");
-    if (phone) {
-      const alert = vi.mocked(Alert.alert);
-      act(() => focus(card));
-      expect(openAgent).not.toHaveBeenCalled();
-      const [title, message, buttons] = alert.mock.calls.at(-1)!;
-      expect(title).toContain("Studio");
-      expect(message).toContain("project and label");
-      expect(buttons![0]).toMatchObject({ style: "cancel" });
-      act(() => { buttons![1]!.onPress!(); });
-      expect(openAgent.mock.calls).toEqual([[{ agentId: agent.id, serverId: "studio", focusHost: true }]]);
-      return;
-    }
-    const ask = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    vi.stubGlobal("paseoDesktop", { dialog: { ask } });
-    try {
-      await act(async () => { focus(card); });
-      expect(ask).toHaveBeenCalledWith(expect.stringContaining("project and label"), expect.objectContaining({ title: expect.stringContaining("Studio") }));
-      expect(openAgent).not.toHaveBeenCalled();
-      await act(async () => { focus(card); });
-      expect(openAgent.mock.calls).toEqual([[{ agentId: agent.id, serverId: "studio", focusHost: true }]]);
-      let finish!: (value: boolean) => void;
-      ask.mockImplementationOnce(() => new Promise<boolean>((resolve) => { finish = resolve; }));
-      act(() => focus(card));
-      await act(async () => { renderer!.update(view("host-1", true)); });
-      await settle();
-      expect(row().props.card.host).toBeUndefined();
-      await act(async () => { finish(true); });
-      expect(openAgent).toHaveBeenCalledOnce();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
   it("unarchives the pressed host's copy, even when the board's own CLI is unavailable", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const at = new Date(Date.now() - 60_000).toISOString();

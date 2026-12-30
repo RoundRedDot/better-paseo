@@ -355,10 +355,6 @@ export function readKey(card: TaskCard): string {
   return card.subagent ? subagentReadKey(card.parent!.id, { id: card.id, updatedAt: card.timing.updatedAt }) : taskKey(card);
 }
 
-export function canFocusHost(card: TaskCard): card is TaskCard & { host: TaskHost } {
-  return !!card.host?.online && !card.host.local && !card.parent && !card.subagent && !card.archived;
-}
-
 /**
  * Another host's archived task whose workspace is archived, missing, or still settling cannot be
  * unarchived from this board: restoring an archived or missing workspace runs through that host's plugin server.
