@@ -79,6 +79,8 @@ describe("Feishu <at> mentions", () => {
       ['<at user_id="ou_test_005" />', "@ou_test_005"],
       ['<at user_id=ou_test_006>Dave</at>', "@Dave"],
       ['<at class="x" user_id="ou_test_007">Eve</at>', "@Eve"],
+      ["<at user_id=\u201cou_test_008\u201d>Frank</at>", "@Frank"],
+      ["<at id=\u2018ou_test_009\u2019>Grace</at>", "@Grace"],
     ];
     for (const [source, expected] of cases) {
       const tokens = lexBlock(source);
@@ -101,6 +103,9 @@ describe("Feishu <at> mentions", () => {
 
     const unclosed = lexBlock('<at user_id="ou_test_001">Alice');
     expect(blockSelectionText(unclosed)).toBe('<at user_id="ou_test_001">Alice');
+
+    const unclosedCurly = lexBlock("<at user_id=\u201cou_test_001>Alice</at>");
+    expect(blockSelectionText(unclosedCurly)).toBe("<at user_id=\u201cou_test_001>Alice</at>");
   });
 
   it("flows a mention naturally with the next line on soft or hard break", () => {
@@ -219,6 +224,23 @@ describe("Feishu <at> mentions", () => {
       expect(flattenText(renderer.toJSON())).toBe("A");
       await act(async () => renderer.unmount());
     }
+  });
+
+  it("strips curly quotes from user_id so avatars still load", async () => {
+    os.__rnMockOS = "web";
+    avatar.mockClear().mockResolvedValueOnce("data:image/png;base64,AQ==").mockResolvedValueOnce("data:image/png;base64,Ag==");
+    const tokens = buildThemeTokens(colors, undefined, { platform: "web" });
+    const source = "<at user_id=\u201cou_test_101\u201d>Alice</at> <at id=\u2018ou_test_102\u2019>Bob</at>";
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => {
+      renderer = TestRenderer.create(<MarkdownView text={source} tokens={tokens} variant="document" />);
+    });
+    expect(avatar).toHaveBeenNthCalledWith(1, { openId: "ou_test_101" });
+    expect(avatar).toHaveBeenNthCalledWith(2, { openId: "ou_test_102" });
+    const images = renderer.root.findAll((node) => node.props.source?.uri && typeof node.type === "string");
+    expect(images).toHaveLength(2);
+    expect(flattenText(renderer.toJSON())).toBe("Alice Bob");
+    await act(async () => renderer.unmount());
   });
 
   it("loads only sender avatars and preserves the label on image failure", async () => {

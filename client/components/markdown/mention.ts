@@ -19,7 +19,7 @@ export interface MentionToken {
 
 const AT_START_RE = /<at(?=\s)/i;
 const AT_OPEN_RE = /^<at(\s+[^>]*?)(\/?)>/i;
-const AT_ATTR_RE = /([A-Za-z_][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`/]+))/g;
+const AT_ATTR_RE = /([A-Za-z_][\w-]*)\s*=\s*(?:["\u201c]([^"\u201c\u201d]*)["\u201d]|['\u2018]([^'\u2018\u2019]*)['\u2019]|([^\s"'=<>`\u201c\u201d\u2018\u2019/]+))/g;
 const AT_CLOSE_RE = /^<\/at\s*>/i;
 const AT_ID_KEYS = ["user_id", "id", "open_id"] as const;
 
