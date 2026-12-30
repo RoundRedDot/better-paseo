@@ -1042,8 +1042,9 @@ describe("tasks language", () => {
     // Unenabled host languages fall back to English, whatever the device says.
     for (const other of ["ar", "es", "fr", "pt-BR", "ru", 42]) expect(hostLanguage(other, "zh-CN")).toBe("en");
     // "system" (or no setting) follows Paseo's device locale resolution rules.
-    expect(hostLanguage("system", "zh-TW")).toBe("zh-TW");
-    expect(hostLanguage("system", ["zh-Hant-TW", "zh-CN"])).toBe("zh-TW");
+    expect(hostLanguage("zh-TW", "en-US")).toBe("zh-TW");
+    expect(hostLanguage("system", "zh-TW")).toBe("en");
+    expect(hostLanguage("system", ["zh-Hant-TW", "zh-CN"])).toBe("zh");
     expect(hostLanguage("system", "zh_Hans")).toBe("zh");
     expect(hostLanguage("system", "en-GB")).toBe("en");
     expect(hostLanguage(undefined, "zh")).toBe("zh");

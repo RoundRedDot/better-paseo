@@ -66,19 +66,27 @@ describe("timeline translation language catalog", () => {
     expect(filterTranslationLanguages("tlh-Qaak").map((e) => e.code)).toEqual(["tlh-Qaak"]);
     expect(filterTranslationLanguages("Klingon").map((e) => e.code)).toEqual(["tlh", "tlh-Qaak"]);
     expect(filterTranslationLanguages("广东话").map((e) => e.code)).toEqual(["yue"]);
+    expect(filterTranslationLanguages("英語").map((e) => e.code)).toEqual(["en"]);
+    expect(filterTranslationLanguages("韓語").map((e) => e.code)).toEqual(["ko"]);
     expect(filterTranslationLanguages("日本語").map((e) => e.code)).toEqual(["ja"]);
     expect(filterTranslationLanguages("no-such-language-xyz")).toEqual([]);
   });
 
   it("resolves follow-interface dynamically and formats labels", () => {
     expect(resolveTranslationTarget("interface", "zh").code).toBe("zh-CN");
+    expect(resolveTranslationTarget("interface", "zh-TW").code).toBe("zh-TW");
     expect(resolveTranslationTarget("interface", "en").code).toBe("en");
     expect(resolveTranslationTarget("ja", "zh").code).toBe("ja");
     expect(resolveTranslationTarget("ja", "en").code).toBe("ja");
 
     const interfaceEntry = findTranslationLanguage("interface")!;
     expect(formatTranslationLanguageLabel(interfaceEntry, "zh")).toBe("跟随界面语言");
+    expect(formatTranslationLanguageLabel(interfaceEntry, "zh-TW")).toBe("跟隨介面語言");
     expect(formatTranslationLanguageLabel(interfaceEntry, "en")).toBe("Follow interface language");
+
+    const enEntry = findTranslationLanguage("en")!;
+    expect(formatTranslationLanguageLabel(enEntry, "zh-TW")).toBe("英語 · English");
+    expect(formatTranslationLanguageLabel(findTranslationLanguage("zh-TW")!, "zh-TW")).toBe("繁體中文");
 
     const jaEntry = findTranslationLanguage("ja")!;
     expect(formatTranslationLanguageLabel(jaEntry, "zh")).toContain("日本語");
@@ -90,7 +98,7 @@ describe("timeline translation language catalog", () => {
     expect(formatTranslationLanguageLabel(findTranslationLanguage("wyw")!, "zh")).toBe("文言文");
     expect(formatTranslationLanguageLabel(findTranslationLanguage("zh-TW")!, "zh")).toBe("繁体中文 · 繁體中文");
     for (const entry of TRANSLATION_LANGUAGES) {
-      for (const language of ["zh", "en"] as const) {
+      for (const language of ["zh", "zh-TW", "en"] as const) {
         const [first, second] = formatTranslationLanguageLabel(entry, language).split(" · ");
         expect(second, `${entry.code} ${language}`).not.toBe(first);
       }

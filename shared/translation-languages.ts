@@ -153,12 +153,34 @@ export function findTranslationLanguage(code: string): TranslationLanguageEntry 
   return BY_CODE.get(code);
 }
 
+
+const ZH_TO_TW_OVERRIDES: Readonly<Record<string, string>> = { "\u514b\u7f57\u5730\u4e9a\u8bed": "\u514b\u7f85\u57c3\u897f\u4e9e\u8a9e", "\u683c\u9c81\u5409\u4e9a\u8bed": "\u55ac\u6cbb\u4e9e\u8a9e", "\u7d22\u9a6c\u91cc\u8bed": "\u7d22\u99ac\u5229\u4e9e\u8a9e", "\u8ddf\u968f\u754c\u9762\u8bed\u8a00": "\u8ddf\u96a8\u4ecb\u9762\u8a9e\u8a00", "\u963f\u585e\u62dc\u7586\u8bed": "\u4e9e\u585e\u62dc\u7136\u8a9e", "\u610f\u5927\u5229\u8bed": "\u7fa9\u5927\u5229\u8a9e", "\u65af\u6d1b\u6587\u5c3c\u4e9a\u8bed": "\u65af\u6d1b\u7dad\u5c3c\u4e9e\u8a9e" };
+const ZH_TO_TW_SRC = "\u8bed\u7f57\u4e9a\u7eb3\u52a1\u5c14\u9ea6\u814a\u7231\u5170\u5bbe\u6d4e\u82cf\u76d6\u8428\u6765\u5965\u5c9b\u8fbe\u97e9\u5e93\u5362\u8001\u631d\u8131\u7ef4\u9a6c\u987f\u7f05\u56fe\u8d21\u6c64\u4e4c\u5179\u522b\u7eea\u7ea6\u9c81\u739b\u5e7f\u4e1c\u8bdd\u4f20\u7edf\u7b80\u4f53";
+const ZH_TO_TW_DST = "\u8a9e\u7f85\u4e9e\u7d0d\u52d9\u723e\u9ea5\u81d8\u611b\u862d\u8cd3\u6fdf\u8607\u84cb\u85a9\u4f86\u5967\u5cf6\u9054\u97d3\u5eab\u76e7\u5bee\u570b\u812b\u7dad\u99ac\u9813\u7dec\u5716\u8ca2\u6e6f\u70cf\u8332\u5225\u7dd2\u7d04\u9b6f\u746a\u5ee3\u6771\u8a71\u50b3\u7d71\u7c21\u9ad4";
+
+export function translationLanguageZhTwName(entry: TranslationLanguageEntry): string {
+  const override = ZH_TO_TW_OVERRIDES[entry.zhName];
+  if (override) return override;
+  let out = "";
+  for (let i = 0; i < entry.zhName.length; i += 1) {
+    const ch = entry.zhName[i]!;
+    const idx = ZH_TO_TW_SRC.indexOf(ch);
+    out += idx >= 0 ? ZH_TO_TW_DST[idx]! : ch;
+  }
+  return out;
+}
+
 export function formatTranslationLanguageLabel(entry: TranslationLanguageEntry, uiLanguage: SupportedLocale): string {
   if (entry.code === FOLLOW_INTERFACE_LANGUAGE_CODE) {
-    return uiLanguage === "zh" ? entry.zhName : entry.enName;
+    if (uiLanguage === "zh") return entry.zhName;
+    if (uiLanguage === "zh-TW") return translationLanguageZhTwName(entry);
+    return entry.enName;
   }
   if (uiLanguage === "zh") {
     return entry.zhName === entry.nativeName ? entry.zhName : `${entry.zhName} \u00B7 ${entry.nativeName}`;
+  }
+  if (uiLanguage === "zh-TW") {
+    return translationLanguageZhTwName(entry) === entry.nativeName ? translationLanguageZhTwName(entry) : `${translationLanguageZhTwName(entry)} \u00B7 ${entry.nativeName}`;
   }
   return entry.enName === entry.nativeName ? entry.enName : `${entry.enName} \u00B7 ${entry.nativeName}`;
 }
@@ -169,6 +191,7 @@ export function filterTranslationLanguages(query: string): readonly TranslationL
   return TRANSLATION_LANGUAGES.filter((entry) =>
     entry.code.toLowerCase().includes(term) ||
     entry.zhName.toLowerCase().includes(term) ||
+    translationLanguageZhTwName(entry).toLowerCase().includes(term) ||
     entry.enName.toLowerCase().includes(term) ||
     entry.nativeName.toLowerCase().includes(term),
   );

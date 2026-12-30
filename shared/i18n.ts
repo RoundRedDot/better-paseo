@@ -249,9 +249,24 @@ export function normalizeHostLocale(raw: unknown): SupportedLocale | null {
   return null;
 }
 
+/** Locales Paseo's own `resolveSupportedLocale` currently resolves when following the device language. */
+const PASEO_HOST_LOCALE_SET: ReadonlySet<SupportedLocale> = new Set([
+  "en",
+  "zh",
+  "ja",
+  "ko",
+  "es",
+  "fr",
+  "pt-BR",
+  "ru",
+  "ar",
+]);
+
 /**
  * Resolves Paseo's own active locale from a host setting and ordered device
  * locales, following Paseo's `packages/app/src/i18n/locales.ts`.
+ * When `setting` is `"system"`, only locales Paseo itself supports are matched
+ * from device locales so the fallback path stays aligned with the Paseo SDK.
  */
 export function resolvePaseoHostLocale(
   setting: unknown,
@@ -263,7 +278,7 @@ export function resolvePaseoHostLocale(
   const list = typeof locales === "string" ? [locales] : (locales ?? []);
   for (const locale of list) {
     const matched = normalizeHostLocale(locale);
-    if (matched) return matched;
+    if (matched && PASEO_HOST_LOCALE_SET.has(matched)) return matched;
   }
   return DEFAULT_LOCALE;
 }

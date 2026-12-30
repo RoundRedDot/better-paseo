@@ -16,7 +16,8 @@ describe("settings language", () => {
   it("reads Simplified Chinese system locales as Chinese and follows Paseo fallback rules", () => {
     expect(resolveLanguage("system", "zh-CN")).toBe("zh");
     expect(resolveLanguage("system", "zh-Hans-CN")).toBe("zh");
-    expect(resolveLanguage("system", "zh-Hant-TW")).toBe("zh-TW");
+    expect(resolveLanguage("zh-TW", "en-US")).toBe("zh-TW");
+    expect(resolveLanguage("system", "zh-Hant-TW")).toBe("en");
     expect(resolveLanguage("system", "zh")).toBe("zh");
     expect(resolveLanguage("system", "en-GB")).toBe("en");
     expect(resolveLanguage("system", "ja-JP")).toBe("ja");

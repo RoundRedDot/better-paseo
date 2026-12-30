@@ -4,7 +4,7 @@
  * locales (`ja`, `ko`, ...) load as pure JSON packs via `loader.ts`.
  */
 import {
-  normalizeHostLocale,
+  resolvePaseoHostLocale,
   selectActiveLocale,
   type SettingsLanguagePreference,
   type SupportedLocale,
@@ -27,9 +27,7 @@ export function systemLanguage(): string | null {
 export function resolveUiLocale(preference: SettingsLanguagePreference, locale?: string | null): SupportedLocale {
   if (preference !== "system") return resolveEffectiveLocale(preference);
   if (locale === undefined) return resolveEffectiveLocale("system");
-  const normalized = normalizeHostLocale(locale);
-  if (!normalized) return "en";
-  return selectActiveLocale(normalized, getActiveLocales());
+  return selectActiveLocale(resolvePaseoHostLocale("system", locale), getActiveLocales());
 }
 
 /**

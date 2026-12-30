@@ -39,7 +39,7 @@
     "previewPlanFind": "找到路徑格式化的位置",
     "previewPlanFix": "修復 formatPath",
     "previewPlanTest": "跑型別檢查和路徑測試",
-    "previewReply": "改好了。工具行裡的路徑現在**相對於工作區**顯示，複製時仍然是絕對路徑。\n\n- 補上了 `formatPath` 裡漏掉的 `trim()`\n- 為 worktree 之外的路徑補了測試\n\n| 檢查 | 修改前 | 修改後 |\n| --- | ---: | ---: |\n| 型別檢查 | 1 個錯誤 | 0 |\n| 路徑測試 | 30 / 31 | 31 / 31 |\n\n```ts\nformatPath(raw, { mode: \"relative\", roots })\n```\n\n各項選項的說明見 [設定說明](https://github.com/RoundRedDot/better-paseo/blob/main/README-zh.md#設定)。",
+    "previewReply": "改好了。工具行裡的路徑現在**相對於工作區**顯示，複製時仍然是絕對路徑。\n\n- 補上了 `formatPath` 裡漏掉的 `trim()`\n- 為 worktree 之外的路徑補了測試\n\n| 檢查 | 修改前 | 修改後 |\n| --- | ---: | ---: |\n| 型別檢查 | 1 個錯誤 | 0 |\n| 路徑測試 | 30 / 31 | 31 / 31 |\n\n```ts\nformatPath(raw, { mode: \"relative\", roots })\n```\n\n各項選項的說明見 [設定說明](https://github.com/RoundRedDot/better-paseo/blob/main/README-zh.md#设置)。",
     "sectionGeneral": "一般",
     "chatEnabledTitle": "優化對話時間軸",
     "chatEnabledDescription": "優化對話時間軸的顯示，包括工具呼叫、思考、待辦清單、提示、上下文壓縮行、提問和回覆。關閉後由 Paseo 和其他外掛顯示對話。無論開關狀態如何，任務看板都能正常工作。",

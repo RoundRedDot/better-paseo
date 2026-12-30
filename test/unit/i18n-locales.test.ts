@@ -118,9 +118,11 @@ describe("shared/i18n locale resolution", () => {
   });
 
   it("matches Paseo resolveSupportedLocale across ordered device locale lists", () => {
-    expect(resolvePaseoHostLocale("system", ["zh-TW"])).toBe("zh-TW");
-    expect(resolvePaseoHostLocale("system", ["zh-HK", "ja-JP"])).toBe("zh-TW");
-    expect(resolvePaseoHostLocale("system", ["zh-Hant-TW", "zh-CN"])).toBe("zh-TW");
+    expect(resolvePaseoHostLocale("system", ["zh-TW"])).toBe("en");
+    expect(resolvePaseoHostLocale("system", ["zh-HK", "ja-JP"])).toBe("ja");
+    expect(resolvePaseoHostLocale("system", ["zh-Hant-TW", "zh-CN"])).toBe("zh");
+    expect(resolvePaseoHostLocale("zh-TW", ["en-US"])).toBe("zh-TW");
+    expect(resolvePaseoHostLocale("pt-PT", ["fr-FR"])).toBe("en");
     expect(resolvePaseoHostLocale("system", ["pt-PT", "fr-FR"])).toBe("fr");
     expect(resolvePaseoHostLocale("system", ["pt-BR", "zh-CN"])).toBe("pt-BR");
     expect(resolvePaseoHostLocale("system", ["ja-JP", "zh-CN"])).toBe("ja");
@@ -219,6 +221,7 @@ describe("Phase 2A zh-TW, ja, and ko JSON packs parity and runtime overlay", () 
     expect(hashLocaleMessages(jaMessages)).toMatch(/^[0-9a-f]{64}$/);
     expect(hashLocaleMessages(koMessages)).toMatch(/^[0-9a-f]{64}$/);
     expect(hashLocaleMessages(zhTwMessages)).toMatch(/^[0-9a-f]{64}$/);
+    expect(zhTwMessages.settings.previewReply).toContain("README-zh.md#设置");
   });
 
   it("renders translated strings through runtime overlays for zh-TW, ja, and ko", () => {
@@ -251,5 +254,22 @@ describe("Phase 2A zh-TW, ja, and ko JSON packs parity and runtime overlay", () 
       expect(buttons[0]!.label).not.toBe("Allow");
       expect(buttons[1]!.label).not.toBe("Deny");
     }
+  });
+
+  it("stacks zh-TW collapsed lane labels upright without 90deg rotation", async () => {
+    const React = await import("react");
+    const { default: TestRenderer, act } = await import("react-test-renderer");
+    const { VerticalLabel } = await import("../../client/tasks/board/board-parts");
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    let renderer!: import("react-test-renderer").ReactTestRenderer;
+    act(() => {
+      renderer = TestRenderer.create(React.createElement(VerticalLabel, { text: "執行中", color: "#fff", language: "zh-TW" }));
+    });
+    const json = JSON.stringify(renderer.toJSON());
+    expect(json).not.toContain("90deg");
+    expect(json).toContain('"執"');
+    expect(json).toContain('"行"');
+    expect(json).toContain('"中"');
+    act(() => renderer.unmount());
   });
 });

@@ -40,7 +40,7 @@ export function VerticalLabel({ text, color, language }: { text: string; color: 
   const scale = useTasksFontScale();
   const [length, setLength] = useState(0);
   const style = { fontSize: F.base, fontWeight: "500" as const, color, lineHeight: HOST_LINE.base };
-  if (language === "zh" || language === "ja" || language === "ko") {
+  if (language === "zh" || language === "zh-TW" || language === "ja" || language === "ko") {
     return (
       <View style={{ alignItems: "center" }}>
         {Array.from(text).map((char, index) => (
