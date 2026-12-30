@@ -1,5 +1,5 @@
 import type { EmbeddedFontFace } from "../../shared/font-rpc";
-import { EMBEDDED_FAMILY, type TypographyPlatform } from "../ui/tokens/typography";
+import type { TypographyPlatform } from "../ui/tokens/typography";
 import type { EnhancerPreferences } from "../preferences";
 
 const STYLE_ELEMENT_ID = "better-paseo-fonts";
@@ -123,39 +123,4 @@ export function ensureEmbeddedFonts(
 export function removeEmbeddedFonts(): void {
   if (typeof document === "undefined") return;
   document.getElementById(STYLE_ELEMENT_ID)?.remove();
-}
-
-/**
- * Loads the embedded faces and reports what happened, in one line fit for the
- * surface header. Written as a probe rather than a boolean because the useful
- * information is *why* a face did not resolve: a missing style element, a
- * rejected `data:` URL, or a face that loads but is never applied.
- */
-export async function probeFonts(): Promise<string> {
-  if (typeof document === "undefined") return "Fonts: native, system default";
-  if (!document.getElementById(STYLE_ELEMENT_ID)) {
-    return "Fonts: style element missing — embedFonts did not run";
-  }
-
-  const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
-  if (!fonts) return "Fonts: FontFaceSet unavailable on this host";
-
-  const parts: string[] = [];
-  for (const family of [EMBEDDED_FAMILY.ui]) {
-    try {
-      const faces = await fonts.load(`400 14px "${family}"`);
-      parts.push(`${family}: ${faces.length > 0 ? "loaded" : "no match"}`);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      parts.push(`${family}: ${message.slice(0, 48)}`);
-    }
-  }
-
-  // The host forces its own font over every plugin class, so report whether
-  // that rule is live. Without the data-pmono escape it wins regardless of
-  // what loaded.
-  const hostRule = document.getElementById("paseo-ui-font") !== null;
-  parts.push(`host rule ${hostRule ? "present" : "absent"}`);
-
-  return `Fonts: ${parts.join(" · ")}`;
 }

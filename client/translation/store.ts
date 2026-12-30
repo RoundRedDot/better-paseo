@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useMemo } from "react";
 import { Platform } from "react-native";
 import type { SupportedLocale } from "../../shared/i18n";
 import { useRpc } from "../debug/use-rpc";
@@ -286,20 +286,6 @@ export const translationStore = createTranslationStore();
 
 export function resetTranslationStoreForTests(): void {
   translationStore.clearAll();
-}
-
-export function useTranslationEntry(
-  sourceKey: string,
-  sourceText: string,
-  settings: TimelineTranslationSettings,
-  interfaceLanguage: SupportedLocale,
-): TranslationEntry | undefined {
-  const subscribe = useCallback((listener: () => void) => translationStore.subscribe(listener, sourceKey), [sourceKey]);
-  const snapshot = useCallback(
-    () => translationStore.readValid(sourceKey, sourceText, settings, interfaceLanguage),
-    [sourceKey, sourceText, settings, interfaceLanguage],
-  );
-  return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
 export function useTranslateCaller() {

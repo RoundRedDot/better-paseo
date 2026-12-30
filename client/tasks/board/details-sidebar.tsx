@@ -13,8 +13,6 @@ import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import { tipProps } from "../cards/card-hints";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, useTasksFontScale, taskControlHeight } from "../typography";
 import { useHover } from "../../ui/use-hover";
-import { useReducedMotion } from "../../ui/use-reduced-motion";
-import { liftStyle, scaleStyle, surfaceLift } from "../cards/surface-lift";
 import { usePressCue } from "../cards/action-pressable";
 import { hoverFill } from "../hover-fill";
 import { HoverControl } from "../hover-control";
@@ -914,9 +912,4 @@ function GroupRowView(props: { row: GroupRow; tokens: TaskTokens; touch: boolean
       <Text style={{ fontSize: F.sm, color: tokens.foregroundMuted, fontVariant: ["tabular-nums"] }}>{row.count}</Text>
     </Pressable>
   );
-}
-
-/** Whether a card is still somewhere the sidebar can show it. */
-export function sidebarCard(board: BoardController, id: string | null): TaskCard | undefined {
-  return id ? board.cardById(id) : undefined;
 }

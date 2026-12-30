@@ -257,8 +257,6 @@ export function resetNewCards(): void {
   stores.clear();
 }
 
-const noSubscribe = () => () => {};
-
 /** The board tells the store what it shows, once the lanes are committed. */
 export function useTrackNewCards(hostId: string, lanes: Record<LaneId, LaneModel>, ready: boolean): void {
   useEffect(() => {

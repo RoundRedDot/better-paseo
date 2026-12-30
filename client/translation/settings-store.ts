@@ -142,10 +142,6 @@ export function getTranslationSettingsState(): TranslationSettingsSnapshot {
   return translationSettingsSync.snapshot();
 }
 
-export function getTranslationSettings(): TimelineTranslationSettings {
-  return translationSettingsSync.snapshot().values;
-}
-
 export function reportTranslationSettings(state: RemoteTranslationSettings): void {
   translationSettingsSync.report(state);
 }
@@ -348,8 +344,4 @@ export function useTranslationSettingsState(): TranslationSettingsSnapshot {
     translationSettingsSync.snapshot,
     translationSettingsSync.snapshot,
   );
-}
-
-export function useTimelineTranslationSettings(): TimelineTranslationSettings {
-  return useTranslationSettingsState().values;
 }

@@ -72,20 +72,6 @@ function takesOver(agentId: string, id: string): boolean {
   return Boolean(last && last.id === id && (last.until === null || Date.now() <= last.until));
 }
 
-// The open panel's ‹ › with their slide, per agent, for keys and other callers.
-const steppers = new Map<string, (direction: -1 | 1) => void>();
-
-/**
- * Steps the agent's open panel to the previous or next block, with the
- * panel's slide when one is drawn (web keys, slice E). Without a drawn panel
- * it steps the store, probing for older rows at the oldest known block.
- */
-export function stepOpenDetails(agentId: string, direction: -1 | 1): void {
-  const step = steppers.get(agentId);
-  if (step) step(direction);
-  else void stepDetails(agentId, direction);
-}
-
 /** Draws the agent's open block, and plays the panel out after it closes. */
 export const DetailsShell = memo(function DetailsShell({ agentId, tokens }: { agentId: string; tokens: ExtendedThemeTokens }) {
   const state = useDetails(agentId);
@@ -267,12 +253,6 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     }
     slideTo(direction);
   }, [agentId, slideTo]);
-  useEffect(() => {
-    steppers.set(agentId, step);
-    return () => {
-      if (steppers.get(agentId) === step) steppers.delete(agentId);
-    };
-  }, [agentId, step]);
   const swipe = useMemo<DragTarget>(() => {
     const has = (travel: number) => (travel < 0 ? navRef.current.canStep.next : navRef.current.canStep.previous);
     const clearHint = () => {

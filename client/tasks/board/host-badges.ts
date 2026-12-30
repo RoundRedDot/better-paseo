@@ -113,12 +113,6 @@ export function mergeHostBadge(choice: HostAppearanceChoice | null, shared: Shar
   };
 }
 
-/** A stored appearance, as Paseo's `HostAppearanceSchema` reads it; null when it would fall back to the default. */
-export function parseHostAppearance(value: unknown): HostBadge | null {
-  const choice = parseHostAppearanceChoice(value);
-  return choice ? mergeHostBadge(choice, null) : null;
-}
-
 /** Each stored host's badge by server id, from the registry's raw JSON; empty when it is missing or unreadable. */
 export function parseRegistryBadges(raw: string | null): Map<string, HostBadge> {
   return new Map([...parseRegistryChoices(raw)].map(([id, choice]) => [id, mergeHostBadge(choice, null)]));

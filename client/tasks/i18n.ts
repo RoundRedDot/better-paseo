@@ -1,6 +1,6 @@
-import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
+import { useEnhancerPreferences } from "../preferences";
 import { deviceLocales, hostLanguageSetting, pickHostLanguage, resetHostLanguageForTests, useHostLanguageVersion } from "../i18n/host-language";
-import { getI18nSnapshot, subscribeI18n, useI18nSnapshot, type I18nSnapshot } from "../i18n/loader";
+import { getI18nSnapshot, subscribeI18n, useI18nSnapshot } from "../i18n/loader";
 import type { SupportedLocale } from "../../shared/i18n";
 
 /**
@@ -20,11 +20,6 @@ export function hostLanguage(
 let current: TasksLanguage | null = null;
 let currentRevision = 0;
 const changeListeners = new Set<() => void>();
-
-/** Full effective UI locale (e.g. `en`, `zh`, `ja`, `ko`). */
-export function resolveTasksLocale(): SupportedLocale {
-  return getI18nSnapshot().resolvedLocale;
-}
 
 /** Monotonic snapshot revision for non-React registrants and memo caches. */
 export function tasksI18nRevision(): number {
@@ -57,12 +52,6 @@ export function onTasksLanguageChange(listener: () => void): () => void {
     changeListeners.delete(listener);
     unsub();
   };
-}
-
-export function useTasksI18nSnapshot(): I18nSnapshot {
-  useEnhancerPreferences();
-  useHostLanguageVersion();
-  return useI18nSnapshot();
 }
 
 export function useTasksLanguage(): TasksLanguage {

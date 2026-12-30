@@ -4,11 +4,10 @@ import React from "react";
 import { Platform, View, Text, StyleSheet } from "react-native";
 import { DetailsShellContext } from "../details/contracts";
 import { ProseRedrawContext } from "../ui/prose-text";
-import { Glyph } from "./glyph";
 import { usePaseo } from "@getpaseo/plugin/client";
 import { useCodexProvider } from "../state/provider-family";
 import { surfaceProps } from "./view-props";
-import { radiusV2, space } from "./theme-tokens";
+import { space } from "./theme-tokens";
 import type { ExtendedThemeTokens } from "./theme-tokens";
 import { ToolbarItem } from "../ui/toolbar-button";
 import { FooterDetails, useFooterDetailsWidth } from "./footer-details";
@@ -114,12 +113,6 @@ function CreateAgentView({ data, tokens, raw, compact, error }: {
         <AgentMarkdown key={settled ? "settled" : "initial"} text={data.initialPrompt} tokens={tokens} raw={raw} mobile={mobile} /></AgentSection>
     </View>
   );
-}
-
-/** The sender and event come from host provenance; the response never decides status. */
-export function agentStatusColor(data: AgentStatusData, tokens: ExtendedThemeTokens): string {
-  return data.status === "errored" ? tokens.danger : data.status === "needs permission" ? tokens.warning :
-    data.status === "finished" ? tokens.success : tokens.foregroundMuted;
 }
 
 /** A child agent's notification: who sent it, then its reply, error or permission request. */

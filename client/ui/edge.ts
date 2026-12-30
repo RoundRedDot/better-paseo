@@ -36,8 +36,3 @@ export function floatEdge(color: string, shadow?: string | null, os: string = Pl
   if (os === "web") return { borderWidth: 0, boxShadow: edgeShadow(color, shadow) } as ViewStyle;
   return { borderWidth: StyleSheet.hairlineWidth, borderColor: color, ...(shadow ? { boxShadow: shadow } : null) } as ViewStyle;
 }
-
-/** The same edge for a layer drawn as DOM with CSS (the selection bar, the link card, chat find). */
-export function edgeCss(color: string, shadow?: string | null): string {
-  return `border: 0; box-shadow: ${edgeShadow(color, shadow)};`;
-}

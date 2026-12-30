@@ -88,12 +88,6 @@ import { useHover } from "./ui/use-hover";
 import { useInputCapabilities } from "./ui/use-input-capabilities";
 import { useTranslationSettingsState } from "./translation/settings-store";
 
-type JsonValue = boolean | null | number | string | JsonValue[] | { [key: string]: JsonValue };
-
-function toJsonValue(value: unknown): JsonValue {
-  return value as JsonValue;
-}
-
 export interface LiveToolCallPayload {
   agentMessage?: import("./tools/agent-message").AgentMessage;
   name: string;
