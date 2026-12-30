@@ -6711,14 +6711,23 @@ function hasBoardFilters(filters: BoardFilters): boolean {
   return !!filters.hosts || !!filters.query.trim() || filters.workspaceIds.length > 0 || filters.providers.length > 0 || filters.labels.length > 0;
 }
 
-/** Pure sidebar count calculation from unfiltered active lanes; keeps `previous` while visible numbers and hidden cards hold. `hidden` compares against clearing all board filters (host filter included). */
+/**
+ * Keep `previous` while visible counts and hidden cards hold. `hidden` compares
+ * against clearing all filters including hosts. Treat `shown` as a shared,
+ * read-only snapshot, just like the result of `filterLanes`.
+ */
 export function summarizeCountLanes(
   lanes: Record<LaneId, LaneModel>,
   ready: boolean,
   scope?: CountScope,
   previous?: SidebarCounts | null,
   baselineLanes: Record<LaneId, LaneModel> = lanes,
-) {
+): {
+  counts: SidebarCounts;
+  questions: TaskCard[];
+  shown: Record<LaneId, LaneModel>;
+  messages: ReadonlyMap<string, string> | undefined;
+} {
   const messages = scope?.firstMessage && scope.filters.query.trim() ? firstMessagesOf(lanes, scope.firstMessage) : undefined;
   const shown = scope ? filterLanes(lanes, scope.filters, messages, scope.home) : lanes;
   const questions = shown.needs_input.cards.filter((card) => card.permission?.kind === "question" || card.permission?.kind === "other").sort(laneCompare("needs_input"));
@@ -6762,12 +6771,12 @@ function firstMessagesOf(lanes: Record<LaneId, LaneModel>, read: (card: TaskCard
 }
 
 /**
- * The lanes after the filter bar and search; pure. Hidden subtasks stay on
- * their parent's card. A running one keeps its own card only while no
- * parent's card on the board lists it, whatever lane that parent is in (one
- * waiting for input still shows its running subtasks). A waiting or failed
- * one needs a person, so it keeps its own card unless its parent's card is in
- * the same lane and already shows it.
+ * With no filters and subtasks visible, this returns the input snapshot.
+ * Never mutate the returned lanes or sort their card arrays in place.
+ *
+ * Hidden subtasks stay on their parent's card. A running subtask keeps its
+ * own card only when no visible parent lists it, even across lanes. A waiting
+ * or failed subtask keeps its card unless a parent in the same lane lists it.
  */
 export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilters, firstMessages?: ReadonlyMap<string, string>, home?: string): Record<LaneId, LaneModel> {
   if (!filters.hideSubtasks && !hasBoardFilters(filters)) return lanes;

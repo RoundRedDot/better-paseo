@@ -21,12 +21,12 @@ import {
   type TasksHandle,
 } from "../../client/tasks/data";
 import { mergeHostCounts, mergeHosts, type CountHostPart, type HostPart } from "../../client/tasks/data/all-hosts";
-import { holdRevealingTitles } from "../../client/tasks/board/use-board";
+import { hiddenSubtaskCount, holdRevealingTitles } from "../../client/tasks/board/use-board";
 import { laneNeighbours } from "../../client/tasks/board/lane-motion-plan";
-import { SORT_CHOICES, nameCompare, sortCards } from "../../client/tasks/board/sort";
+import { SORT_CHOICES, nameCompare, sortCards, sortLaneCards } from "../../client/tasks/board/sort";
 import { createBlockCache, splitBlocks } from "../../client/components/markdown/blocks";
 import { completedTurnFooters, continuesTurn, replyTurnDuration, startsTurn, type Entry } from "../../client/state/turn-duration";
-import { EMPTY_FILTERS, LANE_ORDER, searchMessageKey, taskKey, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../../client/tasks/model";
+import { EMPTY_FILTERS, LANE_ORDER, searchMessageKey, searchMessageKeyOn, taskKey, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../../client/tasks/model";
 import { at, createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -298,6 +298,21 @@ describe("Invariant 2: Multi-host taskKey isolation across filterLanes, summariz
   const remoteA: TaskHost = { id: "host-a", label: "Studio", local: false, online: true };
   const remoteB: TaskHost = { id: "host-b", label: "Mini", local: false, online: true };
 
+  it("distinguishes omitted key segments from empty strings and the literal sub marker", () => {
+    const fields = ["", "sub", "任务"];
+    const optional = [null, ...fields];
+    const keys = new Set<string>();
+    for (const id of fields) for (const host of optional) for (const parent of optional) {
+      const key = searchMessageKeyOn(id, host, parent);
+      const segments = host === null ? [id] : [host, id];
+      if (parent !== null) segments.push("sub", parent);
+      expect(key.split("\0")).toEqual(segments);
+      if (parent === null) expect(searchMessageKeyOn(id, host)).toBe(key);
+      expect(keys.has(key), JSON.stringify({ id, host, parent })).toBe(false);
+      keys.add(key);
+    }
+  });
+
   // dba9f30e5: the same child ID may occur under different parents on each host.
   it("preserves all real and provider cards in every neighbourhood under rotations and reversal", () => {
     const lanes = emptyLanes();
@@ -446,6 +461,35 @@ describe("Invariant 2: Multi-host taskKey isolation across filterLanes, summariz
       expect(summary.counts.needsInput).toBe(combined.needs_input.cards.length);
       expect(summary.counts.running).toBe(combined.running.cards.length);
       expect(summary.counts.review).toBe(combined.review.cards.length);
+    }
+  });
+
+  it("shares frozen lanes without mutating the store during counting, folding or sorting", () => {
+    const lanes = emptyLanes();
+    const parent = makeCard({ id: "parent", title: "Z", children: [{ id: "child", title: "A", status: "running" }] });
+    const child = makeCard({ id: "child", title: "A", parent: { id: "parent", title: "Z", missing: false, archived: false } });
+    lanes.running.cards.push(parent, child);
+    function freeze(value: object) {
+      Object.freeze(value);
+      for (const item of Object.values(value)) if (item && typeof item === "object") freeze(item);
+    }
+    freeze(lanes);
+
+    for (const query of ["", " ", "\n\t"]) {
+      const filters = { ...EMPTY_FILTERS, query };
+      const shared = filterLanes(lanes, filters);
+      expect(shared).toBe(lanes);
+      const { shown, counts } = summarizeCountLanes(shared, true, { filters });
+      expect(shown).toBe(lanes);
+      expect(counts.running).toBe(2);
+      expect(sortLaneCards(shown, null, 0)).toBe(lanes);
+      expect(sortLaneCards(shown, { key: "title", direction: "asc" }, 0).running.cards).toEqual([child, parent]);
+
+      const folded = { ...filters, hideSubtasks: true };
+      const summary = summarizeCountLanes(shared, true, { filters: folded });
+      expect(summary.shown.running.cards).toEqual([parent]);
+      expect(hiddenSubtaskCount(shared, summary.shown, folded, summary.messages)).toBe(1);
+      expect(lanes.running.cards).toEqual([parent, child]);
     }
   });
 

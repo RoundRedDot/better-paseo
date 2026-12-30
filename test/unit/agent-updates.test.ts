@@ -230,6 +230,23 @@ it("compares the server version when the diagnostic only supplies its address", 
 });
 
 describe("host-scoped agent checks", () => {
+  it("clears published updates when the last enabled provider disappears or is disabled", async () => {
+    for (const entries of [[], [entry("codex", false)]]) {
+      const check = createAgentUpdateCheck({ fetchVersion, identify });
+      const paseo = api();
+      await check("check", paseo);
+      const previous = await finish(check, paseo);
+      expect(hasAgentUpdate(previous)).toBe(true);
+
+      const inactive = api(entries);
+      const cleared = await check("check", inactive);
+      expect(cleared).toEqual({ state: "done", entries: [], error: null });
+      expect(await check("status", inactive)).toEqual(cleared);
+      expect(hasAgentUpdate(retainAgentUpdates(previous, cleared))).toBe(false);
+      expect(inactive.providers.diagnostic).not.toHaveBeenCalled();
+    }
+  });
+
   // 3e6980bcc: the initiating RPC owns all diagnostic reads, even the slowest one.
   it("publishes immutable ordered snapshots under every completion order and one failed read", async () => {
     const ids = ["codex", "gemini", "claude"];

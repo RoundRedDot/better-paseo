@@ -78,6 +78,13 @@ describe("search properties", () => {
     }
   });
 
+  it("keeps the eight-unit Chinese context intact when the cut lands inside an emoji", () => {
+    for (const n of [7, 8, 9]) {
+      const text = "😀" + "中".repeat(n) + "hit";
+      expect(searchSnippet(text, "hit", "prompt")).toBe("…" + "中".repeat(Math.min(n, 8)) + "hit");
+    }
+  });
+
   it("never splits a surrogate pair when shortening a branch or either breadcrumb", () => {
     for (let i = 0; i < 16; i++) {
       const token = "x".repeat(i) + "😀" + "x".repeat(15 - i);
