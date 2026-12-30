@@ -646,15 +646,26 @@ function CardListSection({ style, rowHeight, rightBleed, count, background, test
   children: ReactNode;
 }) {
   const maxHeight = rowHeight ? rowHeight * VISIBLE_ROWS : 0;
-  const [metrics, setMetrics] = useState({ offset: 0, viewport: 0, content: 0 });
+  const metrics = useRef({ offset: 0, viewport: 0, content: 0 });
+  const [, redraw] = React.useReducer((revision: number) => revision + 1, 0);
   useEffect(() => {
-    if (!rowHeight) setMetrics((current) => current.offset === 0 && current.viewport === 0 && current.content === 0 ? current : { offset: 0, viewport: 0, content: 0 });
+    if (!rowHeight) metrics.current = { offset: 0, viewport: 0, content: 0 };
   }, [rowHeight]);
-  const viewport = metrics.viewport > 0 ? metrics.viewport : maxHeight;
-  const content = metrics.content > 0 ? metrics.content : (rowHeight ? count * rowHeight : 0);
-  const offset = Math.max(0, Math.min(metrics.offset, Math.max(0, content - viewport)));
-  const obscuredTop = rowHeight !== undefined && offset > SCROLL_EDGE_EPS;
-  const obscuredBottom = rowHeight !== undefined && content - (offset + viewport) > SCROLL_EDGE_EPS;
+  const fades = ({ offset, viewport, content }: typeof metrics.current) => {
+    const range = (content || count * (rowHeight ?? 0)) - (viewport || maxHeight);
+    return {
+      obscuredTop: Math.min(offset, range) > SCROLL_EDGE_EPS,
+      obscuredBottom: range - Math.max(0, offset) > SCROLL_EDGE_EPS,
+    };
+  };
+  // Scrolling changes only the two fades. Keep the latest offset for resizes.
+  const update = (offset: number, viewport: number, content: number) => {
+    const before = fades(metrics.current);
+    metrics.current = { offset, viewport, content };
+    const after = fades(metrics.current);
+    if (before.obscuredTop !== after.obscuredTop || before.obscuredBottom !== after.obscuredBottom) redraw();
+  };
+  const { obscuredTop, obscuredBottom } = fades(metrics.current);
   return (
     <View style={style} testID={testID}>
       {rowHeight ? (
@@ -665,22 +676,14 @@ function CardListSection({ style, rowHeight, rightBleed, count, background, test
             scrollEventThrottle={16}
             {...detailScrollProps("inset")}
             onLayout={(event) => {
-              const height = event.nativeEvent.layout.height;
-              setMetrics((current) => current.viewport === height ? current : { ...current, viewport: height });
+              update(metrics.current.offset, event.nativeEvent.layout.height, metrics.current.content);
             }}
-            onContentSizeChange={(_width, height) => {
-              setMetrics((current) => current.content === height ? current : { ...current, content: height });
-            }}
-            onScroll={(event) => {
-              const y = event.nativeEvent.contentOffset.y;
-              const layoutH = event.nativeEvent.layoutMeasurement?.height;
-              const contentH = event.nativeEvent.contentSize?.height;
-              setMetrics((current) => {
-                const nextViewport = typeof layoutH === "number" && layoutH > 0 ? layoutH : current.viewport;
-                const nextContent = typeof contentH === "number" && contentH > 0 ? contentH : current.content;
-                if (current.offset === y && current.viewport === nextViewport && current.content === nextContent) return current;
-                return { offset: y, viewport: nextViewport, content: nextContent };
-              });
+            onContentSizeChange={(_width, height) => update(metrics.current.offset, metrics.current.viewport, height)}
+            onScroll={({ nativeEvent }) => {
+              const viewport = nativeEvent.layoutMeasurement?.height;
+              const content = nativeEvent.contentSize?.height;
+              update(nativeEvent.contentOffset.y, viewport > 0 ? viewport : metrics.current.viewport,
+                content > 0 ? content : metrics.current.content);
             }}
             style={{ flexGrow: 0, marginLeft: -6, marginRight: -rightBleed, maxHeight }}
             contentContainerStyle={{ paddingLeft: 6, paddingRight: rightBleed }}

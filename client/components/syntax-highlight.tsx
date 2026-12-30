@@ -535,7 +535,6 @@ export function SyntaxHighlightBlock({
     () => dialectFor(isDiff, language, filename),
     [isDiff, language, filename],
   );
-  const lineDialects = useMemo(() => classifyLines(lines, codeLanguage), [lines, codeLanguage]);
   const diffBodyCode = useMemo(
     () => (isDiff && patchedFileIsCode(filename) ? strippedDiffCode(lines) : undefined),
     [isDiff, filename, lines],
@@ -558,6 +557,13 @@ export function SyntaxHighlightBlock({
   });
   const shikiLines = highlightResult?.lines;
   const diffBodyLines = highlightResult?.diffLines;
+  // Diff rows and cached Shiki rows never consult the local template scanner.
+  const scan = !isDiff && (shikiLines?.length ?? 0) < total;
+  const lineDialects = useMemo(() => {
+    if (!scan) return [];
+    perfCount("code.classifyLines");
+    return classifyLines(lines, codeLanguage);
+  }, [scan, lines, codeLanguage]);
 
   const mono = tokens.typography.mono;
   const languageLabel = codeLanguageLabel(isDiff ? "diff" : language, filename);

@@ -12,6 +12,7 @@
  * details off it opens under the card. Line counts are the turn's edit events
  * added up, not the file's net change, and are measured once per call.
  */
+import { createFlag, type Flag } from "../ui/flag";
 import { timelineActionFill, timelineActionRadius, useTimelineActionVisibility } from "../ui/timeline-actions";
 import { SHEET_EDGE } from "../ui/tokens/sheet";
 import { TOOLBAR_METRICS, TOOLBAR_TOOLTIP_MS, ToolbarButton, TooltipBubble } from "../ui/toolbar-button";
@@ -493,31 +494,6 @@ function WorkDetails({ agentId, at, workKey, calls, intent, text, tokens, compac
     </HoverPreviewBody>
   </>;
 }
-
-interface Flag {
-  get(): boolean;
-  set(value: boolean): void;
-  subscribe(listener: () => void): () => void;
-}
-
-/** A boolean one component writes and another reads, without redrawing what lies between them. */
-function createFlag(): Flag {
-  let value = false;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => value,
-    set(next) {
-      if (next === value) return;
-      value = next;
-      listeners.forEach((listener) => listener());
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
-  };
-}
-
 
 /** The rule under the bar: 0.5 pt. Chrome draws a border under 1 CSS px a whole pixel, so the web insets a shadow. */
 const BAR_RULE = 0.5;

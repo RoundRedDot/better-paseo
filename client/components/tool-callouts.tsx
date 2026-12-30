@@ -364,8 +364,12 @@ function ToolCalloutContent({
     prompt: translatedToolField(translations.prompt),
     result: translatedToolField(translations.result),
   }) : data;
-  const copies = useMemo(() => previewCopyActions(toolCopyPlan(data, resolvePath)), [data, resolvePath]);
-  const rowCopies = timelineCard ? copies.slice(0, 1) : copies;
+  // Collapsed touch rows have no action slot unless translation is offered.
+  // Leave copies undefined for a lazy action element. An empty plan, by
+  // contrast, must not reserve header space when the slot is visible.
+  const showCopies = !indicator && (capabilities.hover || expanded || Boolean(translationAction));
+  const copies = useMemo(() => showCopies ? previewCopyActions(toolCopyPlan(data, resolvePath)) : undefined,
+    [showCopies, data, resolvePath]);
   // A laid-out Paseo row or a step list swaps for the call as it came; the
   // switch sits in the opened card's header, as it does in a preview's toolbar.
   const stepList = useMemo(() => groupCalls ? undefined : readStepList(data), [data, groupCalls]);
@@ -459,12 +463,10 @@ function ToolCalloutContent({
   // The error line, copy menu and opened body are siblings of the header.
   const renderCard = (questionView?: UserQuestionView) => {
   const actionsOnTouch = !indicator && (Boolean(translationAction) || Boolean(questionView?.translate) || Boolean(questionView?.toggle));
-  const actions = !indicator && (rawButton || questionView?.toggle || rowCopies.length > 0 || translationAction || questionView?.translate) ? <>
+  const actions = !indicator && (rawButton || questionView?.toggle || copies?.length !== 0 || translationAction || questionView?.translate) ? <>
     {rawButton}
     {questionView?.toggle}
-    {timelineCard
-      ? rowCopies.map((action) => <ToolbarCopyButton key={action.id} text={action.text} label={action.label} tokens={tokens} />)
-      : <CopyButtons actions={rowCopies} tokens={tokens} />}
+    <ToolCopyButtons call={data} resolvePath={resolvePath} tokens={tokens} prepared={copies} timelineCard={timelineCard} />
     {translationAction ? <InlineTranslateButtonWithTokens state={translationAction} tokens={tokens} testID="tool-card-translate" timeline /> : questionView?.translate}
   </> : undefined;
   const header = (
@@ -912,16 +914,18 @@ function imageMenuSubtitle(file: ImageFile | null | undefined, path: string | un
  * in its preview's toolbar. A merged row's header offers its first call's,
  * as its preview opens on that call.
  */
-function ToolCopyButtons({ call, resolvePath, tokens }: {
+function ToolCopyButtons({ call, resolvePath, tokens, prepared, timelineCard }: {
   call: ToolCallView;
   resolvePath: ResolvePath;
   tokens: ExtendedThemeTokens;
+  prepared?: CopyAction[];
+  timelineCard?: boolean;
 }) {
-  const actions = useMemo(() => previewCopyActions(toolCopyPlan(call, resolvePath)), [call, resolvePath]);
-  return <CopyButtons actions={actions} tokens={tokens} />;
-}
-
-function CopyButtons({ actions, tokens }: { actions: CopyAction[]; tokens: ExtendedThemeTokens }) {
+  const actions = useMemo(() => prepared ?? previewCopyActions(toolCopyPlan(call, resolvePath)), [prepared, call, resolvePath]);
+  if (timelineCard) {
+    const first = actions[0];
+    return first ? <ToolbarCopyButton key={first.id} text={first.text} label={first.label} tokens={tokens} /> : null;
+  }
   return (
     <>
       {actions.map((action) => (

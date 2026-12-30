@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { Platform } from "react-native";
 import { settingsRpc } from "@getpaseo/plugin";
 import { useSettings, type PluginClientContext } from "@getpaseo/plugin/client";
 import { PREFERENCES_SETTINGS, preferencesSchema } from "../../shared/preferences-settings";
@@ -205,7 +206,7 @@ export function usePreferenceSettings(): SyncStatus {
 // Leader election: every renderer mounts a slot, and only the first mounted
 // one runs the settings hook, so a chat of hundreds of rows reads the
 // settings once instead of once per row. When the leader unmounts (its row
-// scrolls out or is replaced), the next slot takes over.
+// scrolls out or is replaced), a surviving slot takes over.
 let nextSlot = 0;
 const slots: number[] = [];
 const slotListeners = new Set<() => void>();
@@ -236,7 +237,11 @@ function PreferenceSyncSlotBody() {
     return () => {
       const index = slots.indexOf(id);
       if (index >= 0) slots.splice(index, 1);
-      if (index === 0) notifySlots();
+      if (index !== 0) return;
+      // The next oldest native cell is usually the next one to scroll out.
+      // Hand off to the latest survivor once per window, not once per row.
+      if (Platform.OS !== "web" && slots.length > 1) slots.unshift(slots.pop()!);
+      notifySlots();
     };
   }, []);
   // Whether this slot leads, not which slot does: with the leader's id as the

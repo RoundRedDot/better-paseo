@@ -37,8 +37,8 @@ import { PathContext, type PathContextValue } from "./path-context";
 /**
  * Builds the context for one agent: its workspace directory, the project root
  * when that differs (a worktree), and the agent cwd as the last resort. Every
- * selector returns a string, so the value only changes when a root does —
- * not every time the host hands over a fresh snapshot object.
+ * selector returns strings compared shallowly, so only a changed root
+ * invalidates the context when the host publishes a new snapshot.
  */
 export function usePathContextValue(
   agentId: string,
@@ -46,12 +46,9 @@ export function usePathContextValue(
 ): PathContextValue {
   const cwd = useAgent(agentId, (agent) => agent.cwd) ?? undefined;
   const workspaceId = useAgent(agentId, (agent) => agent.workspaceId) ?? "";
-  const directory = useWorkspace(workspaceId, (workspace) => workspace.directory);
-  const projectRootPath = useWorkspace(workspaceId, (workspace) => workspace.projectRootPath);
-  const projectDisplayName = useWorkspace(
-    workspaceId,
-    (workspace) => workspace.projectDisplayName,
-  );
+  const workspace = useWorkspace(workspaceId, ({ directory, projectRootPath, projectDisplayName }) =>
+    ({ directory, projectRootPath, projectDisplayName }));
+  const { directory, projectRootPath, projectDisplayName } = workspace ?? {};
   const mode = useEnhancerPreferences().pathDisplay;
   const home = useHomeDirectory();
   return useMemo(

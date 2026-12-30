@@ -470,6 +470,32 @@ describe("shared turn footer timeline", () => {
     stop();
   });
 
+  it("extends the published footer window once per page until a timeline invalidation", async () => {
+    const { store, refetch, emit } = setup();
+    const tail = page([prompt(5, "c"), reply(6, "third", "c")], { hasOlder: true });
+    refetch.mockImplementation(async (options) => {
+      if (options?.direction !== "before") return tail;
+      return options.cursor?.seq === 5
+        ? page([prompt(3, "b"), reply(4, "second", "b")], { hasOlder: true })
+        : page([prompt(1, "a"), reply(2, "first", "a")]);
+    });
+    store.setRunning(false);
+    const stops = [store.retain(6000, "third")];
+    try {
+      await store.refresh();
+      stops.push(store.retain(4000, "second"));
+      await vi.waitFor(() => expect(store.get(4000, "second")).not.toBeNull());
+      stops.push(store.retain(2000, "first"));
+      await vi.waitFor(() => expect(store.get(2000, "first")).not.toBeNull());
+      const cursors = () => refetch.mock.calls.map(([options]) => options?.cursor?.seq ?? "tail");
+      expect(cursors()).toEqual(["tail", 5, 3]);
+      // Even the same tail object cannot authorize reuse after a rewind or reconnect.
+      emit({ type: "subscription_restored" } as PaseoAgentTimelineEvent["event"]);
+      await vi.waitFor(() => expect(store.get(2000, "first")).not.toBeNull());
+      expect(cursors()).toEqual(["tail", 5, 3, "tail", 5, 3]);
+    } finally { stops.forEach((stop) => stop()); }
+  });
+
   it("loads additional history when an older reply scrolls into view", async () => {
     const { store, refetch } = setup();
     const tail = page([prompt(4, "two"), reply(5, "second", "two")], { hasOlder: true });

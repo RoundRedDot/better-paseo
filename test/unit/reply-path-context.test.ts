@@ -21,7 +21,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
   },
   usePaseo: () => ({}),
   useRpc: () => rpc,
-  useWorkspace: () => null,
+  useWorkspace: vi.fn(() => null),
   useSettings: () => ({ data: undefined, status: "loading" }),
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
@@ -55,6 +55,8 @@ const theme = { colors: { surface0: "#fff", surface1: "#eee", surface2: "#ddd", 
   statusWarning: "#a36a00", statusDanger: "#d92d20" } };
 
 it("gives a reply the agent's directory for its paths", async () => {
+  const { useWorkspace } = await import("@getpaseo/plugin/client");
+  vi.mocked(useWorkspace).mockClear();
   let renderer!: ReturnType<typeof TestRenderer.create>;
   await act(async () => {
     renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer, {
@@ -66,6 +68,7 @@ it("gives a reply the agent's directory for its paths", async () => {
   try {
     const shown = renderer.root.findAllByType("Text" as never).map((node) => String(node.props.children ?? "")).join("|");
     expect(shown).toContain("cwd=/repo");
+    expect(useWorkspace).toHaveBeenCalledTimes(1);
   } finally {
     act(() => renderer.unmount());
   }

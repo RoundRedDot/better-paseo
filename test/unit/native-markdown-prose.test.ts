@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Lexer } from "../../client/vendor/marked";
 import { nativeProseSource, escapeProse, escapeStandaloneProse, groupNativeParagraphs, nativeBlockSource, nativeList } from "../../client/components/markdown/render/native-prose-source";
 
+import { webLinkSites } from "../../client/components/markdown/render/native-prose-source";
 const copy = vi.hoisted(() => vi.fn(async () => true));
 const readText = vi.hoisted(() => vi.fn(async ({ path }: { path: string }) => ({ path, text: "file contents" as string | null, bytes: 13 as number | null, error: null as string | null, errorKind: undefined as "missing" | undefined })));
 const openPath = vi.hoisted(() => vi.fn(async () => ({ error: null })));
@@ -69,6 +70,17 @@ const colors = { surface0: "#181818", surface1: "#222222", surface2: "#333333", 
 const tokens = buildThemeTokens(colors);
 const metrics = variantMetrics("document", 16);
 const context = { tokens, metrics, styles: buildStyles(tokens, "document", metrics), variant: "document" as const, collapseCode: false };
+it("reuses immutable native prose on remount without freezing favicon results", () => {
+  const paragraph = Lexer.lexInline("Hello **there** and `src/main.ts`");
+  const list = Lexer.lex("- one\n- two");
+  expect(nativeProseSource(paragraph)).toBe(nativeProseSource(paragraph));
+  expect(nativeBlockSource(list)).toBe(nativeBlockSource(list));
+  const links = Lexer.lexInline("[example](https://example.org)");
+  expect(webLinkSites(links)).toBe(webLinkSites(links));
+  expect(nativeProseSource(links, () => null).markdown).not.toContain("icon.png");
+  expect(nativeProseSource(links, () => "https://example.org/icon.png").markdown).toContain("icon.png");
+});
+
 const inline = (source: string) => Lexer.lexInline(source, { gfm: true });
 
 describe("native prose source", () => {

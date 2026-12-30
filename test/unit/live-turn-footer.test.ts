@@ -181,8 +181,10 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
     try {
       expect(renderer.root.findByProps({ testID: "reply-markdown" }).props.children).toBe("answer");
       expect(renderer.root.findAllByType(AssistantFooter)).toHaveLength(0);
+      const listeners = runtime.listeners.size;
       await act(async () => updateEnhancerPreferences({ showReplyFooter: true }));
       expect(renderer.root.findAllByType(AssistantFooter)).toHaveLength(1);
+      expect(runtime.listeners.size).toBe(listeners);
       await act(async () => updateEnhancerPreferences({ showReplyFooter: false }));
       expect(renderer.root.findAllByType(AssistantFooter)).toHaveLength(0);
     } finally { act(() => renderer.unmount()); resetEnhancerPreferences(); }

@@ -52,10 +52,14 @@ function textOf(value: unknown): string {
 
 function render(element: React.ReactElement) {
   let offset = 0;
+  const measured = vi.fn();
   let renderer!: ReactTestRenderer;
   act(() => {
     renderer = TestRenderer.create(element, { createNodeMock: (node) => ({
-      measure: (done: (...box: number[]) => void) => done(0, 0, 390, 600, 0, node.type === "ScrollView" ? 0 : -offset),
+      measure: (done: (...box: number[]) => void) => {
+        if ((node.props as { testID?: string }).testID === "preview-text-chunks") measured();
+        done(0, 0, 390, 600, 0, node.type === "ScrollView" ? 0 : -offset);
+      },
     }) });
   });
   mounted.push(renderer);
@@ -66,7 +70,7 @@ function render(element: React.ReactElement) {
     act(() => body.props.onScroll({ nativeEvent: { contentOffset: { y: to }, layoutMeasurement: { height: 600 }, contentSize: { height: 1_000_000 } } }));
     flush();
   };
-  return { renderer, flush, scroll };
+  return { renderer, flush, scroll, measured };
 }
 
 describe.each(["ios", "android"])("large native previews on %s", (os) => {
@@ -91,6 +95,26 @@ describe.each(["ios", "android"])("large native previews on %s", (os) => {
     const calls = renderLine.mock.calls.length;
     scroll(0);
     expect(renderLine).toHaveBeenCalledTimes(calls);
+  });
+
+  it("stops measuring on the way back through a fully loaded preview", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const lines = Array.from({ length: TEXT_CHUNK_LINES * 5 }, (_, i) => String(i));
+    const { renderer, scroll, measured } = render(React.createElement(HoverPreviewBody, null,
+      React.createElement(PreviewLines, { text: lines.join("\n"), lines, tokens, style: {} })));
+    for (let i = 0; i < 5; i++) scroll(i * TEXT_CHUNK_LINES * tokens.typography.mono.lineHeight);
+    expect(measured).toHaveBeenCalled();
+    expect(renderer.root.findAllByProps({ testID: "preview-text-placeholder" })).toHaveLength(0);
+    measured.mockClear();
+    scroll(1000);
+    scroll(0);
+    expect(measured).not.toHaveBeenCalled();
+    const longer = [...lines, "new tail"];
+    act(() => renderer.update(React.createElement(HoverPreviewBody, null,
+      React.createElement(PreviewLines, { text: longer.join("\n"), lines: longer, tokens, style: {} }))));
+    scroll(lines.length * tokens.typography.mono.lineHeight);
+    expect(measured).toHaveBeenCalled();
+    expect(textOf(renderer.toJSON())).toContain("new tail");
   });
 
   it("keeps diff file numbers and semantic fills across chunk boundaries", () => {

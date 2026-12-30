@@ -241,6 +241,22 @@ describe("SyntaxHighlightBlock line numbers and gutter", () => {
     act(() => renderer.unmount());
   });
 
+  it("skips local template scans for diffs and fully highlighted remounts", async () => {
+    enablePerf();
+    resetPerf();
+    const code = "const warmToken = 23;";
+    rpc.call.mockResolvedValueOnce({ language: "typescript", lines: [[{ text: code, color: null }]] } as never);
+    const cold = await render(code);
+    act(() => cold.unmount());
+    expect(counter("code.classifyLines")).toBe(1);
+    const warm = await render(code);
+    expect(textContent(warm.toJSON())).toContain(code);
+    act(() => warm.unmount());
+    const diff = await render("+new", { language: "diff", highlight: false });
+    act(() => diff.unmount());
+    expect(counter("code.classifyLines")).toBe(1);
+  });
+
   it("uses local tokenisation after the highlight request fails", async () => {
     rpc.call.mockRejectedValueOnce(new Error("daemon unavailable"));
     const code = "const localFallback = 42;";

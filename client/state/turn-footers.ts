@@ -3,7 +3,7 @@ import type { PaseoApi, PaseoAgentTimelineHandle } from "@getpaseo/client";
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
 import { useRpc } from "../debug/use-rpc";
 import { turnUsageRpc, type RecordedTurn, type SessionTurnModel } from "../../shared/turn-usage-rpc";
-import { createAgentTimelinePageReader, getAgentTimelinePageReader, timelineRewind, type AgentTimelinePageReader } from "./agent-timeline-page-reader";
+import { createAgentTimelinePageReader, getAgentTimelinePageReader, timelineRewind, type AgentTimelinePage, type AgentTimelinePageReader } from "./agent-timeline-page-reader";
 import { completedTurnFooters, startsTurn, type CompletedTurnFooter, type Entry, type TurnMarks } from "./turn-duration";
 import { hostDropsItem } from "../tools/host-dropped";
 import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
@@ -202,6 +202,9 @@ export function createTurnFooterStore(
   let observers = 0;
   let footers: Footers = new Map();
   let entries: Entry[] = [];
+  // A newly visible older reply extends the last published read. The reader
+  // shares its tail only until invalidation; a refresh also advances generation.
+  let windowPages: { ticket: number; tail: AgentTimelinePage; oldest: AgentTimelinePage } | null = null;
   /** The loaded entries begin at the agent's first item. */
   let fromStart = false;
   let running: boolean | null = null;
@@ -305,14 +308,14 @@ export function createTurnFooterStore(
     // afresh when something retains it next (`resume`).
     const wanted = () => ticket === generation && retained();
     const timeline = source();
-    let page = await pageReader.tail(timeline);
+    const tail = await pageReader.tail(timeline);
     // Every row the daemon recorded before it answered: the last row drawn can end before it, when the
     // projection folds a later row (a call's completion) into an earlier one.
-    const readTo = page.endCursor?.seq ?? page.entries.at(-1)?.seqEnd ?? -1;
-    const snapshot = page.agent;
-    const hasNewer = page.hasNewer;
-    const epoch = page.epoch;
-    let items = page.entries;
+    const readTo = tail.endCursor?.seq ?? tail.entries.at(-1)?.seqEnd ?? -1;
+    const { agent: snapshot, hasNewer, epoch } = tail;
+    const previous = windowPages?.ticket === ticket && windowPages.tail === tail ? windowPages : null;
+    let page = previous?.oldest ?? tail;
+    let items = previous ? entries : tail.entries;
     while (ticket === generation && retained()) {
       if (page.error || page.staleCursor || page.gap || page.epoch !== epoch) throw new Error("Incomplete turn footer timeline");
       if (!page.hasOlder || !needsOlder(items)) break;
@@ -405,6 +408,7 @@ export function createTurnFooterStore(
       if (!at) next.set(footer.at, at = new Map());
       at.set(footer.text, value);
     }
+    windowPages = { ticket, tail, oldest: page };
     entries = items;
     fromStart = atStart;
     footers = next;
@@ -458,6 +462,7 @@ export function createTurnFooterStore(
             // A read nothing retains any more fails unpublished, as it would have landed: the next retainer
             // reads afresh (`resume`).
             if (ticket === generation && retained()) {
+              windowPages = null;
               entries = [];
               workEntries = [];
               footers = new Map();
@@ -540,6 +545,7 @@ export function createTurnFooterStore(
           works.clear();
           lineCounts.clear();
         }
+        windowPages = null;
         entries = [];
         workEntries = [];
         footers = new Map();
@@ -594,6 +600,7 @@ export function createTurnFooterStore(
     dirty = false;
     unsubscribe?.();
     unsubscribe = null;
+    windowPages = null;
     entries = [];
     workEntries = [];
     fromStart = false;

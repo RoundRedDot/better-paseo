@@ -35,7 +35,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
       const empty = props.ListEmptyComponent as React.ReactNode;
       return React.createElement(
         "FlatList",
-        { ref: props.ref, testID: props.testID, refreshing: props.refreshing, onRefresh: props.onRefresh, refreshControl: props.refreshControl, alwaysBounceVertical: props.alwaysBounceVertical, onContentSizeChange: props.onContentSizeChange, onScroll: props.onScroll, contentOffset: props.contentOffset, contentContainerStyle: props.contentContainerStyle, onScrollToIndexFailed: props.onScrollToIndexFailed, onEndReached: props.onEndReached, data: props.data, extraData: props.extraData, viewabilityConfigCallbackPairs: props.viewabilityConfigCallbackPairs },
+        { ref: props.ref, testID: props.testID, refreshing: props.refreshing, onRefresh: props.onRefresh, refreshControl: props.refreshControl, alwaysBounceVertical: props.alwaysBounceVertical, onContentSizeChange: props.onContentSizeChange, onScroll: props.onScroll, scrollEventThrottle: props.scrollEventThrottle, contentOffset: props.contentOffset, contentContainerStyle: props.contentContainerStyle, onScrollToIndexFailed: props.onScrollToIndexFailed, onEndReached: props.onEndReached, data: props.data, extraData: props.extraData, viewabilityConfigCallbackPairs: props.viewabilityConfigCallbackPairs },
         data.length
           ? data.map((item, index) => {
               host.rowRenders += 1;
@@ -8588,7 +8588,10 @@ describe("Tasks board, phone", () => {
     scroll(200);
     expect(hostsById("phone-scroll-top")).toHaveLength(0);
     expect(hostsById("phone-scroll-bottom")).toHaveLength(1);
+    const renders = host.rowRenders;
     scroll(625);
+    expect(host.rowRenders).toBe(renders);
+    expect(list().props.scrollEventThrottle).toBe(16);
     expect(hostsById("phone-scroll-top")).toHaveLength(0);
     expect(hostsById("phone-scroll-bottom")).toHaveLength(0);
     scroll(200);

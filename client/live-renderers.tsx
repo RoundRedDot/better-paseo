@@ -822,7 +822,7 @@ function LiveAssistantMessageRenderer({
   // are independent: each turn keeps one under its last model reply.
   const tailKey = useTextItemTailKey(agentId, "assistant", timestamp.getTime(), messageText);
   const isTail = useTimelineTailSlot(agentId, tailKey.key, tailKey.previous, timestamp.getTime(), true);
-  const turnRunning = useAgent(agentId, (agent) => agent.status === "running") === true;
+  const running = useAgent(agentId, (agent) => agent.status === "running");
   const hostSlotKey = useRef(`assistant:${agentId}:${timestamp.getTime()}`).current;
 
   // Paseo's own reply sits 16pt above the tool row that follows it (its 12pt
@@ -873,6 +873,9 @@ function LiveAssistantMessageRenderer({
   const footer = (
     <TurnFooter
       agentId={agentId}
+      running={running}
+      provider={provider}
+      cwd={cwd}
       text={messageText}
       at={timestamp}
       theme={theme}
@@ -920,12 +923,12 @@ function LiveAssistantMessageRenderer({
       )}
       {/* A split reply draws the card on the block that carries the whole text, as its footer does. */}
       {!envelope && !streaming && standardFoldActive(preferences) && (item.data.blockIndex === undefined || item.data.messageText !== undefined) ? (
-        <ReplyTurnWork agentId={agentId} at={timestamp.getTime()} text={messageText} handover={isTail && !turnRunning}
+        <ReplyTurnWork agentId={agentId} at={timestamp.getTime()} text={messageText} handover={isTail && !running}
           tokens={tokens} compact={layout.compact} />
       ) : null}
       <DetailsHostSlot agentId={agentId} itemKey={hostSlotKey} tokens={tokens} compact={layout.compact} />
       <TimelineTail agentId={agentId} tokens={tokens} compact={layout.compact} isTail={isTail} at={timestamp.getTime()} kind="reply"
-        drawWork={turnRunning} />
+        drawWork={running === true} />
       {/* Above the host's own footer the row comes last, so taking back the
           host's room pulls that footer up to it and over nothing else. */}
       {!envelope ? footer : null}
@@ -1055,6 +1058,9 @@ const PromptTurnWork = memo(function PromptTurnWork({ agentId, promptKey, at, to
  */
 const TurnFooter = memo(function TurnFooter({
   agentId,
+  running,
+  provider,
+  cwd,
   text,
   at,
   theme,
@@ -1064,6 +1070,9 @@ const TurnFooter = memo(function TurnFooter({
   takenBack,
 }: {
   agentId: string;
+  running: boolean | null;
+  provider: string | null;
+  cwd: string | null;
   text: string;
   at: Date;
   theme: PluginTheme;
@@ -1077,7 +1086,6 @@ const TurnFooter = memo(function TurnFooter({
    */
   takenBack: number;
 }) {
-  const running = useAgent(agentId, (agent) => agent.status === "running");
   const paseo = usePaseo();
   const timing = useTurnFooter(paseo, agentId, at.getTime(), text, running, streaming);
   const shown = useEnhancerPreferences().showReplyFooter;
@@ -1085,7 +1093,7 @@ const TurnFooter = memo(function TurnFooter({
   if (!timing || !shown) return null;
   return <CompletedReplyFooter agentId={agentId} replyAt={at.getTime()} text={text} theme={theme} at={new Date(timing.completedAt)} tokens={tokens}
     compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage}
-    turnProvider={timing.provider} turnModel={timing.model} turnThinkingOptionId={timing.thinkingOptionId}
+    cwd={cwd} agentName={timing.provider ?? provider} turnModel={timing.model} turnThinkingOptionId={timing.thinkingOptionId}
     hostFooterBelow={timing.endsTurn || hiddenQuestion}
     takenBack={takenBack - (hiddenQuestion ? HOST_ITEM_GAP : 0)} />;
 });
@@ -1100,7 +1108,7 @@ function hostFooterSpace(takenBack: number): { spaceAbove: number } {
 /** The host's footer hangs under a later row of the turn: nothing to take back. */
 const HOST_FOOTER_ELSEWHERE = { spaceAbove: 0 };
 
-function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage, turnProvider, turnModel, turnThinkingOptionId, hostFooterBelow, takenBack }: {
+function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage, cwd, agentName, turnModel, turnThinkingOptionId, hostFooterBelow, takenBack }: {
   agentId: string;
   /** The reply row's timestamp, which its split rows share. */
   replyAt: number;
@@ -1112,7 +1120,8 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   durationMs: number | null;
   startedAt: number | null;
   usage?: TurnUsage;
-  turnProvider?: string;
+  cwd: string | null;
+  agentName: string | null;
   /** Model recorded for this completed turn; undefined when unavailable. */
   turnModel?: string | null;
   /** Thinking level recorded for this completed turn; null means model default, undefined means unknown. */
@@ -1125,9 +1134,6 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   hostFooterBelow: boolean;
   takenBack: number;
 }) {
-  const currentProvider = useAgent(agentId, (agent) => agent.provider);
-  const agentName = turnProvider ?? currentProvider;
-  const cwd = useAgent(agentId, (agent) => agent.cwd);
   const paseo = usePaseo();
   const modelId = turnModel ?? null;
   const thinkingOptionId = turnThinkingOptionId ?? null;

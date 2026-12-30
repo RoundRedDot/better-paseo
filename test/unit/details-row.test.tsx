@@ -51,6 +51,7 @@ import { ReasoningCard } from "../../client/components/reasoning-trace";
 import { TaskActivityRow } from "../../client/components/task-activity-row";
 import { TaskList } from "../../client/components/task-list";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
+import * as toolCopy from "../../client/tools/copy";
 import { classifyTool, type ToolCallView } from "../../client/tools/classify";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { Animated, StyleSheet } from "./helpers/rn-mock";
@@ -318,6 +319,19 @@ describe("tool menu copy order", () => {
     expect(actions().props.pointerEvents).toBe("auto");
     act(() => actions().props.onBlur());
     expect(actions().props.pointerEvents).toBe("none");
+  });
+  it("prepares hidden touch copies only on demand, retaining expanded actions", () => {
+    const data = fixtures[0]![1];
+    const plan = vi.spyOn(toolCopy, "toolCopyPlan");
+    try {
+      render(<ToolCallout timelineCard data={data} tokens={tokens} previewKey="lazy:preview" />);
+      expect(plan).not.toHaveBeenCalled();
+      act(() => row().props.onLongPress());
+      expect(menuLabels()).toContain("Copy command and output");
+      expect(plan).toHaveBeenCalled();
+      act(() => renderer!.update(wrap(<ToolCallout expanded timelineCard data={data} tokens={tokens} previewKey="lazy:preview" />)));
+      expect(renderer!.root.findAllByType(ToolbarCopyButton).length).toBeGreaterThan(0);
+    } finally { plan.mockRestore(); }
   });
   it.each(fixtures)("renders %s copies in design order", (_name, data, expected) => {
     render(<ToolCallout data={data} tokens={tokens} previewKey="tool:preview" />);

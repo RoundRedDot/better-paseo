@@ -529,17 +529,18 @@ const SPLIT_LRU_LIMIT = 150;
 const SPLIT_LRU_MAX_CHARS = 100_000;
 const splitLru = new Map<string, { blocks: string[]; links: Links }>();
 
-function splitWhole(input: string, mode: DirectiveMode): BlockCache {
-  const key = `${mode}\0${input}`;
-  const cached = splitLru.get(key);
-  if (cached) {
+function splitWhole(input: string, mode: DirectiveMode, streaming: boolean): BlockCache {
+  // Growing tails are single-use. Keep the shared cache for remounted history.
+  const key = !streaming && input.length <= SPLIT_LRU_MAX_CHARS ? `${mode}\0${input}` : null;
+  const cached = key && splitLru.get(key);
+  if (key && cached) {
     splitLru.delete(key);
     splitLru.set(key, cached);
     return { input, mode, blocks: cached.blocks, links: cached.links, verifiedCount: 0, verifiedLength: 0, primed: true };
   }
   const { tokens, links } = lexMessage(input, mode);
   const blocks = mergeTokensIntoBlocks(tokens).map(copyString);
-  if (input.length <= SPLIT_LRU_MAX_CHARS) {
+  if (key) {
     splitLru.set(key, { blocks, links });
     if (splitLru.size > SPLIT_LRU_LIMIT) splitLru.delete(splitLru.keys().next().value!);
   }
@@ -551,7 +552,7 @@ function splitWhole(input: string, mode: DirectiveMode): BlockCache {
  * (line endings normalised). Pass the message's own cache to reuse the stable
  * prefix of the previous call; without one, every call lexes the whole text.
  */
-export function splitBlocks(markdown: string, cache?: BlockCache, codex: boolean | DirectiveMode = true): string[] {
+export function splitBlocks(markdown: string, cache?: BlockCache, codex: boolean | DirectiveMode = true, streaming = false): string[] {
   const mode = directiveModeOf(codex);
   if (cache === undefined) return splitBlockTokens(markdown, mode).blocks;
   // Footnote references and definitions must share one tree.
@@ -564,7 +565,7 @@ export function splitBlocks(markdown: string, cache?: BlockCache, codex: boolean
   const input = markdown.includes("\r") ? markdown.replace(lineEndingPattern, "\n") : markdown;
   if (cache.primed && cache.mode === mode && cache.input === input) return cache.blocks;
 
-  const next = reuse(cache, input, mode) ?? splitWhole(input, mode);
+  const next = reuse(cache, input, mode) ?? splitWhole(input, mode, streaming);
   cache.input = next.input;
   cache.mode = mode;
   cache.blocks = next.blocks;

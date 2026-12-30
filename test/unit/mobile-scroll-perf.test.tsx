@@ -164,6 +164,28 @@ describe("mobile vertical scroll performance", () => {
     }
   });
 
+  it("orders each window once for tool groups and reply neighbours", async () => {
+    const agent = "scroll-order";
+    const tool: ToolCallView = { id: "t", callId: "t", title: "t", tool: "shell", status: "completed" };
+    function Window() {
+      useTimelineToolGroup(agent, 200, tool, true);
+      useNextEntryIsRow(agent, 100, "reply", true);
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Window)); });
+    const sort = vi.spyOn(Array.prototype, "sort");
+    let remove!: () => void;
+    try {
+      await act(async () => { remove = registerTimelineEntry(agent, 100, "reply", "reply:100"); });
+      const sorts = sort.mock.contexts.filter((rows) => Array.isArray(rows) && rows.length === 2 && rows[0]?.at === 100 && rows[1]?.at === 200);
+      expect(sorts).toHaveLength(1);
+    } finally {
+      sort.mockRestore();
+      await act(async () => { remove(); renderer.unmount(); });
+    }
+  });
+
   it("avoids re-measuring verified reply-to-row pairs when distant rows mount during scrolling", async () => {
     const agent = "mobile-scroll-next-entry-cache";
     let replyMeasures = 0;

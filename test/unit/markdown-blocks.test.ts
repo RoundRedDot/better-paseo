@@ -12,6 +12,15 @@ import { fixtureNames, streamTexts } from "./helpers/stream-texts";
 const texts = fixtureNames().flatMap((name) => streamTexts(name)).filter((t) => t.text.trim() !== "");
 
 describe("splitBlocks", () => {
+  it("keeps remounts warm through a long run of changing single-block tails", () => {
+    const history = "Completed **reply** with [docs](https://example.org).";
+    const original = splitBlocks(history, createBlockCache());
+    const live = createBlockCache();
+    for (let i = 0; i < 180; i++) splitBlocks("growing " + "x".repeat(i), live, true, true);
+    expect(splitBlocks(history, createBlockCache())).toBe(original);
+    expect(splitBlocks(history, createBlockCache(), false)).not.toBe(original);
+  });
+
   it("joins back into its input", () => {
     for (const { text } of texts) expect(splitBlocks(text).join("")).toBe(text.replace(/\r\n?/g, "\n"));
   });

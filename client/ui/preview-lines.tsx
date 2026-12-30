@@ -195,13 +195,18 @@ function ChunkedPreviewLines(props: PreviewLinesProps) {
     fontSize: tokens.typography.mono.size,
     wraps,
   }, Dimensions.get("window").height || 800));
+  // Loaded chunks stay mounted. Only new placeholders need viewport probes.
+  const complete = useMemo(() => chunks.every((chunk) => loaded.has(`${chunk.from}:${chunk.offset}`)), [chunks, loaded]);
   const layouts = useRef(new Map<string, { y: number; height: number }>());
   const frame = useRef<number | null>(null);
   const alive = useRef(false);
-  const latest = useRef({ chunks, width, lineHeight: tokens.typography.mono.lineHeight, fontSize: tokens.typography.mono.size, wraps });
-  latest.current = { chunks, width, lineHeight: tokens.typography.mono.lineHeight, fontSize: tokens.typography.mono.size, wraps };
+  const { lineHeight, size: fontSize } = tokens.typography.mono;
+  const estimates = useMemo(() => chunks.map((chunk) =>
+    estimatedChunkHeight(chunk, { width, lineHeight, fontSize, wraps })), [chunks, width, lineHeight, fontSize, wraps]);
+  const latest = useRef({ chunks, estimates });
+  latest.current = { chunks, estimates };
   const measure = useCallback(() => {
-    if (!viewport || !scroller || !root.current || frame.current !== null) return;
+    if (complete || !viewport || !scroller || !root.current || frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
       root.current?.measure((_x, _y, _width, _height, _pageX, top) => {
@@ -211,10 +216,10 @@ function ChunkedPreviewLines(props: PreviewLinesProps) {
           const to = from + height * 2;
           const visible: string[] = [];
           let y = 0;
-          latest.current.chunks.forEach((chunk) => {
+          latest.current.chunks.forEach((chunk, index) => {
             const key = `${chunk.from}:${chunk.offset}`;
             const layout = layouts.current.get(key);
-            const size = layout?.height ?? estimatedChunkHeight(chunk, latest.current);
+            const size = layout?.height ?? latest.current.estimates[index]!;
             const at = layout?.y ?? y;
             if (at < to && at + size > from) visible.push(key);
             y = at + size;
@@ -223,8 +228,9 @@ function ChunkedPreviewLines(props: PreviewLinesProps) {
         });
       });
     });
-  }, [scroller, viewport]);
+  }, [complete, scroller, viewport]);
   useEffect(() => {
+    if (complete) return;
     alive.current = true;
     const release = viewport?.subscribe(measure);
     measure();
@@ -234,13 +240,13 @@ function ChunkedPreviewLines(props: PreviewLinesProps) {
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
     };
-  }, [viewport, measure]);
+  }, [complete, viewport, measure]);
   useEffect(measure, [measure, chunks, width, wraps, tokens]);
   return <View ref={root} collapsable={false} testID="preview-text-chunks" onLayout={(event) => {
     setWidth(event.nativeEvent.layout.width);
     measure();
   }}>
-    {chunks.map((chunk) => {
+    {chunks.map((chunk, index) => {
       const key = `${chunk.from}:${chunk.offset}`;
       return <View key={key} testID="preview-text-chunk" onLayout={(event) => {
         const { y, height } = event.nativeEvent.layout;
@@ -248,7 +254,7 @@ function ChunkedPreviewLines(props: PreviewLinesProps) {
         measure();
       }}>
         {!viewport || loaded.has(key) ? <PreviewChunk props={props} chunk={chunk} numbers={numbers} gutter={gutter} />
-          : <View testID="preview-text-placeholder" style={{ height: estimatedChunkHeight(chunk, latest.current) }} />}
+          : <View testID="preview-text-placeholder" style={{ height: estimates[index] }} />}
       </View>;
     })}
   </View>;

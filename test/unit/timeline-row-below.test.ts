@@ -132,6 +132,23 @@ describe("a row below that mounts and unmounts, on a host that spaces rows", () 
 });
 
 describe("a row below that mounts and unmounts, on a host that stacks rows", () => {
+  it.each(["tool", "replyBoundary"] as const)("keeps the tool height when a settled %s leaves and returns", async (kind) => {
+    noteRowGap(0);
+    const agentId = "edge-" + kind;
+    const mountNext = () => registerTimelineEntry(agentId, 2000, kind, "settled-next");
+    let forget = mountNext();
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(tool(agentId, 1000)); });
+    try {
+      expect(marginBottom(renderer)).toBeUndefined();
+      const before = renders.count;
+      await act(async () => forget());
+      expect(marginBottom(renderer)).toBeUndefined();
+      await act(async () => { forget = mountNext(); });
+      expect(renders.count).toBe(before);
+    } finally { await act(async () => { renderer.unmount(); forget(); }); }
+  });
+
   it("keeps following the row below: no compensation above a row, compensation above a reply", async () => {
     noteRowGap(0);
     expect(hostStacksRows()).toBe(true);

@@ -102,6 +102,20 @@ describe("block registry", () => {
     tool.release();
   });
 
+  it("evicts by last release without sorting the registry as each new cell mounts", () => {
+    const agentId = "registry-rotate";
+    for (let i = 0; i < BLOCK_REGISTRY_LIMIT; i++) registerBlock(entry(String(i), { agentId })).release();
+    const first = registerBlock(entry("0", { agentId }));
+    first.release();
+    const sort = vi.spyOn(Array.prototype, "sort");
+    try {
+      registerBlock(entry("next", { agentId })).release();
+      expect(sort).not.toHaveBeenCalled();
+    } finally { sort.mockRestore(); }
+    expect(getBlock(agentId, "0")?.mounted).toBe(false);
+    expect(getBlock(agentId, "1")).toBeNull();
+  });
+
   it("drops the oldest tombstones first at the 500 entry cap", () => {
     const agentId = "registry-limit";
     expect(BLOCK_REGISTRY_LIMIT).toBe(500);

@@ -99,7 +99,7 @@ interface Split {
 }
 
 function split(text: string, cache: BlockCache, streaming: boolean, directives: DirectiveMode): Split {
-  const blocks = splitBlocks(text, cache, directives);
+  const blocks = splitBlocks(text, cache, directives, streaming);
   const last = blocks[blocks.length - 1] ?? "";
   return { blocks, tail: streaming ? repairTail(last) : last, links: cache.links };
 }

@@ -13,11 +13,12 @@ export interface BlockRegistration {
 interface StoredBlock {
   entry: BlockEntry;
   owners: Set<object>;
-  age: number;
 }
 
 interface AgentRegistry {
   entries: Map<string, StoredBlock>;
+  /** In last-release order, excluding rows that have since remounted. */
+  tombstones: Set<string>;
   list: readonly BlockEntry[] | null;
   listListeners: Set<() => void>;
   entryListeners: Map<string, Set<() => void>>;
@@ -25,12 +26,11 @@ interface AgentRegistry {
 
 const registries = new Map<string, AgentRegistry>();
 const EMPTY: readonly BlockEntry[] = [];
-let sequence = 0;
 
 function registryFor(agentId: string): AgentRegistry {
   let registry = registries.get(agentId);
   if (!registry) {
-    registry = { entries: new Map(), list: EMPTY, listListeners: new Set(), entryListeners: new Map() };
+    registry = { entries: new Map(), tombstones: new Set(), list: EMPTY, listListeners: new Set(), entryListeners: new Map() };
     registries.set(agentId, registry);
   }
   return registry;
@@ -62,12 +62,11 @@ function preserveMeasurement(previous: BlockEntry, next: BlockEntry): void {
 function pruneOldTombstones(registry: AgentRegistry): string[] {
   const removed: string[] = [];
   while (registry.entries.size > BLOCK_REGISTRY_LIMIT) {
-    const oldest = Array.from(registry.entries.entries())
-      .filter(([, record]) => record.owners.size === 0)
-      .sort((a, b) => a[1].age - b[1].age)[0];
-    if (!oldest) break;
-    registry.entries.delete(oldest[0]);
-    removed.push(oldest[0]);
+    const oldest = registry.tombstones.values().next();
+    if (oldest.done) break;
+    registry.tombstones.delete(oldest.value);
+    registry.entries.delete(oldest.value);
+    removed.push(oldest.value);
   }
   return removed;
 }
@@ -80,7 +79,7 @@ export function registerBlock(entry: BlockEntry): BlockRegistration {
   const mountedEntry = { ...entry, mounted: true };
   if (previous) {
     // A tombstone mounting again: its row is back on screen and can be placed.
-    if (previous.owners.size === 0) scheduleOrderMeasure(entry.agentId);
+    if (registry.tombstones.delete(entry.id)) scheduleOrderMeasure(entry.agentId);
     previous.owners.add(owner);
     if (!sameEntry(previous.entry, mountedEntry)) {
       preserveMeasurement(previous.entry, mountedEntry);
@@ -89,7 +88,7 @@ export function registerBlock(entry: BlockEntry): BlockRegistration {
       publish(registry, [entry.id, ...removed]);
     }
   } else {
-    registry.entries.set(entry.id, { entry: mountedEntry, owners: new Set([owner]), age: sequence++ });
+    registry.entries.set(entry.id, { entry: mountedEntry, owners: new Set([owner]) });
     const removed = pruneOldTombstones(registry);
     publish(registry, [entry.id, ...removed]);
     scheduleOrderMeasure(entry.agentId);
@@ -115,7 +114,7 @@ export function registerBlock(entry: BlockEntry): BlockRegistration {
       const tombstone = { ...record.entry, mounted: false };
       preserveMeasurement(record.entry, tombstone);
       record.entry = tombstone;
-      record.age = sequence++;
+      registry.tombstones.add(entry.id);
       const pruned = pruneOldTombstones(registry);
       publish(registry, [entry.id, ...pruned]);
     },

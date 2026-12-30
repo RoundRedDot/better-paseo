@@ -1152,12 +1152,13 @@ describe("TaskCardView rows", () => {
     const rowH = compact ? 48 : 40;
     const viewportH = 8 * rowH;
     const contentH = 13 * rowH;
-    const tree = await render(cardElement(card, {
+    const commits = vi.fn();
+    const tree = await render(React.createElement(React.Profiler, { id: "todo", onRender: commits }, cardElement(card, {
       todo: { completed: 1, total: items.length, items },
       compact,
       todoExpanded: true,
       animated: false,
-    }));
+    })));
     const topFade = () => tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-todo-fade-top");
     const bottomFade = () => tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-todo-fade-bottom");
     const scroll = () => hostByTestId(tree.root, "task-card-todo-scroll");
@@ -1187,6 +1188,12 @@ describe("TaskCardView rows", () => {
     expect(bottomFade()).toHaveLength(1);
     expect(topFade()[0]!.props.pointerEvents).toBe("none");
     expect(flat(topFade()[0]!.props.style)).toMatchObject({ position: "absolute", top: 0 });
+
+    commits.mockClear();
+    for (const y of [2 * rowH, rowH, 3 * rowH]) {
+      await act(async () => scroll().props.onScroll({ nativeEvent: { contentOffset: { y } } }));
+    }
+    expect(commits).not.toHaveBeenCalled();
 
     // At bottom: only top fade remains.
     await act(async () => scroll().props.onScroll({

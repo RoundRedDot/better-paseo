@@ -471,30 +471,34 @@ const SETTLED_KEPT = 4;
  * screen (as `newestSettled`). A reply or thought asks what comes right after
  * it (`nextEntryIsRow`), and that item is often the one the list unmounted.
  */
-const settledPlaces = new Map<string, Array<Position & { key: string }>>();
+const settledPlaces = new Map<string, { keys: Set<string>; places: Position[] }>();
 
 function notePlace(agentId: string, key: string, entry: Entry): void {
-  const places = settledPlaces.get(agentId) ?? [];
-  if (places.some((place) => place.key === key)) return;
-  const place = { key, at: entry.at, order: entry.order, row: entry.row, stacked: entry.stacked };
+  let history = settledPlaces.get(agentId);
+  if (!history) settledPlaces.set(agentId, history = { keys: new Set(), places: [] });
+  const { keys, places } = history;
+  if (keys.has(key)) return;
+  keys.add(key);
+  const place = { at: entry.at, order: entry.order, row: entry.row, stacked: entry.stacked, replyBoundary: entry.replyBoundary };
   places.splice(lowerBound(places.length, (i) => compare(places[i]!, place) > 0), 0, place);
-  settledPlaces.set(agentId, places);
 }
 
 /** The first complete item's place strictly after `self`, mounted or not; null when none is known. */
 function nextSettledPlace(agentId: string, self: { at: number; order: number }): Position | null {
-  const places = settledPlaces.get(agentId);
+  const places = settledPlaces.get(agentId)?.places;
   if (!places) return null;
   const index = lowerBound(places.length, (i) => compare(places[i]!, self) > 0);
   const first = places[index];
   if (!first) return null;
   let row = true;
   let stacked = true;
+  let replyBoundary = true;
   for (let i = index; i < places.length && compare(places[i]!, first) === 0; i++) {
     row &&= places[i]!.row;
     stacked &&= places[i]!.stacked;
+    replyBoundary &&= places[i]!.replyBoundary === true;
   }
-  return { at: first.at, order: first.order, row, stacked };
+  return { at: first.at, order: first.order, row, stacked, replyBoundary };
 }
 
 function noteSettled(agentId: string, entry: Entry): void {
@@ -841,9 +845,17 @@ function sharesColumn(a: ViewBox, b: ViewBox): boolean {
  * reply that closes the turn sits in the wider column outside them. Items
  * in another pane share none of it.
  */
-function toolNeighbours(ordered: readonly Entry[], measured: Map<Entry, ViewBox | null>) {
+function toolNeighbours(agentId: string, ordered: readonly Entry[], measured: Map<Entry, ViewBox | null>) {
   const rowBelow = rowsBelow(ordered);
   const beforeBoundary = new Set<Entry>();
+  // The virtual window may end just before a settled row or a Codex rule.
+  // Keep its gap when that neighbour unmounts, as nextEntryIsRow does for prose.
+  const last = ordered[ordered.length - 1];
+  if (last && (last.tool || last.checklist)) {
+    const next = nextSettledPlace(agentId, last);
+    if (next?.stacked) rowBelow[ordered.length - 1] = true;
+    if (next?.replyBoundary) beforeBoundary.add(last);
+  }
   const boundaries = ordered.some((entry) => entry.replyBoundary);
   const placed = [];
   for (let index = 0; index < ordered.length; index++) {
@@ -923,7 +935,7 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
   }
   timeline.superseded = superseded;
   timeline.repeated = repeated;
-  const ordered = [...drawn(timeline)].sort((a, b) => compare(a, b) || a.sequence - b.sequence);
+  const { ordered } = timelineLookup(timeline);
   const position = new Map<Entry, number>();
   // A chat mounted in two panes must not count the same call twice.
   const firstById = new Map<string, Entry>();
@@ -944,7 +956,7 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
   });
   const groups = groupAdjacentTools(unique);
   const slots = new Map<Entry, ToolSlot>();
-  const { rowBelow, beforeBoundary } = toolNeighbours(ordered, measuredBoxes);
+  const { rowBelow, beforeBoundary } = toolNeighbours(timeline.agentId, ordered, measuredBoxes);
   ordered.forEach((entry, index) => {
     if (entry.checklist) entry.checklistBelow = { rowBelow: rowBelow[index]!, boundaryBelow: beforeBoundary.has(entry) };
   });
@@ -1413,6 +1425,7 @@ export function useChecklistBelow(
 }
 
 interface Position {
+  replyBoundary?: boolean;
   at: number;
   order: number;
   row: boolean;
@@ -1440,7 +1453,7 @@ function tieType(entry: Tie): number {
 
 function timelineLookup(timeline: AgentTimeline): TimelineLookup {
   if (timeline.lookup) return timeline.lookup;
-  const ordered = [...drawn(timeline)].sort(compare);
+  const ordered = [...drawn(timeline)].sort((a, b) => compare(a, b) || a.sequence - b.sequence);
   const positions: Position[] = [];
   for (const entry of ordered) {
     const position = positions[positions.length - 1];

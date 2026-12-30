@@ -25,12 +25,21 @@ export interface NativeProseSource {
  */
 export type FaviconPolicy = (host: string) => string | null;
 
+// lexBlock shares immutable token trees across virtual row mounts. Keep only
+// their pure projections: a web link must pick up the current favicon policy.
+const sitesByTokens = new WeakMap<readonly Token[], readonly string[]>();
+const inlineSources = new WeakMap<readonly Token[], NativeProseSource>();
+const blockSources = new WeakMap<readonly Token[], NativeProseSource>();
+
 /**
  * The sites (origins) a block's web links point at, in order, without
  * building its source: what a block must watch for favicons. A block without
  * web links gets the same empty array every time.
  */
 export function webLinkSites(tokens: readonly Token[] | undefined): readonly string[] {
+  if (!tokens) return NO_SITES;
+  const cached = sitesByTokens.get(tokens);
+  if (cached) return cached;
   const sites: string[] = [];
   const seen = new Set<string>();
   const visit = (runs: readonly Token[] | undefined) => {
@@ -46,7 +55,9 @@ export function webLinkSites(tokens: readonly Token[] | undefined): readonly str
     }
   };
   visit(tokens);
-  return sites.length ? sites : NO_SITES;
+  const result = sites.length ? sites : NO_SITES;
+  sitesByTokens.set(tokens, result);
+  return result;
 }
 const NO_SITES: readonly string[] = [];
 
@@ -135,8 +146,12 @@ function proseWriter(favicon?: FaviconPolicy) {
 }
 
 export function nativeProseSource(tokens: readonly Token[], favicon?: FaviconPolicy): NativeProseSource {
+  const cached = inlineSources.get(tokens);
+  if (cached) return cached;
   const writer = proseWriter(favicon);
-  return { markdown: writer.inline(tokens), links: writer.links, hosts: writer.hosts };
+  const source = { markdown: writer.inline(tokens), links: writer.links, hosts: writer.hosts };
+  if (!source.hosts.length) inlineSources.set(tokens, source);
+  return source;
 }
 
 /** Local images and styled mentions retain their own renderers off iOS native prose. */
@@ -160,6 +175,8 @@ export function nativeList(token: Token): boolean {
 }
 
 export function nativeBlockSource(tokens: readonly Token[], favicon?: FaviconPolicy): NativeProseSource {
+  const cached = blockSources.get(tokens);
+  if (cached) return cached;
   const writer = proseWriter(favicon);
   const blocks = (runs: readonly Token[]): string => runs.map((token): string => {
     if (token.type === "space") return "";
@@ -171,7 +188,9 @@ export function nativeBlockSource(tokens: readonly Token[], favicon?: FaviconPol
     }).join("\n");
     return writer.inline((token as Tokens.Paragraph).tokens ?? [token]);
   }).filter(Boolean).join("\n\n");
-  return { markdown: blocks(tokens), links: writer.links, hosts: writer.hosts };
+  const source = { markdown: blocks(tokens), links: writer.links, hosts: writer.hosts };
+  if (!source.hosts.length) blockSources.set(tokens, source);
+  return source;
 }
 
 /** Batch up to eight paragraphs / 8 KiB; an oversized single paragraph stays intact. */
