@@ -102,11 +102,11 @@ describe("sidebar width", () => {
       delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
     }
   });
-  it.each(["inline", "floating"] as const)("keeps the user's width up to 1000 px while there is room in %s mode", (mode) => {
+  it.each(["inline", "floating"] as const)("keeps the user's width up to 1200 px while there is room in %s mode", (mode) => {
     expect(sidebarWidth(2000, 380, mode)).toBe(380);
     expect(sidebarWidth(2000, 800, mode)).toBe(800);
-    expect(sidebarWidth(2000, 1000, mode)).toBe(1000);
-    expect(sidebarWidth(2000, 1100, mode)).toBe(1000);
+    expect(sidebarWidth(2000, 1200, mode)).toBe(1200);
+    expect(sidebarWidth(2000, 1300, mode)).toBe(1200);
     expect(sidebarWidth(2000, 100, mode)).toBe(SIDEBAR.min);
   });
 
@@ -114,7 +114,7 @@ describe("sidebar width", () => {
     // 1024 wide: 1024 - 12 - 612 = 400 left, so 380 still fits; 1000 leaves 376.
     expect(sidebarWidth(1024, 380, "inline")).toBe(380);
     expect(sidebarWidth(1000, 380, "inline")).toBe(376);
-    expect(sidebarWidth(SIDEBAR.inlineFrom, 1000, "inline")).toBe(SIDEBAR.inlineFrom - SIDEBAR.gap - SIDEBAR.lanesMin);
+    expect(sidebarWidth(SIDEBAR.inlineFrom, 1200, "inline")).toBe(SIDEBAR.inlineFrom - SIDEBAR.gap - SIDEBAR.lanesMin);
     expect(sidebarWidth(900, 380, "inline")).toBe(276);
     expect(sidebarWidth(860, 380, "inline")).toBe(260);
   });
