@@ -6,19 +6,24 @@ type BoardAccess = "owner" | "write" | "read";
 let access: BoardAccess | "pending" = "owner";
 let scoped = false;
 let sharedSettings: TasksSettings | null = null;
-const roleListeners = new Set<() => void>();
+type AccessListener = (phase: "invalidated" | "resolved") => void;
+const accessListeners = new Set<AccessListener>();
 
-export function subscribeBoardRole(listener: () => void) {
-  roleListeners.add(listener);
-  return () => roleListeners.delete(listener);
+export function subscribeBoardAccess(listener: AccessListener) {
+  accessListeners.add(listener);
+  return () => accessListeners.delete(listener);
+}
+
+export function invalidateBoardAccess() {
+  for (const listener of accessListeners) listener("invalidated");
 }
 
 export function setBoardAccess(next: BoardAccess | "pending", settings: TasksSettings | null = null, accountScoped = false): void {
-  const changed = access !== next;
   scoped = accountScoped;
   access = next;
   sharedSettings = next === "owner" ? null : settings;
-  if (changed) for (const listener of roleListeners) listener();
+  // daemon.manage may change without changing the board role.
+  for (const listener of accessListeners) listener("resolved");
 }
 
 export const boardRole = () => access;

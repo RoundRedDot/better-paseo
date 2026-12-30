@@ -792,7 +792,7 @@ describe("useAllHostsBoard", () => {
     }
   });
 
-  it.each(["DAEMON_CONNECTION_LOST", "DAEMON_REQUEST_TIMEOUT", "access_denied", "DAEMON_IDENTITY_MISMATCH"])(
+  it.each(["DAEMON_CONNECTION_LOST", "DAEMON_REQUEST_TIMEOUT", "disconnected", "access_denied", "DAEMON_IDENTITY_MISMATCH"])(
     "keeps offline access only on an interrupted reconnect (%s)", async (code) => {
       const status = vi.fn(async () => ({ currentAccount: { id: "one", permissions: ["workspace.read"] } }));
       const mounted = await mount(true, { status }, undefined, (api) => holdTasks(api, "linger", 30_000));
@@ -800,7 +800,8 @@ describe("useAllHostsBoard", () => {
       try {
         mounted.connection.status = "offline";
         await mounted.set(true);
-        status.mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+        const error = new Error("Paseo host is disconnected: studio");
+        status.mockRejectedValueOnce(code === "disconnected" ? error : Object.assign(error, { code }));
         mounted.connection.status = "online";
         await mounted.set(true);
         await mounted.settle();

@@ -2,6 +2,7 @@ import React from "react";
 import { afterEach, onTestFinished, beforeEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import "./helpers/quiet-renderer";
+import { subscribeBoardAccess } from "../../client/tasks/board/access";
 import { createFakePaseo, makeAgent, makePlacement, makeWorkspace } from "./helpers/fake-paseo";
 
 // The Tasks board is opt-in: off (or still loading), nothing shows and nothing subscribes.
@@ -493,6 +494,14 @@ describe("Tasks registrations, opt-in", () => {
     await mount(screen());
     const board = () => renderer!.root.findByType(DesktopBoard).props.board;
     expect(board().callbacks.onArchive).toBeUndefined();
+    const phases: string[] = [];
+    const releaseAccess = subscribeBoardAccess((phase) => phases.push(phase));
+    await act(async () => {
+      notify();
+      expect(phases).toEqual(["invalidated"]);
+    });
+    releaseAccess();
+    expect(phases).toEqual(["invalidated", "resolved"]);
     access = "write";
     await act(async () => notify());
     expect(board().callbacks.onArchive).toBeTypeOf("function");

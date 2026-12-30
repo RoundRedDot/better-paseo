@@ -4,7 +4,7 @@ vi.mock("../../client/state/home-directory", () => ({ useHomeDirectory: () => "/
 import { hostChildren, measureHostTree, settleHostLayout } from "./helpers/yoga-host-layout";
 import { ProviderLogo } from "../../client/components/provider-logo";
 import type { AgentUpdate } from "../../shared/agent-updates";
-import { setBoardAccess } from "../../client/tasks/board/access";
+import { invalidateBoardAccess, setBoardAccess } from "../../client/tasks/board/access";
 import { resetUpdateIndicatorsForTests } from "../../client/tasks/board/update-indicator";
 import { resetAgentUpdatesForTests } from "../../client/agent-updates";
 import { deviceTasksStore } from "../../client/tasks/device-preferences";
@@ -901,7 +901,7 @@ it("hands each version's Markdown to the native renderer on phones", async () =>
   vi.unstubAllGlobals();
 });
 
-it.each(["read", "pending"] as const)("uses the version RPC permission independently of the %s board role", async (role) => {
+it.each(["read", "pending", "owner"] as const)("uses the version RPC permission independently of the %s board role", async (role) => {
   makeSettings();
   setSettingsTab("version");
   setBoardAccess(role);
@@ -914,17 +914,24 @@ it.each(["read", "pending"] as const)("uses the version RPC permission independe
     await act(async () => { r = TestRenderer.create(React.createElement(BetterPaseoSettingsPage, { theme: theme as never, layout: { platform: "web", compact: false } as never, host: {} as never })); });
     expect(textOf(r.root)).toContain(SETTINGS_STRINGS.en.versionNewAvailable);
     expect(button(r, "Copy update command")).toBeTruthy();
-    await act(async () => setBoardAccess("owner"));
     expect(shownText(r.root)).toContain("Market release notes");
     let finish!: () => void;
     state.rpc.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(result); }));
     await act(async () => { button(r, "Check for updates").props.onPress(); });
     state.rpc.mockRejectedValue(new Error("access_denied"));
-    await act(async () => setBoardAccess("read"));
+    // Losing daemon.manage does not change a read-only or unavailable board.
+    const after = role === "owner" ? "read" : role;
+    await act(async () => invalidateBoardAccess());
     await act(async () => finish());
+    expect(shownText(r.root)).not.toContain("Market release notes");
+    await act(async () => setBoardAccess(after));
     expect(textOf(r.root)).toContain(SETTINGS_STRINGS.en.versionFailed);
     expect(shownText(r.root)).not.toContain("Market release notes");
     expect(r.root.findAll((node) => node.props.accessibilityLabel === "Copy update command")).toHaveLength(0);
+    state.rpc.mockResolvedValue(result);
+    await act(async () => setBoardAccess(after));
+    expect(button(r, "Copy update command")).toBeTruthy();
+    expect(shownText(r.root)).toContain("Market release notes");
   } finally {
     act(() => r?.unmount());
     setBoardAccess("owner");

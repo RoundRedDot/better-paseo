@@ -7,7 +7,7 @@ import { TimelineTranslationSettings } from "./translation/settings";
 import { clearTranslationSettingsTarget, translationSettingsTarget } from "./translation/navigation";
 import { useAgentUpdates } from "./agent-updates";
 import { recordPluginUpdate } from "./tasks/board/update-indicator";
-import { subscribeBoardRole } from "./tasks/board/access";
+import { subscribeBoardAccess } from "./tasks/board/access";
 import { openTerminalRpc, updateCommand } from "../shared/open-terminal";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from "react-native";
@@ -631,12 +631,13 @@ function useVersionCheck(hostId: string) {
   }, [check, hostId]);
   useEffect(() => {
     // The RPC checks daemon.manage independently of workspace access.
-    const recheck = () => {
+    const recheck = (phase: "invalidated" | "resolved") => {
       setState({ state: "idle" });
-      void load("status");
+      if (phase === "invalidated") request.current++;
+      else void load("status");
     };
-    recheck();
-    const unsubscribe = subscribeBoardRole(recheck);
+    recheck("resolved");
+    const unsubscribe = subscribeBoardAccess(recheck);
     return () => { request.current++; unsubscribe(); };
   }, [load]);
   useEffect(() => {

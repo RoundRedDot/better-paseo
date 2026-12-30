@@ -3,7 +3,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useRpc } from "../../debug/use-rpc";
 import { hasUpdate, updateCheckRpc, type ReleaseDetails, type UpdateCheckState } from "../../../shared/update-check";
 import { hasAgentUpdate } from "../../../shared/agent-updates";
-import { ownsBoard, subscribeBoardRole } from "./access";
+import { ownsBoard, subscribeBoardAccess } from "./access";
 import { useAgentUpdates } from "../../agent-updates";
 
 type Available = { version: string; build: number; details?: ReleaseDetails };
@@ -16,7 +16,7 @@ export function resetUpdateIndicatorsForTests() { updates.clear(); dismissed.cle
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  const unsubscribe = subscribeBoardRole(listener);
+  const unsubscribe = subscribeBoardAccess(listener);
   return () => { listeners.delete(listener); unsubscribe(); };
 }
 

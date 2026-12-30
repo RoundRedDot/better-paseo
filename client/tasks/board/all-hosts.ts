@@ -302,7 +302,9 @@ function observeAccess(api: AccountApi, listener: () => void) {
         writable = currentAccount.permissions.includes("workspace.write");
       } catch (error) {
         const code = (error as { code?: string })?.code;
-        if (code === "DAEMON_CONNECTION_LOST" || code === "DAEMON_REQUEST_TIMEOUT") {
+        // The host checks a borrowed client before the daemon SDK runs.
+        const disconnected = code === undefined && error instanceof Error && /^Paseo host is disconnected(?::|$)/.test(error.message);
+        if (disconnected || code === "DAEMON_CONNECTION_LOST" || code === "DAEMON_REQUEST_TIMEOUT") {
           account = undefined;
         } else if (code === "unsupported_capability") {
           account = "legacy";

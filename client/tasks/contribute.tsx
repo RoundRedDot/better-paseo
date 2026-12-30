@@ -2,7 +2,7 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
 import { tasksAccessRpc, tasksAccessWatch } from "../../shared/tasks-rpc";
 import { clearConnectionCarry } from "./board/carry";
-import { boardRole, ownsBoard, setBoardAccess } from "./board/access";
+import { boardRole, invalidateBoardAccess, ownsBoard, setBoardAccess } from "./board/access";
 import { tasksSettingsSchema } from "../../shared/tasks-settings";
 import { subscribeEnhancerPreferences } from "../preferences";
 import {
@@ -215,7 +215,11 @@ export function contributeTasks(client: PluginClientContext): () => void {
   }
 
   function watchAccess() {
-    const refresh = () => readAccess(true);
+    const refresh = () => {
+      if (!live) return;
+      invalidateBoardAccess();
+      readAccess(true);
+    };
     const closed = () => { if (stopAccess === handle) failAccess(); };
     const handle = client.subscribe(tasksAccessWatch, {}, refresh, { onClosed: closed });
     stopAccess = handle;
