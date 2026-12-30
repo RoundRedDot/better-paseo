@@ -1,9 +1,10 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("react-native", () => import("./helpers/rn-mock"));
+const copyText = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@getpaseo/plugin/client/ui", () => ({
   Icon: (props: object) => React.createElement("Icon", props),
-  copyText: vi.fn(async () => {}),
+  copyText,
   useToast: () => ({ show() {}, error() {} }),
 }));
 const remote = vi.hoisted(() => ({
@@ -11,7 +12,15 @@ const remote = vi.hoisted(() => ({
   avatar: vi.fn(async (host: string, _input: { openId: string }) => "data:image/png;base64," + host),
   profile: vi.fn(async (host: string, _input: { openId: string }) => ({ name: host, department: "Team", jobTitle: "" })),
 }));
-const profile = vi.hoisted(() => vi.fn(async (): Promise<{ name: string; department: string; jobTitle: string } | null> => null));
+const profile = vi.hoisted(() => vi.fn(async (): Promise<{
+  name: string;
+  department: string;
+  jobTitle: string;
+  alias?: string;
+  email?: string;
+  location?: string;
+  resigned?: boolean;
+} | null> => null));
 const openLink = vi.hoisted(() => vi.fn());
 vi.mock("../../client/components/open-link", () => ({ openLink }));
 const avatar = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null));
@@ -224,6 +233,40 @@ describe("Feishu <at> mentions", () => {
       expect(flattenText(renderer.toJSON())).toBe("A");
       await act(async () => renderer.unmount());
     }
+  });
+
+  it("renders alias, email, location, resigned badge, and copies email on tap", async () => {
+    os.__rnMockOS = "ios";
+    avatar.mockResolvedValueOnce("data:image/png;base64,AQ==");
+    copyText.mockClear();
+    profile.mockClear().mockResolvedValueOnce({
+      name: "Alice",
+      alias: "Ally",
+      department: "Hardware",
+      jobTitle: "Engineer",
+      email: "alice@acme.example",
+      location: "Shenzhen · 12F",
+      resigned: true,
+    });
+    const tokens = buildThemeTokens(colors, undefined, { platform: "ios" });
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => {
+      renderer = TestRenderer.create(<MarkdownView text={'<at id="ou_test">Alice</at>'} tokens={tokens} variant="document" />);
+    });
+    await act(async () => {
+      renderer.root.findAll(n => typeof n.type === "string" && n.props.selectable && n.props.onPress)[0]!.props.onPress();
+    });
+    const text = flattenText(renderer.toJSON());
+    expect(text).toContain("Alice");
+    expect(text).toContain("Ally");
+    expect(text).toContain("Hardware · Engineer");
+    expect(text).toContain("alice@acme.example");
+    expect(text).toContain("Shenzhen · 12F");
+    const copyButtons = renderer.root.findAll(n => String(n.type) === "Pressable" && n.props.accessibilityRole === "button" && n.props.accessibilityLabel);
+    expect(copyButtons.length).toBeGreaterThanOrEqual(2);
+    await act(async () => { copyButtons[0]!.props.onPress(); });
+    expect(copyText).toHaveBeenCalledWith("alice@acme.example");
+    await act(async () => renderer.unmount());
   });
 
   it("strips curly quotes from user_id so avatars still load", async () => {

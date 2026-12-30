@@ -194,6 +194,8 @@ const ZH: Readonly<Record<string, string>> = {
   "Feishu · Owner only": "飞书单选 · 仅限所有者",
   "Feishu · Single choice": "飞书单选",
   "Open in Feishu": "在飞书中打开",
+  "Copy email": "复制邮箱",
+  Resigned: "已离职",
   "Owner only": "仅所有者",
   "Fill reply": "填入回复",
   "Filled": "已填入",

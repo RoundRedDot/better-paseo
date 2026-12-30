@@ -13,6 +13,10 @@ export const mentionProfile = z.object({
   name: z.string(),
   department: z.string(),
   jobTitle: z.string(),
+  alias: z.string().optional(),
+  email: z.string().optional(),
+  location: z.string().optional(),
+  resigned: z.boolean().optional(),
 });
 
 export const mentionProfileRpc = defineRpc({

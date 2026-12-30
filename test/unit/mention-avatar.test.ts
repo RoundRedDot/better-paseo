@@ -60,9 +60,17 @@ it.skipIf(process.platform === "win32")("asks the local bridge on misses and exp
 it.skipIf(process.platform === "win32")("keeps profiles optional on older bridges and validates the contact response", async () => {
   const home = await mkdtemp("/tmp/card-");
   const dir = join(home, ".feishu-paseo-bridge", "avatars");
-  const profile = { name: "Alice", department: "Design", jobTitle: "Designer" };
+  const profile = {
+    name: "Alice",
+    department: "Design",
+    jobTitle: "Designer",
+    alias: "Ally",
+    email: "alice@example.com",
+    location: "Shenzhen",
+    resigned: false,
+  };
   const server = createServer((req, res) => {
-    if (req.url === "/profiles/ou_test") return res.end(JSON.stringify({ ...profile, email: "private" }));
+    if (req.url === "/profiles/ou_test") return res.end(JSON.stringify({ ...profile, mobile: "private" }));
     if (req.url === "/profiles/ou_invalid") return res.end("{}");
     res.writeHead(req.url === "/profiles/ou_old" ? 400 : 403).end();
   });
