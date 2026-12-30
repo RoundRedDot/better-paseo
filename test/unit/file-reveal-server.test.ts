@@ -818,6 +818,10 @@ describe("automatic file.image and file.stat stay within the current workspace",
         providers: async () => ({ work: { extends: "codex", instanceSettings: { codexHome: { mode: "custom", path } } } }),
       });
       await expect(fromAccount(codex)).resolves.toEqual(PNG_1PX);
+      await expect(fromAccount("")).resolves.toBeNull();
+      await expect(readCodexImage(agent, first, "image/png", 4096, undefined, undefined, undefined, {
+        providers: async () => { throw new Error("offline"); },
+      })).resolves.toBeNull();
       await expect(fromAccount(join(codex, "another"))).resolves.toBeNull();
       await expect(read(first, "b")).resolves.toMatchObject(denied);
       await expect(read(first, "a", workspaceB)).resolves.toMatchObject(denied);

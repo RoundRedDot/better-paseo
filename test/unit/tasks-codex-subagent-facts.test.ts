@@ -142,6 +142,7 @@ describe("Codex launch for a parent's provider", () => {
     expect(one.env.CODEX_HOME).toBe("/data/providers/one");
     expect(two.env.CODEX_HOME).toBe("/two");
     expect(one.key).not.toBe(two.key);
+    expect(resolveCodexLaunch("two", { two: { extends: "codex", instanceSettings: { codexHome: { mode: "custom", path: "" } } } })).toBeNull();
   });
 
   it("is null for any provider that is not Codex", () => {

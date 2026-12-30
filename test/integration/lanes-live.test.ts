@@ -234,8 +234,9 @@ describe.skipIf(!paseoBin())("lanes through real turns", () => {
   it("never shows a background agent, and keeps its parent running while it runs", async () => {
     const parent = await start("hold:200");
     await lane(parent.id, "review");
-    const helper = await start("hold:3000", { parent, background: true });
+    // Don't spend the helper's running window waiting for an unrelated create RPC.
     const orphan = await start("hold:3000", { background: true });
+    const helper = await start("hold:3000", { parent, background: true });
     await lane(parent.id, "running");
     expect(card(parent.id)?.waitingOnSubtasks).toBe(true);
     await lane(parent.id, "review");

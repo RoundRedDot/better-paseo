@@ -7489,6 +7489,25 @@ describe("Tasks data store", () => {
     }
   });
 
+  it("applies the named Claude family when a turn lookup lands after the daemon failure", async () => {
+    const error = "API Error: 529 Overloaded";
+    const target = activeAgent("named-failure", { provider: "work", status: "error", lastError: error,
+      lastUserMessageAt: recentIso(60_000), updatedAt: recentIso(30_000) });
+    let release!: (turns: Awaited<ReturnType<LastTurnLoader>>) => void;
+    setLastTurnLoader(() => new Promise((resolve) => { release = resolve; }));
+    const mounted = await mountTasks(createFakePaseo({ agents: [target], workspaces: [workspace()] }));
+    try {
+      await settleWorkspaceCheck();
+      const card = () => mounted.current.byId.get(target.id);
+      expect(card()).toMatchObject({ status: "failed", error });
+      await act(async () => release([{ agentId: target.id, endedAt: Date.parse(target.updatedAt), error, claudeInstance: true }]));
+      expect(card()).toMatchObject({ status: "failed", error, provider: "work", errorProvider: "claude" });
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+    }
+  });
+
   it.each([[false, "claude"], [true, "claude"], [true, "work"]] as const)("backfills one cold Claude zero-token turn (pending: %s, provider: %s)", async (pending, provider) => {
     const now = Date.now();
     const turn = { agentId: "cold-claude", startedAt: now - 60_000, endedAt: now - 30_000, claudeInstance: provider === "work" };

@@ -172,6 +172,17 @@ describe("helper restrictions per provider", () => {
     expect(read).toHaveBeenCalledWith("/work/coding");
   });
 
+  it("refuses helpers when the instance or its home cannot be resolved", async () => {
+    const providers = { work: { extends: "codex", instanceSettings: { codexHome: { mode: "custom", path: "" } } } };
+    const get = vi.fn(async () => ({ config: { providers } }));
+    const paseo = { config: { get } } as unknown as PaseoApi;
+    const read = vi.fn();
+    expect(await resolveHelperRestrictions(paseo, "work", MODES.codex, read)).toEqual({ supported: false });
+    get.mockRejectedValueOnce(new Error("offline"));
+    expect(await resolveHelperRestrictions(paseo, "work", MODES.codex, read)).toEqual({ supported: false });
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it("reads modes only when the snapshot does not list them", async () => {
     const listModes = vi.fn(async () => ({ error: null, modes: MODES.omp }));
     const paseo = { providers: { listModes } } as unknown as PaseoApi;

@@ -169,7 +169,8 @@ function readOutputRow(
 export async function readCodexImage(agent: SessionAgent, target: string, mime: string, limit: number, imageBatch?: readonly string[], imageReplyAt?: number, timeline?: PaseoAgentTimelineHandle, homes: SessionHomes = {}): Promise<Buffer | null> {
   const session = agent.persistence?.sessionId;
   if (!session) return null;
-  const location = await sessionHome(agent.provider, homes);
+  // An unavailable home rules out the rollout, not an explicit attachment import.
+  const location = await sessionHome(agent.provider, homes).catch(() => null);
   if (location?.family !== "codex") return null;
   const rollout = await findCodexRollout(agent.createdAt, session, { includeArchived: true, codexDir: location.dir });
   if (!rollout) return null;

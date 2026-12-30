@@ -210,8 +210,15 @@ export async function resolveHelperRestrictions(
       modes = undefined;
     }
   }
-  const providers = (await paseo.config?.get())?.config.providers;
+  let providers: Record<string, unknown> | undefined;
+  try {
+    providers = (await paseo.config?.get())?.config.providers;
+  } catch {
+    // The helper cannot safely inherit settings from an unknown account.
+    return { supported: false };
+  }
   const family = providerFamily(provider, providers);
+  if (!family) return { supported: false };
   const restrictions = helperRestrictionsFor(family, modes);
   if (!restrictions.supported || !isCodexFamily(family, modes)) return restrictions;
   const location = resolveSessionHome(provider, providers);

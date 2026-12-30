@@ -9,7 +9,7 @@ import TestRenderer, { act } from "react-test-renderer";
 import "./helpers/quiet-renderer";
 vi.mock("react-native", async () => import("./helpers/rn-mock"));
 import { setBoardAccess } from "../../client/tasks/board/access";
-import { usePluginUpdateIndicator, usePendingRelease, desktopUpdateSurface, dismissRelease, recordPluginUpdate, resetUpdateIndicatorsForTests } from "../../client/tasks/board/update-indicator";
+import { usePluginUpdateIndicator, useKnownPluginUpdate, usePendingRelease, desktopUpdateSurface, dismissRelease, recordPluginUpdate, resetUpdateIndicatorsForTests } from "../../client/tasks/board/update-indicator";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -74,7 +74,11 @@ describe("board update indicator", () => {
   });
 
   it("hides cached owner release notes on downgrade", () => {
-    function Pending() { return usePendingRelease("one")?.version ?? null; }
+    function Pending() {
+      const known = useKnownPluginUpdate("one");
+      const release = usePendingRelease("one");
+      return known ? release?.version ?? "stale" : release ? "stale" : null;
+    }
     let renderer!: TestRenderer.ReactTestRenderer;
     act(() => {
       recordPluginUpdate("one", newer);
@@ -82,9 +86,10 @@ describe("board update indicator", () => {
     });
     try {
       expect(renderer.toJSON()).toBe("1.1.0");
-      setBoardAccess("read");
-      act(() => renderer.update(<Pending />));
+      act(() => setBoardAccess("read"));
       expect(renderer.toJSON()).toBeNull();
+      act(() => setBoardAccess("owner"));
+      expect(renderer.toJSON()).toBe("1.1.0");
     } finally {
       act(() => renderer.unmount());
       setBoardAccess("owner");

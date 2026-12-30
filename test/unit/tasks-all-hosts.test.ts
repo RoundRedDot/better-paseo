@@ -692,11 +692,12 @@ describe("useAllHostsBoard", () => {
       { serverId: "studio", label: "Studio", status: "online" },
     ];
     if (extra) hosts.push(extraHost);
+    let disconnected = false;
     setHostsApiForTests({
       useHosts: () => hosts,
       getPaseoClient: (serverId) => {
         if (serverId === "extra" && extra) return extra;
-        if (serverId !== "studio" || hosts[1]!.status !== "online") throw new Error(`Paseo host is disconnected: ${serverId}`);
+        if (disconnected || serverId !== "studio" || hosts[1]!.status !== "online") throw new Error(`Paseo host is disconnected: ${serverId}`);
         return remote.paseo;
       },
     });
@@ -726,6 +727,7 @@ describe("useAllHostsBoard", () => {
       get current() { return current; },
       settle,
       connection: hosts[1]!, extraHost,
+      disconnect: () => { disconnected = true; },
       async secondBoard() {
         let second!: TestRenderer.ReactTestRenderer;
         await act(async () => { second = TestRenderer.create(React.createElement(Probe, { on })); });
@@ -786,6 +788,45 @@ describe("useAllHostsBoard", () => {
     } finally {
       await mounted.unmount();
       releaseTasksHolds();
+      setHostsApiForTests(null);
+    }
+  });
+
+  it.each(["DAEMON_CONNECTION_LOST", "DAEMON_REQUEST_TIMEOUT", "access_denied", "DAEMON_IDENTITY_MISMATCH"])(
+    "keeps offline access only on an interrupted reconnect (%s)", async (code) => {
+      const status = vi.fn(async () => ({ currentAccount: { id: "one", permissions: ["workspace.read"] } }));
+      const mounted = await mount(true, { status }, undefined, (api) => holdTasks(api, "linger", 30_000));
+      const card = () => mounted.current.tasks.byId.get("studio-1");
+      try {
+        mounted.connection.status = "offline";
+        await mounted.set(true);
+        status.mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+        mounted.connection.status = "online";
+        await mounted.set(true);
+        await mounted.settle();
+        expect(card()).toBeUndefined();
+        mounted.connection.status = "offline";
+        await mounted.set(true);
+        if (code === "access_denied" || code === "DAEMON_IDENTITY_MISMATCH") expect(card()).toBeUndefined();
+        else expect(card()?.host).toMatchObject({ online: false, writable: false });
+      } finally {
+        await mounted.unmount();
+        releaseTasksHolds();
+        setHostsApiForTests(null);
+      }
+    },
+  );
+
+  it("uses only the offline view when borrowing fails before the host status changes", async () => {
+    const status = vi.fn(async () => ({ currentAccount: { id: "one", permissions: ["workspace.read", "workspace.write"] } }));
+    const mounted = await mount(true, { status });
+    try {
+      mounted.disconnect();
+      await mounted.set(true);
+      expect(mounted.current.tasks.byId.get("studio-1")?.host).toMatchObject({ online: false, writable: false });
+      expect(status).toHaveBeenCalledOnce();
+    } finally {
+      await mounted.unmount();
       setHostsApiForTests(null);
     }
   });

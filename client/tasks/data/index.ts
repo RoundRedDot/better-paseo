@@ -1109,9 +1109,10 @@ export function withRecordedCost(usage: TaskUsage | null, cost: number | undefin
  * turn, or the agent working again, drops it.
  */
 export function withTurnError(card: TaskCard, turnError: TurnError | undefined): TaskCard {
-  if (!turnError || card.status === "failed" || (card.lane !== "done" && card.lane !== "review")) return card;
+  if (!turnError || (card.lane !== "done" && card.lane !== "review")) return card;
   const prompted = card.timing.lastUserMessageAt ? Date.parse(card.timing.lastUserMessageAt) : Number.NaN;
   if (turnError.endedAt < prompted) return card;
+  if (card.status === "failed") return turnError.claudeInstance ? { ...card, errorProvider: "claude" } : card;
   return { ...card, lane: "review", status: "failed", error: turnError.message,
     ...(turnError.claudeInstance ? { errorProvider: "claude" } : {}) };
 }
@@ -1220,6 +1221,7 @@ function shallowCardEqual(left: TaskCard | undefined, right: TaskCard): boolean 
     left.modeLabel === right.modeLabel &&
     left.scheduled === right.scheduled &&
     left.error === right.error &&
+    left.errorProvider === right.errorProvider &&
     left.errorOccurredAt === right.errorOccurredAt &&
     left.stoppedManually === right.stoppedManually &&
     left.waitingOnSubtasks === right.waitingOnSubtasks &&

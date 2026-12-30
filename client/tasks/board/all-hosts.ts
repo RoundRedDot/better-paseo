@@ -101,21 +101,21 @@ function releaseSharedSeen(observer: object): void {
  * held by any mounted observer so sidebar and board stay on the same snapshot
  * even if only one of them observed a reconnect before the host dropped again.
  */
-function borrow(serverId: string, online: boolean, seen: ReadonlyMap<string, PaseoApi>): PaseoApi | undefined {
+function borrow(serverId: string, online: boolean, seen: ReadonlyMap<string, PaseoApi>) {
   if (online) {
     try {
       const raw = hostsApi.getPaseoClient(serverId);
       const was = borrowed.get(serverId);
-      if (was?.raw === raw) return was.api;
+      if (was?.raw === raw) return { api: was.api, online };
       const api = remoteApi(raw);
       markRemoteTasksApi(api);
       borrowed.set(serverId, { raw, api });
-      return api;
+      return { api, online };
     } catch {
-      // Not connected after all: the last API, if any.
+      // The connection can close before the host list reports it offline.
     }
   }
-  return latestCommittedSharedApi(serverId) ?? seen.get(serverId);
+  return { api: latestCommittedSharedApi(serverId) ?? seen.get(serverId), online: false };
 }
 
 /**
@@ -264,7 +264,7 @@ interface RemoteAccess {
   api: PaseoApi;
 }
 interface AccessWatch {
-  // Undefined is the initial probe. Null is a completed denial or failure.
+  // Undefined is pending or interrupted. Null revokes the offline grant.
   current?: RemoteAccess | null;
   listeners: Set<() => void>;
   timer: ReturnType<typeof setInterval>;
@@ -289,14 +289,17 @@ function observeAccess(api: AccountApi, listener: () => void) {
     const refresh = async () => {
       if (pending) return;
       pending = true;
-      let account: string | null = null;
+      let account: string | null | undefined = null;
       let writable = false;
       try {
         const { currentAccount } = await api.access!.status();
         if (currentAccount.permissions.includes("workspace.read")) account = currentAccount.id;
         writable = currentAccount.permissions.includes("workspace.write");
       } catch (error) {
-        if ((error as { code?: string })?.code === "unsupported_capability") {
+        const code = (error as { code?: string })?.code;
+        if (code === "DAEMON_CONNECTION_LOST" || code === "DAEMON_REQUEST_TIMEOUT") {
+          account = undefined;
+        } else if (code === "unsupported_capability") {
           account = "legacy";
           writable = true;
         } else if (accessWatches.get(api) === watch) console.warn("Could not read workspace access", error);
@@ -305,9 +308,9 @@ function observeAccess(api: AccountApi, listener: () => void) {
       }
       if (!watch || accessWatches.get(api) !== watch) return;
       const previous = watch.current;
-      if (account === null) {
-        if (previous === null) return;
-        watch.current = null;
+      if (account == null) {
+        if (previous === account) return;
+        watch.current = account;
       } else {
         if (previous && previous.account === account && previous.writable === writable) return;
         // A re-grant starts with a clean task store, never the old account's cards.
@@ -356,8 +359,7 @@ function useRemoteAccess(targets: readonly AccountApi[]) {
 
 function useRemotes(others: readonly ConfiguredHost[], seen: ReadonlyMap<string, PaseoApi>, badges: ReturnType<typeof useHostBadges>) {
   const sources = others.flatMap((host) => {
-    const online = host.status === "online";
-    const api = borrow(host.serverId, online, seen);
+    const { api, online } = borrow(host.serverId, host.status === "online", seen);
     if (!api) return [];
     // Account-aware hosts get their fresh card facade from the access watch.
     const cards: AccountApi = (api as AccountApi).access ? api : cardsApi(host.serverId, api, online);

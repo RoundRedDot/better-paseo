@@ -5898,6 +5898,12 @@ describe("TaskCardView chrome", () => {
     expect(texts(hostByTestId(tree.root, "task-card-error-action"))[0]).toContain(action);
   });
 
+  it("formats a named account's failure with its Claude reason", async () => {
+    const tree = await render(cardElement({ ...sample("sample-done"), lane: "review", status: "failed",
+      provider: "work", errorProvider: "claude", error: "API Error: 529 Overloaded" }));
+    expect(texts(hostByTestId(tree.root, "task-card-reason"))[0]).toBe("Claude 服务暂不可用");
+  });
+
   it("does not add a diagnosis to unknown errors or manually stopped cards", async () => {
     const card = { ...sample("sample-done"), lane: "done" as const, status: "done" as const, error: "An unexplained failure" };
     const tree = await render(cardElement(card));
