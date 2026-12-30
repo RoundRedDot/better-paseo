@@ -5,7 +5,7 @@ import type { Stats } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { updateCheckRpc } from "./shared/update-check";
+import { updateCheckRpc, versionAccessWatch } from "./shared/update-check";
 import { agentUpdatesRpc } from "./shared/agent-updates";
 import { createAgentUpdateCheck } from "./server/agent-updates";
 import { providerFamilyRpc } from "./shared/provider-family-rpc";
@@ -284,6 +284,8 @@ export default function contribute(hostContext: PluginServerContext) {
   const { server, stop: stopLog } = startServerLog(hostContext, preferences);
   const checkUpdate = createUpdateCheck(undefined, join(pluginDataDir(), "update-check.json"));
   const stopAutomaticUpdateCheck = startAutomaticUpdateCheck(preferences, checkUpdate);
+  // The host closes this subscription on revocation. It carries no settings.
+  server.handle(versionAccessWatch, () => {});
   server.handle(updateCheckRpc, ({ action }) => checkUpdate(action));
   server.handle(providerFamilyRpc, async ({ provider }, { paseo }) => ({ codex: await providerIsCodex(provider, paseo) }));
   const checkAgents = createAgentUpdateCheck();

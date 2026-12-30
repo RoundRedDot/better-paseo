@@ -1,7 +1,7 @@
 import { useHomeDirectory } from "./state/home-directory";
 import { UPDATE_INDICATOR_COLOR } from "./ui/update-indicator";
 import { useRpc } from "./debug/use-rpc";
-import { hasUpdate, updateCheckRpc } from "../shared/update-check";
+import { hasUpdate, updateCheckRpc, versionAccessWatch } from "../shared/update-check";
 import { hasAgentUpdate, type AgentUpdate } from "../shared/agent-updates";
 import { TimelineTranslationSettings } from "./translation/settings";
 import { clearTranslationSettingsTarget, translationSettingsTarget } from "./translation/navigation";
@@ -13,7 +13,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from "react-native";
 import { copyText, Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import { DETAILS_ZOOM_DEFAULT, DETAILS_ZOOM_MIN, DETAILS_ZOOM_MAX, DETAILS_ZOOM_STEP, PASS_THROUGH_TOOLS_MAX_LENGTH, clampDetailsZoom } from "../shared/preferences-settings";
-import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { useSubscription, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { codeSurface, itemRootFont } from "./components/host-font-escape";
 import { radiusV2, space, buildThemeTokens, inlineCodeColor, type ExtendedThemeTokens } from "./components/theme-tokens";
 import { ensureEmbeddedFonts } from "./components/embed-fonts";
@@ -612,6 +612,9 @@ function useInstalledFileOpenApps(): readonly FileOpenApp[] | null {
 
 function useVersionCheck(hostId: string) {
   const check = useRpc(updateCheckRpc);
+  const [attempt, setAttempt] = useState(0);
+  const { status } = useSubscription(versionAccessWatch, { attempt }, () => {});
+  const live = status === "live";
   const [state, setState] = useState<Awaited<ReturnType<typeof check>> | { state: "starting" }>({ state: "idle" });
   const request = useRef(0);
   const load = React.useCallback(async (action: "status" | "check" | "retry") => {
@@ -629,23 +632,31 @@ function useVersionCheck(hostId: string) {
       if (id === request.current) setState({ state: "failed" });
     }
   }, [check, hostId]);
+  React.useLayoutEffect(() => {
+    if (!live) {
+      setState((previous) => previous.state === "idle" && status === "connecting" ? previous : { state: "failed" });
+      return;
+    }
+    setState({ state: "idle" });
+    void load("status");
+    return () => { request.current++; };
+  }, [live, status, load]);
   useEffect(() => {
-    // The RPC checks daemon.manage independently of workspace access.
-    const recheck = (phase: "invalidated" | "resolved") => {
-      setState({ state: "idle" });
-      if (phase === "invalidated") request.current++;
-      else void load("status");
-    };
-    recheck("resolved");
-    const unsubscribe = subscribeBoardAccess(recheck);
-    return () => { request.current++; unsubscribe(); };
-  }, [load]);
+    if (status === "connecting" || live) return;
+    // Workspace readers can get an earlier hint. Managers without workspace
+    // access can only retry once the host has closed the subscription.
+    const retry = () => setAttempt((value) => value + 1);
+    const unsubscribe = subscribeBoardAccess((phase) => { if (phase === "invalidated") retry(); });
+    const timer = setTimeout(retry, 15_000);
+    return () => { unsubscribe(); clearTimeout(timer); };
+  }, [status, live, attempt]);
   useEffect(() => {
-    if (state.state === "starting") return;
+    if (!live || state.state === "starting") return;
     const timer = setTimeout(() => void load("status"), state.state === "checking" ? 2000 : 30_000);
     return () => clearTimeout(timer);
-  }, [load, state]);
+  }, [load, state, live]);
   function run() {
+    if (!live) return setAttempt((value) => value + 1);
     setState({ state: "starting" });
     return load(state.state === "failed" ? "retry" : "check");
   }

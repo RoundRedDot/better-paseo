@@ -501,7 +501,7 @@ describe("Tasks registrations, opt-in", () => {
       expect(phases).toEqual(["invalidated"]);
     });
     releaseAccess();
-    expect(phases).toEqual(["invalidated", "resolved"]);
+    expect(phases).toEqual(["invalidated"]);
     access = "write";
     await act(async () => notify());
     expect(board().callbacks.onArchive).toBeTypeOf("function");

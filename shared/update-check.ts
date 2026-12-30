@@ -1,4 +1,4 @@
-import { defineRpc } from "@getpaseo/plugin";
+import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 
 const translated = z.object({ zh: z.string().min(1), en: z.string().min(1) });
@@ -18,6 +18,14 @@ export const releaseDetailsSchema = z.object({
   })).min(1),
 });
 export type ReleaseDetails = z.infer<typeof releaseDetailsSchema>;
+
+// Both contracts use the host's default daemon.manage permission. A new
+// attempt reopens a refused subscription after access may have changed.
+export const versionAccessWatch = defineSubscription({
+  name: "settings.version-access.watch",
+  input: z.object({ attempt: z.number().int().nonnegative() }),
+  event: z.object({}),
+});
 
 export const updateCheckRpc = defineRpc({
   name: "settings.update-check",

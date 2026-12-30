@@ -18,10 +18,10 @@ const DEFAULT_TASKS_SETTINGS = { ...STOCK_SETTINGS, enabled: false, board: { ...
 // a hand edit makes the density custom, the preview follows the switches,
 // reset asks first, and an unusable record offers a reset.
 
-const state = vi.hoisted(() => ({ current: null as unknown, previews: [] as Array<Record<string, unknown>>, language: "en" as "en" | "zh", rpc: vi.fn(async (): Promise<unknown> => ({ state: "idle" })), copyText: vi.fn(async () => {}), agents: vi.fn(async (): Promise<unknown> => ({ state: "idle", entries: [], error: null })), openTerminal: vi.fn(async (): Promise<unknown> => ({ status: "opened" })), editors: vi.fn(async (): Promise<unknown> => ({ apps: [] })) }));
+const state = vi.hoisted(() => ({ watch: vi.fn().mockReturnValue({ status: "live" }), current: null as unknown, previews: [] as Array<Record<string, unknown>>, language: "en" as "en" | "zh", rpc: vi.fn(async (): Promise<unknown> => ({ state: "idle" })), copyText: vi.fn(async () => {}), agents: vi.fn(async (): Promise<unknown> => ({ state: "idle", entries: [], error: null })), openTerminal: vi.fn(async (): Promise<unknown> => ({ status: "opened" })), editors: vi.fn(async (): Promise<unknown> => ({ apps: [] })) }));
 vi.mock("react-native", async () => import("./helpers/rn-mock"));
 const surfacePaseo = vi.hoisted(() => ({}));
-vi.mock("@getpaseo/plugin/client", () => ({ defineTranslations: vi.fn(), useTranslation: () => ({ locale: state.language }), usePaseo: () => surfacePaseo, useSettings: (definition: { id: string }) => definition.id === "title-generation" || definition.id === "timeline-translation" ? { status: "loading", saving: false, saveError: null, save: vi.fn(async () => true), reset: vi.fn(async () => true), reload: vi.fn() } : state.current, useRpc: (definition: { name: string }) => definition.name === "file.editors" ? state.editors : definition.name === "settings.agent-updates" ? state.agents : definition.name === "settings.open-terminal" ? state.openTerminal : state.rpc }));
+vi.mock("@getpaseo/plugin/client", () => ({ defineTranslations: vi.fn(), useSubscription: state.watch, useTranslation: () => ({ locale: state.language }), usePaseo: () => surfacePaseo, useSettings: (definition: { id: string }) => definition.id === "title-generation" || definition.id === "timeline-translation" ? { status: "loading", saving: false, saveError: null, save: vi.fn(async () => true), reset: vi.fn(async () => true), reload: vi.fn() } : state.current, useRpc: (definition: { name: string }) => definition.name === "file.editors" ? state.editors : definition.name === "settings.agent-updates" ? state.agents : definition.name === "settings.open-terminal" ? state.openTerminal : state.rpc }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   // The plugin imports all of these from `client/ui` now; where both mocks name a key, the UI one wins.
   const fromReactNative = await (async () => {
@@ -35,8 +35,12 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   }))();
   return { ...fromReactNative, ...fromUi, ProviderIcon: "ProviderIcon" };
 });
-vi.mock("../../client/tasks/i18n", () => ({ useTasksLanguage: () => state.language, resolveTasksLanguage: () => state.language }));
-vi.mock("../../client/tasks/chunk/load", async () => import("../../client/tasks/settings/tasks-panel"));
+vi.mock("../../client/tasks/i18n", () => ({ useTasksLanguage: () => state.language, resolveTasksLanguage: () => state.language, onTasksLanguageChange: () => () => {}, tasksI18nRevision: () => 0 }));
+vi.mock("../../client/tasks/chunk/load", async () => ({
+  ...await import("../../client/tasks/settings/tasks-panel"),
+  TasksBoardScreen: () => null, TasksSidebarEntry: () => null,
+  setChunkClient() {}, chunkNow: () => null, subscribeChunk: () => () => {}, cancelChunkLater() {}, requestChunkLater() {},
+}));
 vi.mock("../../client/state/preference-sync-slot", () => ({ usePreferenceSettings: () => ({ status: "ready", failed: false }) }));
 vi.mock("../../client/ui/tokens/host-appearance-shim", () => ({ useHostAppearance: () => null, builtinNativeRead: () => null }));
 vi.mock("../../client/i18n/host-language", async (original) => ({ ...await original<object>(), useHostLanguageVersion() {} }));
@@ -901,40 +905,67 @@ it("hands each version's Markdown to the native renderer on phones", async () =>
   vi.unstubAllGlobals();
 });
 
-it.each(["read", "pending", "owner"] as const)("uses the version RPC permission independently of the %s board role", async (role) => {
+it.each(["read", "pending", "owner"] as const)("follows version access independently of the %s board role", async (role) => {
+  const sdk = await vi.importActual<typeof import("@getpaseo/plugin/client")>("@getpaseo/plugin/client");
+  const { PluginRpcProvider } = await import("@getpaseo/plugin/client/host");
+  const { contributeTasks } = await import("../../client/tasks/contribute");
+  vi.useFakeTimers();
   makeSettings();
   setSettingsTab("version");
-  setBoardAccess(role);
+  state.watch.mockImplementation(sdk.useSubscription);
+  let manage = true;
+  let close!: () => void;
+  const subscribe = vi.fn((method: string, _input: unknown, observer: { closed(error?: Error): void }) => {
+    expect(method).toBe("settings.version-access.watch");
+    close = () => observer.closed(new Error("access_denied"));
+    return Object.assign(() => {}, { ready: manage ? Promise.resolve() : Promise.reject(new Error("access_denied")), release: async () => {} });
+  });
   const result = { state: "done", source: "git", current: "1".repeat(40), latest: "2".repeat(40), matches: false, checkedAt: 1,
-    versions: { status: "available", current: "1.0.1", latest: "1.1.0", currentBuild: 1, latestBuild: 2 },
-    notes: { status: "available", releases: [{ version: "1.1.0", en: ["Market release notes"], zh: ["市场版本说明"] }] } };
+    versions: { status: "available", current: "1.0.1", latest: "1.7.0", currentBuild: 1, latestBuild: 2 }, notes: markdownNotes };
   state.rpc.mockReset().mockResolvedValue(result);
+  const boardRead = vi.fn(async () => { throw new Error("access_denied"); });
+  const add = () => () => {};
+  const stop = role === "pending" ? contributeTasks({
+    rpc: boardRead, addScreen: add, addAction: add, addKeybinding: add, addCommandCenterItem: add, addSidebarHeaderItem: add,
+  } as never) : undefined;
+  if (!stop) setBoardAccess(role);
   let r!: Renderer;
   try {
-    await act(async () => { r = TestRenderer.create(React.createElement(BetterPaseoSettingsPage, { theme: theme as never, layout: { platform: "web", compact: false } as never, host: {} as never })); });
+    await act(async () => {
+      const page = React.createElement(BetterPaseoSettingsPage, { theme: theme as never, layout: { platform: "web", compact: false } as never, host: {} as never });
+      r = TestRenderer.create(React.createElement(PluginRpcProvider, { subscribe, invoke: state.rpc, children: page }));
+    });
     expect(textOf(r.root)).toContain(SETTINGS_STRINGS.en.versionNewAvailable);
     expect(button(r, "Copy update command")).toBeTruthy();
-    expect(shownText(r.root)).toContain("Market release notes");
+    act(() => byTestID(r, "release-details-1.7.0")[0]!.props.onPress());
+    expect(byTestID(r, "release-reader")).toHaveLength(1);
+    const calls = state.rpc.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_001); });
+    if (stop) expect(boardRead).toHaveBeenCalledTimes(2);
+    expect(state.rpc).toHaveBeenCalledTimes(calls);
+    expect(byTestID(r, "release-reader")).toHaveLength(1);
+    act(() => byTestID(r, "release-close")[0]!.props.onPress());
     let finish!: () => void;
     state.rpc.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(result); }));
     await act(async () => { button(r, "Check for updates").props.onPress(); });
-    state.rpc.mockRejectedValue(new Error("access_denied"));
-    // Losing daemon.manage does not change a read-only or unavailable board.
-    const after = role === "owner" ? "read" : role;
-    await act(async () => invalidateBoardAccess());
+    manage = false;
+    await act(async () => close());
     await act(async () => finish());
-    expect(shownText(r.root)).not.toContain("Market release notes");
-    await act(async () => setBoardAccess(after));
     expect(textOf(r.root)).toContain(SETTINGS_STRINGS.en.versionFailed);
-    expect(shownText(r.root)).not.toContain("Market release notes");
+    expect(byTestID(r, "release-details-1.7.0")).toHaveLength(0);
     expect(r.root.findAll((node) => node.props.accessibilityLabel === "Copy update command")).toHaveLength(0);
-    state.rpc.mockResolvedValue(result);
-    await act(async () => setBoardAccess(after));
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(textOf(r.root)).toContain(SETTINGS_STRINGS.en.versionFailed);
+    manage = true;
+    if (stop) await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    else await act(async () => invalidateBoardAccess());
     expect(button(r, "Copy update command")).toBeTruthy();
-    expect(shownText(r.root)).toContain("Market release notes");
+    expect(byTestID(r, "release-details-1.7.0")).toHaveLength(1);
   } finally {
-    act(() => r?.unmount());
+    act(() => { r?.unmount(); stop?.(); });
     setBoardAccess("owner");
+    state.watch.mockReset().mockReturnValue({ status: "live" });
+    vi.useRealTimers();
   }
 });
 

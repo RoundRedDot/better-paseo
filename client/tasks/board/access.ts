@@ -19,11 +19,11 @@ export function invalidateBoardAccess() {
 }
 
 export function setBoardAccess(next: BoardAccess | "pending", settings: TasksSettings | null = null, accountScoped = false): void {
+  const changed = access !== next;
   scoped = accountScoped;
   access = next;
   sharedSettings = next === "owner" ? null : settings;
-  // daemon.manage may change without changing the board role.
-  for (const listener of accessListeners) listener("resolved");
+  if (changed) for (const listener of accessListeners) listener("resolved");
 }
 
 export const boardRole = () => access;
