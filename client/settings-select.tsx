@@ -16,6 +16,15 @@ import { edgeTone, floatEdge } from "./ui/edge";
 /** The chevron's box. Drawn with the host's Lucide icon so its stroke matches every other host icon. */
 export const SELECT_CHEVRON = 14;
 
+export function SelectChevron({ open, look }: { open: boolean; look: PageLook }) {
+  const { tokens } = look;
+  return (
+    <View style={styles.chevron}>
+      <Icon name={open ? "ChevronUp" : "ChevronDown"} size={SELECT_CHEVRON} color={tokens.foregroundMuted} />
+    </View>
+  );
+}
+
 export function SelectTrigger({
   look,
   label,
@@ -74,9 +83,7 @@ export function SelectTrigger({
       >
         {text}
       </Text>
-      <View style={styles.chevron}>
-        <Icon name={open ? "ChevronUp" : "ChevronDown"} size={SELECT_CHEVRON} color={tokens.foregroundMuted} />
-      </View>
+      <SelectChevron open={open} look={look} />
     </Pressable>
   );
 }

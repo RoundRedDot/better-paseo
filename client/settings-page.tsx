@@ -61,6 +61,7 @@ import { selectionCodeText } from "./components/selection-actions";
 import { CommandBand } from "./ui/command-band";
 import { SelectableSpan, SelectableText } from "./ui/prose-text";
 import { Group, PHONE_PREVIEW_WIDTH, PlainButton, ResetRow, RowNotice, Section, SectionNote, Segmented, SettingsTips, SettingRow, Toggle, controlStyles, settingsTextStyle, type PageLook } from "./settings-controls";
+import { SelectChevron } from "./settings-select";
 import { FileOpenChoices } from "./settings-file-open";
 import { installedEditorsRpc } from "../shared/file-rpc";
 import { FILE_OPEN_APPS, type FileOpenApp } from "../shared/file-open-apps";
@@ -1000,9 +1001,7 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
                       <Text style={[settingsTextStyle(tokens), { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
                         {selectedOption.label}
                       </Text>
-                      <Text style={[settingsTextStyle(tokens, -1), { color: tokens.foregroundMuted, fontFamily: tokens.fontUi }]}>
-                        {languageMenuOpen ? "▴" : "▾"}
-                      </Text>
+                      <SelectChevron open={languageMenuOpen} look={look} />
                     </Pressable>
                     {languageMenuOpen ? (
                       <View

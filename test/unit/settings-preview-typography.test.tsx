@@ -171,6 +171,12 @@ describe("settings preview host typography", () => {
     expect(content()).toEqual({ size: 12, lineHeight: 18 });
     expectSettingsSizes(14);
 
+    const trigger = renderer!.root.findByProps({ testID: "language-picker-trigger" });
+    expect(trigger.findByProps({ name: "ChevronDown" }).props.size).toBe(14);
+    act(() => trigger.props.onPress());
+    expect(trigger.findByProps({ name: "ChevronUp" }).props.size).toBe(14);
+    act(() => trigger.props.onPress());
+
     contentFontSize = 15;
     now.mockReturnValue(1000 + RECHECK_MS);
     await act(async () => triggerHostAppearanceCheck());
