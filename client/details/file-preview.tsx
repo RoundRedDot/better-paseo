@@ -5,7 +5,7 @@ import * as pluginClient from "@getpaseo/plugin/client";
 import { DocumentFrame, HtmlFrame, useToast } from "@getpaseo/plugin/client/ui";
 import { isHtmlPath } from "../../shared/file-rpc";
 import { useRevealPath } from "../use-reveal-path";
-import { isImagePath, type ImageFile } from "../image-file";
+import { isImagePath, queueImageRpc, type ImageFile } from "../image-file";
 import { imageRpc } from "../../shared/image-rpc";
 import { ImagePreview } from "../components/image-preview";
 import { TEXT_PREVIEW_MIB, isMarkdownPath, isPdfPath, isSvgPath, isVideoPath, pdfFileRpc, previewsAsText, textFileRpc, workspacePanelOnly, type TextFileErrorKind } from "../../shared/text-file-rpc";
@@ -542,7 +542,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       const path = resolveLocalLink(file.path, cwd);
       if (file.panelOnly && isImagePath(path) && readHostImage) {
         sidebar({ path, context, remoteHostId, reveal: undefined, bundle: false,
-          image: () => readHostImage(remoteHostId, { cwd: folderOf(path), path }) });
+          image: () => queueImageRpc(() => readHostImage(remoteHostId, { cwd: folderOf(path), path })) });
         return true;
       }
       const load = loadTextFile(path, (next) => remoteRead(remoteHostId, { cwd, path: next }), remoteHostId);
@@ -578,7 +578,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       const path = resolveLocalLink(absolutePath, cwd);
       // Only the clicked image gets a read rooted at its own directory. Automatic
       // Markdown images keep the agent's cwd and the existing confinement rules.
-      const image = () => readImage({ cwd: folderOf(path), path });
+      const image = () => queueImageRpc(() => readImage({ cwd: folderOf(path), path }));
       if (bridgeHost && bridgeAgent && openTaskSidebarFile({
         hostId: bridgeHost, agentId: bridgeAgent, path, cwd, tokens: context.tokens,
         read, image,

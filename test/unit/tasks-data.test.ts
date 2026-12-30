@@ -11792,6 +11792,39 @@ describe("Tasks data store, archived lane", () => {
     }
   });
 
+  it("warns once per tasks.sync disconnect and keeps polling through recovery", async () => {
+    const fake = createFakePaseo({ agents: [], workspaces: [workspace()] });
+    const failure = new Error("Invalid sync response");
+    const sync = vi.fn()
+      .mockRejectedValueOnce(new Error("Transport not connected"))
+      .mockRejectedValueOnce(new Error("Transport closed (code 1005)"))
+      .mockRejectedValueOnce(new Error("Connection timed out"))
+      .mockResolvedValueOnce({ reads: [], unreads: [], origins: null })
+      .mockRejectedValueOnce(Object.assign(new Error("Connection timed out"), { name: "DaemonConnectionError" }))
+      .mockRejectedValueOnce(failure);
+    setTasksSyncLoader(sync);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const mounted = await mountTasks(fake, "all");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_001); });
+      expect(sync).toHaveBeenCalledTimes(3);
+      expect(warn).toHaveBeenCalledExactlyOnceWith("[better-paseo] tasks.sync disconnected");
+      expect(error).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(45_000); });
+      expect(sync).toHaveBeenCalledTimes(6);
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(error).toHaveBeenCalledExactlyOnceWith("[better-paseo] tasks.sync", failure);
+    } finally {
+      mounted.unmount();
+      setTasksSyncLoader(null);
+      vi.useRealTimers();
+      warn.mockRestore();
+      error.mockRestore();
+    }
+  });
+
   it("polls via combined tasks.sync independently of a stalled provider scan, preserves newer direct reads, and falls back on older servers", async () => {
     const prompt = Date.now() - 10 * 60_000;
     const iso = (ms: number) => new Date(ms).toISOString();

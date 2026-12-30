@@ -13,7 +13,7 @@ type ImageRpcResult = ZodOutput<typeof imageRpc.output>;
  * drawn file itself outlives it in `keptImages`.
  */
 interface ImageRead {
-  request: Promise<ImageRpcResult>;
+  cancelQueued?: () => void;
   /** Resolves once `file` is set. */
   settled: Promise<void>;
   file: ImageFile | null;
@@ -27,7 +27,34 @@ interface ImageRead {
 // client bundle once per serverId/pluginId; verified for v0.8.0–v0.11.2.
 const imageReads = new Map<string, ImageRead>();
 const imageListeners = new Map<string, Set<() => void>>();
-const newlyStartedImageReads = new WeakSet<Promise<unknown>>();
+const imageQueue: Array<() => void> = [];
+let activeImages = 0;
+
+/** Timeline cards, quotes and explicit previews share the same transport budget. */
+export function queueImageRpc(run: () => Promise<ImageRpcResult>, entry?: ImageRead): Promise<ImageRpcResult> {
+  async function start() {
+    activeImages++;
+    try {
+      return await run();
+    } finally {
+      activeImages--;
+      imageQueue.shift()?.();
+    }
+  }
+  const limit = typeof document !== "undefined" && typeof document.createElement === "function" ? 6 : 3;
+  if (activeImages < limit) return start();
+  return new Promise((resolve, reject) => {
+    const next = () => {
+      if (entry) entry.cancelQueued = undefined;
+      resolve(start());
+    };
+    imageQueue.push(next);
+    if (entry) entry.cancelQueued = () => {
+      imageQueue.splice(imageQueue.indexOf(next), 1);
+      reject(new Error("Image read cancelled"));
+    };
+  });
+}
 
 const imageKey = (cwd: string, path: string, agentId?: string, imageBatch?: readonly string[], imageReplyAt?: number, remoteHostId?: string) =>
   remoteHostId === undefined
@@ -91,7 +118,9 @@ function notifyImage(key: string): void {
 }
 
 function dropImageRead(key: string, entry: ImageRead): void {
-  if (entry.holders > 0 || !entry.done || imageReads.get(key) !== entry) return;
+  if (entry.holders > 0 || imageReads.get(key) !== entry) return;
+  if (!entry.done && !entry.cancelQueued) return;
+  entry.cancelQueued?.();
   imageReads.delete(key);
   notifyImage(key);
 }
@@ -111,7 +140,7 @@ export async function readShownImage(
   const key = imageKey(cwd ?? "", path, agentId, imageBatch, imageReplyAt);
   const shown = imageReads.get(key)?.file ?? keptImages.get(key)?.file;
   if (shown?.dataUri) return shown;
-  const result = await load({ cwd: cwd ?? "", path, agentId, imageBatch, imageReplyAt });
+  const result = await queueImageRpc(() => load({ cwd: cwd ?? "", path, agentId, imageBatch, imageReplyAt }));
   return { dataUri: result.dataUri, width: result.width, height: result.height, bytes: result.bytes, error: result.error };
 }
 
@@ -210,9 +239,12 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
         keptImages.set(key, kept);
         perfCount("image.keptHit");
       }
-      const request = invoke(kept ? { ...input, known: kept.version } : input);
-      const entry: ImageRead = { request, settled: Promise.resolve(), file: null, committed, holders: 1, done: false };
-      entry.settled = request.then(
+      const entry: ImageRead = { settled: Promise.resolve(), file: null, committed, holders: 1, done: false };
+      entry.settled = queueImageRpc(() => {
+        const request = invoke(kept ? { ...input, known: kept.version } : input);
+        probeImageRpc(input.cwd, input.path, request);
+        return request;
+      }, entry).then(
         (result): ImageFile => {
           // The same object the card already draws, so nothing re-renders below it.
           if (result.unchanged && kept) return kept.file;
@@ -227,7 +259,7 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
           if (importPath) {
             file.importPath = importPath;
             file.importImage = async () => {
-              const saved = await invoke({ ...input, importPath });
+              const saved = await queueImageRpc(() => invoke({ ...input, importPath }));
               if (!saved.dataUri || !saved.version) throw new Error(saved.error ?? "Image import failed");
               const imported = { dataUri: saved.dataUri, width: saved.width, height: saved.height, bytes: saved.bytes, error: null };
               keepImage(key, imported, saved.version);
@@ -255,7 +287,6 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
         dropImageRead(key, entry);
       });
       imageReads.set(key, entry);
-      newlyStartedImageReads.add(request);
       return { key, entry, afterCommit: null, commit };
     },
     [invoke, targetHostId],
@@ -311,8 +342,6 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
         if (!cancelled) frame = requestAnimationFrame(apply);
       });
     });
-    // Count this request only when this consumer started the actual RPC.
-    if (newlyStartedImageReads.delete(entry.request)) probeImageRpc(requestCwd, path, entry.request);
     return () => {
       cancelled = true;
       if (frame !== null) cancelAnimationFrame(frame);

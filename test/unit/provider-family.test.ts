@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@getpaseo/plugin/client", () => ({ usePaseo: () => ({}), useRpc: () => vi.fn() }));
-import { createProviderFamilyStore } from "../../client/state/provider-family";
+import React from "react";
+import TestRenderer, { act } from "react-test-renderer";
+import "./helpers/quiet-renderer";
+const rpc = vi.hoisted(() => vi.fn(async () => ({ codex: false })));
+vi.mock("@getpaseo/plugin/client", () => ({ usePaseo: () => ({}), useRpc: () => rpc }));
+import { createProviderFamilyStore, useCodexProvider } from "../../client/state/provider-family";
 import { providerIsCodex } from "../../server/provider-family";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("provider family", () => {
   it("returns only the configured family and does not expose environment values", async () => {
@@ -73,25 +79,37 @@ describe("provider family", () => {
     } finally { error.mockRestore(); }
   });
 
+  it("resolves antigravity without an RPC", async () => {
+    function Probe() { return String(useCodexProvider("antigravity")); }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+    try {
+      expect(renderer.toJSON()).toBe("false");
+      expect(rpc).not.toHaveBeenCalled();
+    } finally { act(() => renderer.unmount()); }
+  });
+
   it("shares polling, retries failures, and applies provider changes until the last observer leaves", async () => {
     vi.useFakeTimers();
     const store = createProviderFamilyStore();
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const read = vi.fn().mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce({ codex: true }).mockResolvedValueOnce({ codex: false });
+      .mockResolvedValueOnce({ codex: true }).mockResolvedValue({ codex: false });
     const a = store.watch("custom", read);
     const b = store.watch("custom", read);
     try {
       await vi.advanceTimersByTimeAsync(0);
       expect(read).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(299_999);
+      expect(read).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
       expect(store.get("custom")).toBe(true);
       a();
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(300_000);
       expect(store.get("custom")).toBe(false);
       expect(read).toHaveBeenCalledTimes(3);
       b();
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(300_000);
       expect(read).toHaveBeenCalledTimes(3);
     } finally { error.mockRestore(); vi.useRealTimers(); }
   });

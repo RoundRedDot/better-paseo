@@ -3746,6 +3746,7 @@ function createStore(api: PaseoApi): TaskStore {
    * a read schedules the next poll.
    */
   let unsupportedSync: TasksSyncLoader | null = null;
+  let syncDisconnected = false;
   let agentMarksDueAt = Number.POSITIVE_INFINITY;
   function scheduleAgentMarks(delay: number) {
     if (!local || consumers === 0 || !(tasksSyncLoader || readMarksLoader || unreadMarksLoader || parentOriginsLoader)) return;
@@ -3774,6 +3775,11 @@ function createStore(api: PaseoApi): TaskStore {
           result = await sync({ originsSince: originsVersion });
         } catch (error) {
           if (run !== generation || sync !== tasksSyncLoader) return;
+          if (isTransientConnectionLoss(error) || /^Connection timed out\b/.test(error instanceof Error ? error.message : String(error))) {
+            if (!syncDisconnected) console.warn("[better-paseo] tasks.sync disconnected");
+            syncDisconnected = true;
+            return;
+          }
           // Only an absent method identifies a legacy server. Retry other failures next poll.
           if (!/does not contribute RPC tasks\.sync\b|unknown RPC (?:method: )?tasks\.sync\b/i.test(String(error))) {
             console.error("[better-paseo] tasks.sync", error);
@@ -3784,6 +3790,7 @@ function createStore(api: PaseoApi): TaskStore {
           return;
         }
         if (run !== generation || sync !== tasksSyncLoader) return;
+        syncDisconnected = false;
         batchUpdates(() => {
           applyAgentMarks(read, result.reads, unread, result.unreads, "agent");
           if (result.origins) applyOrigins(result.origins);
@@ -5373,6 +5380,7 @@ function createStore(api: PaseoApi): TaskStore {
     agentMarksTimer = null;
     agentMarksDueAt = Number.POSITIVE_INFINITY;
     agentMarksReadingRun = null;
+    syncDisconnected = false;
     subagentMarksInitialized = false;
 
     subagentsByParent.clear();

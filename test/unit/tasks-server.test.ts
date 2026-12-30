@@ -647,6 +647,27 @@ describe("Tasks server labels RPC", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it("shares in-flight labels and caches only successful results for 30 seconds", async () => {
+    const list = vi.fn().mockResolvedValueOnce({ labels: [] })
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ labels: [{ name: "Bug", color: "pink" }] });
+    const { host, close } = labelsHost(list);
+    const handlers = await registerHandlers(host);
+    const read = () => invoke(handlers, "tasks.labels", {});
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      expect(await Promise.all([read(), read()])).toEqual([{ labels: [] }, { labels: [] }]);
+      expect(close).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(29_999);
+      expect(await read()).toEqual({ labels: [] });
+      expect(list).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(1);
+      expect(await read()).toEqual({ labels: null });
+      expect(await read()).toEqual({ labels: [{ name: "Bug", color: "pink" }] });
+      expect(close).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("answers null without a daemon, without its labels API, or when the list fails", async () => {
     await expect(invoke(await registerHandlers(), "tasks.labels", {})).resolves.toEqual({ labels: null });
     const old = labelsHost();

@@ -77,6 +77,7 @@ const LIST_BATCH_SIZE = 16;
 /** Stop dispatching a slow batch, and let the requests already sent settle. */
 const LIST_BATCH_BUDGET_MS = 10_000;
 const REFRESH_INTERVAL_MS = 4_000;
+const DAEMON_IDLE_MS = 60_000;
 const RESEED_WITHOUT_FEED_MS = 30_000;
 const MAX_RESEED_WITHOUT_FEED_MS = 5 * 60_000;
 const MAX_REPLAY_HINTS = 200;
@@ -389,6 +390,8 @@ export function createSubagentWatch(
   let starting: Promise<void> | null = null;
   let stopFeed: (() => void) | null = null;
   let activeDaemon: SeedDaemon | null = null;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let seedTimer: ReturnType<typeof setTimeout> | undefined;
   let feed = false;
   let refreshing: Promise<void> | null = null;
   let seedScan: SeedScan | null = { pending: null };
@@ -401,15 +404,25 @@ export function createSubagentWatch(
   const scannedParents = new Set<string>();
   const loadedQueue = new Map<string, ReplayHint>();
 
-  async function refresh(loaded: Map<string, ReplayHint>, expected: number): Promise<boolean> {
+  function closeDaemon() {
+    clearTimeout(idleTimer);
+    const daemon = activeDaemon;
+    activeDaemon = null;
+    if (daemon) void daemon.close().catch(() => {});
+  }
+
+  async function refreshBatch(loaded: Map<string, ReplayHint>, expected: number): Promise<boolean> {
     const startedAt = now();
     const scan = seedScan ?? (feed ? null : (seedScan = { pending: null }));
-    let daemon: SeedDaemon | null = null;
+    clearTimeout(idleTimer);
     try {
-      daemon = await connect();
-      if (!daemon || expected !== generation) return false;
-      activeDaemon = daemon;
-      const client = daemon;
+      const client = activeDaemon ?? await connect();
+      if (!client) return false;
+      if (expected !== generation) {
+        await client.close().catch(() => {});
+        return false;
+      }
+      activeDaemon = client;
       const fresh = scan?.pending === null ? await fetchSeedParents(client) : null;
       if (expected !== generation) return false;
       if (scan && scan !== seedScan) return true;
@@ -456,6 +469,8 @@ export function createSubagentWatch(
         scannedParents.add(id);
       }
 
+      // A list failure may be a dead transport. Retry pending work on a new connection.
+      if (failed.length) closeDaemon();
       for (const id of failed) {
         // Let the rest of the scan advance before retrying a failed parent.
         const scope = pending?.get(id);
@@ -476,11 +491,44 @@ export function createSubagentWatch(
       return now() < deadline && (failed.length === 0 || completed.length > 0);
 
     } catch {
+      if (expected === generation) closeDaemon();
       return false;
     } finally {
-      if (activeDaemon === daemon) activeDaemon = null;
-      await daemon?.close().catch(() => {});
+      if (expected === generation && activeDaemon) idleTimer = setTimeout(closeDaemon, DAEMON_IDLE_MS);
     }
+  }
+
+  function hasReadyParent(pending: Map<string, SeedScope>) {
+    for (const id of pending.keys()) if (!loadedQueue.has(id)) return true;
+    return false;
+  }
+
+  function runRefresh(loaded: Map<string, ReplayHint>, expected: number) {
+    clearTimeout(seedTimer);
+    const firstScan = hasListedParent ? null : seedScan;
+    const run = refreshBatch(loaded, expected).then((ok) => {
+      if (expected !== generation) return;
+      const finishedAt = now();
+      if (!ok) {
+        nextRefreshAt = finishedAt + retryDelay;
+        retryDelay = Math.min(retryDelay * 2, MAX_RESEED_WITHOUT_FEED_MS);
+        return;
+      }
+      retryDelay = RESEED_WITHOUT_FEED_MS;
+      nextRefreshAt = finishedAt + (feed || seedScan ? REFRESH_INTERVAL_MS : RESEED_WITHOUT_FEED_MS);
+      // Prepare one more healthy seed batch so the next poll can already
+      // show it. Later batches still need a board request.
+      const pending = firstScan?.pending;
+      if (activeDaemon && hasListedParent && pending?.size) {
+        seedTimer = setTimeout(() => {
+          if (seedScan?.pending === pending && hasReadyParent(pending)) void runRefresh(new Map(), expected);
+        }, REFRESH_INTERVAL_MS);
+      }
+    }).finally(() => {
+      if (refreshing === run) refreshing = null;
+    });
+    refreshing = run;
+    return run;
   }
 
   async function start(paseo: PaseoApi, expected: number): Promise<void> {
@@ -570,7 +618,6 @@ export function createSubagentWatch(
 
     /** The registry for a board; the first request waits for the first seed. */
     async read(paseo: PaseoApi | undefined, since?: string) {
-
       const expected = generation;
       await this.ensure(paseo);
       if (!starting || expected !== generation) return registry.read(since);
@@ -578,28 +625,17 @@ export function createSubagentWatch(
       if (!refreshing && at >= nextRefreshAt) {
         const loaded = new Map([...loadedQueue].filter(([, hint]) => hint.readyAt <= at));
         const scanDue = seedScan?.pending
-          ? [...seedScan.pending.keys()].some((id) => !loadedQueue.has(id))
+          ? hasReadyParent(seedScan.pending)
           : seedScan !== null || !feed;
         if (scanDue || loaded.size > 0) {
           const first = !hasListedParent;
-          const run = refresh(loaded, expected).then((ok) => {
-            if (expected !== generation) return;
-            const finishedAt = now();
-            if (!ok) {
-              nextRefreshAt = finishedAt + retryDelay;
-              retryDelay = Math.min(retryDelay * 2, MAX_RESEED_WITHOUT_FEED_MS);
-              return;
-            }
-            retryDelay = RESEED_WITHOUT_FEED_MS;
-            nextRefreshAt = finishedAt + (feed || seedScan ? REFRESH_INTERVAL_MS : RESEED_WITHOUT_FEED_MS);
-          }).finally(() => {
-            if (refreshing === run) refreshing = null;
-          });
-          refreshing = run;
+          const run = runRefresh(loaded, expected);
+          if (!first) return registry.read(since);
           await run;
           if (expected !== generation) return registry.read(since);
           // Metadata discovery alone does not consume the first list's facts wait.
-          if (first && hasListedParent) await registry.facts?.settle(FIRST_READ_FACTS_MS);
+          if (!hasListedParent) return registry.read(since);
+          await registry.facts?.settle(FIRST_READ_FACTS_MS);
         }
       }
       return registry.read(since);
@@ -609,9 +645,8 @@ export function createSubagentWatch(
       generation += 1;
       stopFeed?.();
       stopFeed = null;
-      const daemon = activeDaemon;
-      activeDaemon = null;
-      if (daemon) void daemon.close().catch(() => {});
+      clearTimeout(seedTimer);
+      closeDaemon();
       starting = null;
       feed = false;
       refreshing = null;

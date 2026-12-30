@@ -3,8 +3,8 @@ import { usePaseo } from "@getpaseo/plugin/client";
 import { useRpc } from "../debug/use-rpc";
 import { providerFamilyRpc } from "../../shared/provider-family-rpc";
 
-const builtins = new Set(["claude", "copilot", "opencode", "pi", "omp"]);
-const REFRESH_MS = 30_000;
+const builtins = new Set(["claude", "copilot", "opencode", "pi", "omp", "antigravity"]);
+const REFRESH_MS = 5 * 60_000;
 type ReadFamily = (input: { provider: string }) => Promise<{ codex: boolean }>;
 
 function connectionInterrupted(error: unknown): boolean {

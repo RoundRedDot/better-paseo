@@ -1176,7 +1176,7 @@ it("retains confirmed plugin and agent dots through rechecks and transport error
     expect(textOf(r.root)).not.toContain("PRIVATE_DIAGNOSTIC");
     state.rpc.mockResolvedValue({ ...installed, matches: true });
     state.agents.mockResolvedValue({ state: "done", entries: [{ ...row, status: "current", updateAvailable: false }], error: null });
-    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
     expect(byTestID(r, "version-item-update-dot")).toHaveLength(0);
     expect(byTestID(r, "update-badge")).toHaveLength(0);
   } finally { act(() => r?.unmount()); vi.useRealTimers(); state.agents.mockResolvedValue({ state: "idle", entries: [], error: null }); }

@@ -187,7 +187,98 @@ describe("provider subagent seed", () => {
   });
 });
 
+// Let the fake daemon finish its background work before advancing the board clock.
+async function pollAndFlush(watch: ReturnType<typeof createSubagentWatch>, paseo: PaseoApi) {
+  await watch.read(paseo);
+  await new Promise<void>((done) => setImmediate(done));
+}
+
 describe("provider subagent watch", () => {
+  it("serves the cached version during a slow refresh and reuses the seed connection until idle", async () => {
+    vi.useFakeTimers();
+    const events = fakeEvents();
+    const daemon = fakeDaemon([{ id: "parent", ...live }], { parent: [descriptor("child", { updatedAt: iso(0) })] });
+    const connect = vi.fn(async () => daemon);
+    const watch = createSubagentWatch(createSubagentRegistry(), connect);
+    const slow = heldList();
+    try {
+      const first = await watch.read(events.paseo);
+      events.resubscribe();
+      daemon.listProviderSubagents.mockImplementationOnce(() => slow.promise);
+      await vi.advanceTimersByTimeAsync(4_000);
+      const answer = vi.fn();
+      void watch.read(events.paseo, first.version).then(answer);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(2);
+      expect(answer).toHaveBeenCalledWith({ version: first.version, subagents: null });
+      expect(connect).toHaveBeenCalledOnce();
+      expect(daemon.close).not.toHaveBeenCalled();
+      slow.release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect((await watch.read(events.paseo, first.version)).subagents).toEqual([]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(daemon.close).toHaveBeenCalledOnce();
+      events.resubscribe();
+      await watch.read(events.paseo);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(connect).toHaveBeenCalledTimes(2);
+      watch.stop();
+      expect(daemon.close).toHaveBeenCalledTimes(2);
+    } finally {
+      slow.release();
+      watch.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("prepares just one more seed batch for the next poll and cancels it on stop", async () => {
+    vi.useFakeTimers();
+    const events = fakeEvents();
+    const agents = Array.from({ length: 33 }, (_, i) => ({ id: String(i), ...live }));
+    const daemon = fakeDaemon(agents, { ...Object.fromEntries(agents.map(({ id }) => [id, []])),
+      "16": [descriptor("child", { parentAgentId: "16" })] });
+    const watch = createSubagentWatch(createSubagentRegistry(), async () => daemon);
+    try {
+      const first = await watch.read(events.paseo);
+      expect(first.subagents).toEqual([]);
+      await vi.advanceTimersByTimeAsync(3_999);
+      expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(16);
+      await vi.advanceTimersByTimeAsync(11_001);
+      expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(32);
+      expect((await watch.read(events.paseo, first.version)).subagents).toMatchObject([{ id: "child" }]);
+      await vi.advanceTimersByTimeAsync(0);
+      watch.stop();
+      daemon.listProviderSubagents.mockClear();
+      await watch.read(events.paseo);
+      watch.stop();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(16);
+    } finally {
+      watch.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("discards a failed connection and retries pending parents on a fresh one", async () => {
+    let now = BASE;
+    const events = fakeEvents();
+    const first = fakeDaemon([{ id: "parent", ...live }], { parent: [] });
+    const next = fakeDaemon([{ id: "parent", ...live }], { parent: [descriptor("child")] });
+    const connect = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(next);
+    const watch = createSubagentWatch(createSubagentRegistry(() => now), connect, () => now);
+    await watch.read(events.paseo);
+    events.resubscribe();
+    first.listProviderSubagents.mockRejectedValueOnce(new Error("Transport closed"));
+    now += 4_000;
+    await pollAndFlush(watch, events.paseo);
+    expect(first.close).toHaveBeenCalledOnce();
+    now += 30_000;
+    await pollAndFlush(watch, events.paseo);
+    expect(watch.registry.read().subagents).toMatchObject([{ id: "child" }]);
+    expect(next.fetchAgent).toHaveBeenCalledWith("parent");
+    watch.stop();
+  });
+
   it("discovers independent dispatched workers without sweeping other background agents", async () => {
     let now = BASE;
     const events = fakeEvents();
@@ -208,11 +299,11 @@ describe("provider subagent watch", () => {
     expect(daemon.listProviderSubagents.mock.calls.flat()).toEqual(["normal", "background-worker", "workspace-worker"]);
     events.resubscribe();
     now += 4_000;
-    await watch.read(events.paseo);
+    await pollAndFlush(watch, events.paseo);
     watch.loaded(events.paseo, "background-worker");
     watch.loaded(events.paseo, "helper");
     now += 4_000;
-    await watch.read(events.paseo);
+    await pollAndFlush(watch, events.paseo);
     expect(daemon.listProviderSubagents.mock.calls.flat().slice(3)).toEqual(["normal", "background-worker", "workspace-worker", "background-worker"]);
   });
 
@@ -227,7 +318,7 @@ describe("provider subagent watch", () => {
     await watch.read(events.paseo);
     agents[16] = { ...worker, labels: { ...worker.labels, "paseo.parent-agent-id": "parent" } };
     now += 4_000;
-    await watch.read(events.paseo);
+    await pollAndFlush(watch, events.paseo);
     expect(daemon.fetchAgent).toHaveBeenCalledExactlyOnceWith("worker");
     expect(daemon.listProviderSubagents).not.toHaveBeenCalledWith("worker");
   });
@@ -235,10 +326,20 @@ describe("provider subagent watch", () => {
   it("seeds unrelated active parents on the first board read without listing an unfinished replay", async () => {
     const events = fakeEvents();
     const daemon = fakeDaemon([{ id: "parent", ...live }, { id: "replaying", ...live }], { parent: [descriptor("child")], replaying: [] });
-    const watch = createSubagentWatch(createSubagentRegistry(() => BASE), async () => daemon, () => BASE);
-    watch.loaded(events.paseo, "replaying");
-    expect((await watch.read(events.paseo)).subagents?.map(({ id }) => id)).toEqual(["child"]);
-    expect(daemon.listProviderSubagents.mock.calls.flat()).toEqual(["parent"]);
+    vi.useFakeTimers();
+    const watch = createSubagentWatch(createSubagentRegistry(), async () => daemon);
+    try {
+      watch.loaded(events.paseo, "replaying");
+      expect((await watch.read(events.paseo)).subagents?.map(({ id }) => id)).toEqual(["child"]);
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(daemon.listProviderSubagents.mock.calls.flat()).toEqual(["parent"]);
+      await watch.read(events.paseo);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(daemon.listProviderSubagents.mock.calls.flat()).toEqual(["parent", "replaying"]);
+    } finally {
+      watch.stop();
+      vi.useRealTimers();
+    }
   });
 
   it("retries a failed seed with a healthy feed without listing parents already read", async () => {
@@ -250,7 +351,8 @@ describe("provider subagent watch", () => {
 
     expect((await watch.read(events.paseo)).subagents).toEqual([]);
     now += 30_000;
-    expect((await watch.read(events.paseo)).subagents?.map(({ id }) => id)).toEqual(["child"]);
+    await pollAndFlush(watch, events.paseo);
+    expect(watch.registry.read().subagents?.map(({ id }) => id)).toEqual(["child"]);
     expect(daemon.listProviderSubagents.mock.calls.flat()).toEqual(["parent", "other", "parent"]);
   });
 
@@ -291,7 +393,7 @@ describe("provider subagent watch", () => {
     await watch.read(events.paseo);
     expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(16);
     now += 4_000;
-    await watch.read(events.paseo);
+    await pollAndFlush(watch, events.paseo);
     expect(daemon.listProviderSubagents.mock.calls.flat()).toEqual([...agents.map(({ id }) => id), "0"]);
   });
 
@@ -305,17 +407,17 @@ describe("provider subagent watch", () => {
     await watch.read(paseo);
     expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(16);
     now += 4_000;
-    await watch.read(paseo);
+    await pollAndFlush(watch, paseo);
     expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(32);
     now += 4_000;
-    await watch.read(paseo);
+    await pollAndFlush(watch, paseo);
     expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(34);
     expect(daemon.fetchAgents).toHaveBeenCalledTimes(4);
     now += 29_999;
     await watch.read(paseo);
     expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(34);
     now += 1;
-    await watch.read(paseo);
+    await pollAndFlush(watch, paseo);
     expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(50);
   });
 
@@ -333,12 +435,12 @@ describe("provider subagent watch", () => {
       return lookup(id);
     });
     now += 4_000;
-    await watch.read(events.paseo);
+    await pollAndFlush(watch, events.paseo);
     expect(daemon.fetchAgent.mock.calls.flat()).toEqual(["16", "17"]);
     expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(16);
     daemon.fetchAgent.mockImplementation(lookup);
     now += 30_000;
-    await watch.read(events.paseo);
+    await pollAndFlush(watch, events.paseo);
     expect(daemon.listProviderSubagents.mock.calls.flat().slice(16)).toEqual(["17", "18"]);
     expect(daemon.fetchAgents).toHaveBeenCalledTimes(1);
   });
@@ -378,13 +480,13 @@ describe("provider subagent watch", () => {
     now += 4_000;
     events.resubscribe();
     watch.loaded(events.paseo, "parent");
+    await pollAndFlush(watch, events.paseo);
+    expect(daemon.fetchAgents).toHaveBeenCalledTimes(2);
     await watch.read(events.paseo);
-    expect(connect).toHaveBeenCalledTimes(3);
-    await watch.read(events.paseo);
-    expect(connect).toHaveBeenCalledTimes(3);
+    expect(daemon.fetchAgents).toHaveBeenCalledTimes(2);
     expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(1);
     now += 4_000;
-    await watch.read(events.paseo);
+    await pollAndFlush(watch, events.paseo);
     expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(2);
   });
 
@@ -445,7 +547,7 @@ describe("provider subagent watch", () => {
     await watch.read(events.paseo);
     expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(16);
     now += 4_000;
-    await watch.read(events.paseo);
+    await pollAndFlush(watch, events.paseo);
     expect(daemon.listProviderSubagents.mock.calls.flat()).toEqual(agents.map(({ id }) => id));
   });
 
@@ -473,15 +575,15 @@ describe("provider subagent watch", () => {
     await watch.read(events.paseo);
     expect(connect).toHaveBeenCalledTimes(1);
     now += 1;
-    await watch.read(events.paseo);
-    expect(connect).toHaveBeenCalledTimes(2);
+    await pollAndFlush(watch, events.paseo);
+    expect(daemon.fetchAgents).toHaveBeenCalledTimes(2);
     now += 30_000;
-    await watch.read(events.paseo);
-    expect(connect).toHaveBeenCalledTimes(3);
+    await pollAndFlush(watch, events.paseo);
+    expect(daemon.fetchAgents).toHaveBeenCalledTimes(3);
     events.resubscribe();
     now += 30_000;
-    await watch.read(events.paseo);
-    expect(connect).toHaveBeenCalledTimes(4);
+    await pollAndFlush(watch, events.paseo);
+    expect(daemon.fetchAgents).toHaveBeenCalledTimes(4);
   });
 
   it("stops sending new lists after a slow batch and keeps the remaining parent for another read", async () => {
@@ -502,7 +604,7 @@ describe("provider subagent watch", () => {
     await watch.read(events.paseo);
     expect(daemon.listProviderSubagents.mock.calls.flat()).toEqual(["first", "second"]);
     now += 26_000;
-    await watch.read(events.paseo);
+    await pollAndFlush(watch, events.paseo);
     expect(daemon.listProviderSubagents.mock.calls.flat()).toEqual(["first", "second", "third"]);
   });
 
@@ -515,7 +617,7 @@ describe("provider subagent watch", () => {
     const first = await watch.read(events.paseo);
     expect(events.observeEvents).toHaveBeenCalledWith(["agent.provider_subagents.update"]);
     expect(first.subagents?.map((subagent) => subagent.id)).toEqual(["a"]);
-    expect(daemon.close).toHaveBeenCalledTimes(1);
+    expect(daemon.close).not.toHaveBeenCalled();
 
     // Live from then on: no second seed for the next request.
     events.emit(upsert(descriptor("b", { status: "running", updatedAt: iso(5) })));
@@ -527,33 +629,35 @@ describe("provider subagent watch", () => {
   it("seeds on the next eligible board request when the feed resubscribes", async () => {
     let now = BASE;
     const events = fakeEvents();
-    const connect = vi.fn(async () => fakeDaemon([{ id: "parent", ...live }], { parent: [] }));
+    const daemon = fakeDaemon([{ id: "parent", ...live }], { parent: [] });
+    const connect = vi.fn(async () => daemon);
     const watch = createSubagentWatch(createSubagentRegistry(() => now), connect, () => now);
     await watch.read(events.paseo);
     events.fail();
     events.resubscribe();
     await watch.read(events.paseo);
-    expect(connect).toHaveBeenCalledTimes(1);
+    expect(daemon.fetchAgents).toHaveBeenCalledTimes(1);
     now += 4_000;
-    await watch.read(events.paseo);
-    expect(connect).toHaveBeenCalledTimes(2);
+    await pollAndFlush(watch, events.paseo);
+    expect(daemon.fetchAgents).toHaveBeenCalledTimes(2);
     now += 60_000;
     await watch.read(events.paseo);
-    expect(connect).toHaveBeenCalledTimes(2);
+    expect(daemon.fetchAgents).toHaveBeenCalledTimes(2);
   });
 
   it("without the feed, seeds again on request at most every 30 seconds", async () => {
     let now = BASE;
     const paseo = { observeEvents: () => { throw new Error("not allowed"); } } as unknown as PaseoApi;
-    const connect = vi.fn(async () => fakeDaemon([{ id: "parent", ...live }], { parent: [] }));
+    const daemon = fakeDaemon([{ id: "parent", ...live }], { parent: [] });
+    const connect = vi.fn(async () => daemon);
     const watch = createSubagentWatch(createSubagentRegistry(() => now), connect, () => now);
     await watch.read(paseo);
     now += 10_000;
     await watch.read(paseo);
-    expect(connect).toHaveBeenCalledTimes(1);
+    expect(daemon.fetchAgents).toHaveBeenCalledTimes(1);
     now += 30_000;
-    await watch.read(paseo);
-    expect(connect).toHaveBeenCalledTimes(2);
+    await pollAndFlush(watch, paseo);
+    expect(daemon.fetchAgents).toHaveBeenCalledTimes(2);
   });
 
   it("reads an agent opened from storage once its replay is done, several in one connection", async () => {
@@ -576,7 +680,7 @@ describe("provider subagent watch", () => {
     expect(connect).toHaveBeenCalledTimes(1);
     now += 1;
     expect((await watch.read(events.paseo)).subagents?.map((subagent) => subagent.id)).toEqual(["a", "b"]);
-    expect(connect).toHaveBeenCalledTimes(2);
+    expect(connect).toHaveBeenCalledOnce();
     expect(daemon.listProviderSubagents.mock.calls.flat()).toEqual(["first", "second"]);
   });
 

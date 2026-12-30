@@ -34,6 +34,7 @@ const UNARCHIVE_TIMEOUT_MS = 60_000;
 const READ_TIMEOUT_MS = 10_000;
 const POLL_FIELD_TIMEOUT_MS = 1_500;
 const LABELS_TIMEOUT_MS = 10_000;
+const LABELS_TTL_MS = 30_000;
 const RENAME_TIMEOUT_MS = 10_000;
 
 type CliStopOutput = { stoppedCount: number; agentIds: string[] };
@@ -304,8 +305,10 @@ export async function readSubagentTimeline(
   }
 }
 
+type WorkspaceLabels = Array<{ name: string; color: string }>;
+
 /** The daemon's label definitions; null when it cannot be reached, has no labels API or does not answer in time. */
-async function readLabels(host: HostDaemonAccess): Promise<Array<{ name: string; color: string }> | null> {
+async function readLabels(host: HostDaemonAccess): Promise<WorkspaceLabels | null> {
   const daemon = await host.connect();
   if (!daemon) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -843,9 +846,16 @@ export function registerTasksServer(
       ],
     };
   });
+  let labelsCache: { labels: WorkspaceLabels; expires: number } | undefined;
+  let labelsPending: ReturnType<typeof readLabels> | undefined;
   server.handle(tasksLabelsRpc, async (_input, context) => {
     requireTaskRead(context);
-    return { labels: await readLabels(host) };
+    if (labelsCache && Date.now() < labelsCache.expires) return { labels: labelsCache.labels };
+    labelsPending ??= readLabels(host).then((labels) => {
+      if (labels !== null) labelsCache = { labels, expires: Date.now() + LABELS_TTL_MS };
+      return labels;
+    }).finally(() => { labelsPending = undefined; });
+    return { labels: await labelsPending };
   });
   server.handle(tasksRenameRpc, async ({ agentId, title }, context) => {
     const account = requireTaskWrite(context);

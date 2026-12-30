@@ -151,7 +151,7 @@ describe("answers that are not about the page", () => {
     let now = 0;
     const statuses = [503, 429, 408, 200];
     const get = vi.fn(async (url: URL) => {
-      if (url.pathname === "/slow") { now += 5_000; return { status: 302, headers: { location: "/next" }, body: Buffer.alloc(0), truncated: false }; }
+      if (url.pathname === "/slow") { now += 3_500; return { status: 302, headers: { location: "/next" }, body: Buffer.alloc(0), truncated: false }; }
       const status = statuses.shift()!;
       return { status, headers: { "content-type": "text/html" }, body: Buffer.from("<title>Back</title>"), truncated: false };
     });

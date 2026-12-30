@@ -166,6 +166,28 @@ afterEach(() => {
 });
 
 describe("useImageFile", () => {
+  it.each([["web", 6], ["native", 3]] as const)("caps %s reads at %i and skips abandoned queued reads", async (os, limit) => {
+    if (os === "web") vi.stubGlobal("document", { createElement: vi.fn() });
+    const pending = Array.from({ length: limit }, () => deferred<ImageRpcOutput>());
+    for (const read of pending) mockLoad.mockReturnValueOnce(read.promise);
+    mockLoad.mockResolvedValue(firstResult);
+    const cards = Array.from({ length: limit + 2 }, (_, i) => ({ id: String(i), path: i + ".png", cwd: "/" }));
+    const joined = { ...cards[limit + 1]!, id: "joined" };
+    const renderer = mount([...cards, joined]);
+    expect(mockLoad).toHaveBeenCalledTimes(limit);
+    update(renderer, [...cards.slice(0, limit), joined]);
+    const quote = readShownImage(mockLoad, "/", "quote.png");
+    expect(mockLoad).toHaveBeenCalledTimes(limit);
+    await act(async () => {
+      pending[0]!.reject(new Error("offline"));
+      await quote;
+      for (const read of pending.slice(1)) read.resolve(firstResult);
+    });
+    expect(mockLoad.mock.calls.slice(limit).map(([input]) => input.path)).toEqual([joined.path, "quote.png"]);
+    await advanceFrame();
+    expect(fileFor(renderer, "joined")).toEqual(firstFile);
+  });
+
   it("waits for the preceding consumer's React commit before scheduling its frame", async () => {
     const pending = deferred<ImageRpcOutput>();
     mockLoad.mockReturnValue(pending.promise);
@@ -478,11 +500,11 @@ describe("useImageFile", () => {
 
     mount(cases);
 
-    expect(mockLoad).toHaveBeenCalledTimes(cases.length);
     await act(async () => {
       pending.forEach((request, index) => request.resolve({ ...firstResult, dataUri: `data:image/png;base64,${index}` }));
       await Promise.all(pending.map((request) => request.promise));
     });
+    expect(mockLoad).toHaveBeenCalledTimes(cases.length);
   });
 
   it("starts a fresh read for a later mount after the previous read settles", async () => {
@@ -680,10 +702,11 @@ describe("useImageFile", () => {
       expect(fileFor(renderer, "image")).toEqual(secondFile);
 
       const seen: Array<ImageFile | null> = [];
-      mockLoad.mockReturnValueOnce(new Promise(() => {}));
+      mockLoad.mockResolvedValueOnce(unchanged);
       update(renderer, [consumer("a.png", (file) => seen.push(file))]);
       expect(seen.length).toBeGreaterThan(0);
       expect(seen.every((file) => file?.dataUri === firstFile.dataUri)).toBe(true);
+      await flushResolvedReads();
     });
 
     it("keeps no more than the budget, dropping the least recently read first", async () => {
@@ -711,7 +734,7 @@ describe("useImageFile", () => {
         unmount(done);
       }
 
-      mockLoad.mockReturnValue(new Promise(() => {}));
+      mockLoad.mockResolvedValue(unchanged);
       const after = mount([
         { id: "a", path: "a.png", cwd: "/w" },
         { id: "b", path: "b.png", cwd: "/w" },
@@ -720,6 +743,7 @@ describe("useImageFile", () => {
       expect(fileFor(after, "a")?.dataUri?.startsWith("data:image/png;base64,a")).toBe(true);
       expect(fileFor(after, "b")).toBeNull();
       expect(fileFor(after, "c")?.dataUri?.startsWith("data:image/png;base64,c")).toBe(true);
+      await flushResolvedReads();
     });
 
     it("does not keep a picture larger than the whole budget", async () => {
@@ -729,10 +753,11 @@ describe("useImageFile", () => {
         await flushResolvedReads();
         unmount(done);
       }
-      mockLoad.mockReturnValueOnce(new Promise(() => {}));
+      mockLoad.mockResolvedValueOnce(firstResult);
       const again = mount([{ id: "again", path: "huge.png", cwd: "/w" }]);
       expect(fileFor(again, "again")).toBeNull();
       expect(mockLoad).toHaveBeenLastCalledWith({ cwd: "/w", path: "huge.png" });
+      await flushResolvedReads();
     });
   });
 

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const rpc = vi.hoisted(() => vi.fn(async () => ({ state: "idle" as const })));
+const rpc = vi.hoisted(() => vi.fn().mockResolvedValue({ state: "idle", entries: [], error: null }));
 vi.mock("@getpaseo/plugin/client", () => ({ useRpc: () => rpc }));
-vi.mock("../../client/agent-updates", () => ({ useAgentUpdates: () => ({ state: { entries: [] } }) }));
+import { useAgentUpdates, resetAgentUpdatesForTests } from "../../client/agent-updates";
 
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
@@ -23,7 +23,39 @@ function Indicator({ hostId, onChange }: { hostId: string; onChange(value: boole
 }
 
 describe("board update indicator", () => {
-  afterEach(() => { resetUpdateIndicatorsForTests(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+  afterEach(() => { resetUpdateIndicatorsForTests(); resetAgentUpdatesForTests(); vi.useRealTimers(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+
+  it.each(["plugin", "agent"])("polls %s status after five idle minutes and every two seconds while checking", async (kind) => {
+    vi.useFakeTimers();
+    function Agent() { useAgentUpdates("one"); return null; }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(kind === "agent" ? <Agent /> : <Indicator hostId="one" onChange={vi.fn()} />); });
+    try {
+      await act(async () => { await vi.advanceTimersByTimeAsync(299_999); });
+      expect(rpc).toHaveBeenCalledExactlyOnceWith({ action: "status" });
+      rpc.mockResolvedValueOnce({ state: "checking", entries: [], error: null });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(rpc).toHaveBeenCalledTimes(2);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(rpc).toHaveBeenCalledTimes(3);
+    } finally { act(() => renderer.unmount()); }
+  });
+
+  it("switches an idle agent poll to two seconds after a manual check", async () => {
+    vi.useFakeTimers();
+    let run!: () => Promise<void>;
+    function Agent() { run = useAgentUpdates("one").run; return null; }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(<Agent />); });
+    try {
+      rpc.mockResolvedValueOnce({ state: "checking", entries: [], error: null });
+      await act(async () => { await run(); });
+      expect(rpc).toHaveBeenLastCalledWith({ action: "check" });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(rpc).toHaveBeenCalledTimes(3);
+      expect(rpc).toHaveBeenLastCalledWith({ action: "status" });
+    } finally { act(() => renderer.unmount()); }
+  });
 
   it("reports updates per host and retains known updates on failed checks", async () => {
     const first = vi.fn();

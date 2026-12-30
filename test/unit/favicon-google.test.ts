@@ -315,6 +315,19 @@ describe("homepage icons", () => {
     ...png(200, "text/html"), body: Buffer.from(`<link rel="icon" href="${href}">`),
   });
 
+  it("shares a 3.5 second deadline between the homepage and its icon and retries after expiry", async () => {
+    let now = 0;
+    const get = vi.fn(async (url: URL) => {
+      if (url.pathname !== "/") return png();
+      now += 3_500;
+      return page("/site.png");
+    });
+    const lookup = createSiteIconLookup(get, () => now);
+    expect(await lookup("www.example.org")).toEqual(retry);
+    expect(await lookup("www.example.org")).toEqual(retry);
+    expect(get.mock.calls.map(([url]) => url.pathname)).toEqual(["/", "/"]);
+  });
+
   it("shares a homepage and CDN request across simultaneous links and later reads", async () => {
     const get = vi.fn(async (url: URL) => url.pathname === "/" ? page("https://cdn.example.org/site.png") : png());
     const lookup = createSiteIconLookup(get);

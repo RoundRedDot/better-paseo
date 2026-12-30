@@ -6,6 +6,40 @@ import { createLogWriter, startServerLog } from "../../server/performance-log";
 import { createRecorder, performanceLogRpc } from "../../shared/performance-log";
 import { preferencesSchema } from "../../shared/preferences-settings";
 
+vi.mock("react-native", async () => import("./helpers/rn-mock"));
+vi.mock("../../client/preferences", () => ({
+  getEnhancerPreferences: () => ({ performanceLog: true }),
+  subscribeEnhancerPreferences: () => () => {},
+}));
+
+it("backs off failed performance batches and warns again only after recovery", async () => {
+  const { startPerformanceLog } = await import("../../client/debug/performance-log");
+  const { performanceLog } = await import("../../client/debug/metrics");
+  vi.useFakeTimers();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const rpc = vi.fn().mockRejectedValue(new Error("offline"));
+  const log = startPerformanceLog({ rpc } as unknown as Parameters<typeof startPerformanceLog>[0]);
+  try {
+    for (const calls of [1, 1, 2, 2, 2, 2]) {
+      performanceLog.count("board.notify");
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(rpc).toHaveBeenCalledTimes(calls);
+    }
+    expect(warn).toHaveBeenCalledExactlyOnceWith("[better-paseo] performance batch failed");
+    rpc.mockResolvedValueOnce({ accepted: true });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(rpc).toHaveBeenCalledTimes(3);
+    performanceLog.count("board.notify");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(rpc).toHaveBeenCalledTimes(4);
+    expect(warn).toHaveBeenCalledTimes(2);
+  } finally {
+    log.stop();
+    warn.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 it("defaults off and preserves promise identity and completion order across toggles", async () => {
   expect(preferencesSchema.parse({}).performanceLog).toBe(false);
   const log = createRecorder();

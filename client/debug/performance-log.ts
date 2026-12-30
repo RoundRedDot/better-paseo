@@ -5,12 +5,17 @@ import { getEnhancerPreferences, subscribeEnhancerPreferences } from "../prefere
 
 import { performanceLog } from "./metrics";
 
+const FLUSH_MS = 5_000;
+const MAX_BACKOFF_MS = 5 * 60_000;
+
 export function startPerformanceLog(host: PluginClientContext) {
   const platform = Platform.OS;
   let timer: ReturnType<typeof setInterval> | undefined;
   let sending = false;
+  let delay = FLUSH_MS;
+  let retryAt = 0;
   async function flush() {
-    if (sending) return;
+    if (sending || Date.now() < retryAt) return;
     const metrics = performanceLog.drain();
     if (!metrics.length) return;
     sending = true;
@@ -19,8 +24,12 @@ export function startPerformanceLog(host: PluginClientContext) {
         platform: platform === "ios" || platform === "android" || platform === "web" ? platform : "other",
         metrics,
       });
+      delay = FLUSH_MS;
+      retryAt = 0;
     } catch {
-      console.warn("[better-paseo] performance batch failed");
+      if (delay === FLUSH_MS) console.warn("[better-paseo] performance batch failed");
+      delay = Math.min(delay * 2, MAX_BACKOFF_MS);
+      retryAt = Date.now() + delay;
     } finally {
       sending = false;
     }
@@ -28,10 +37,12 @@ export function startPerformanceLog(host: PluginClientContext) {
   function sync() {
     const enabled = getEnhancerPreferences().performanceLog;
     performanceLog.setEnabled(enabled);
-    if (enabled && !timer) timer = setInterval(flush, 5000);
+    if (enabled && !timer) timer = setInterval(flush, FLUSH_MS);
     if (!enabled && timer !== undefined) {
       clearInterval(timer);
       timer = undefined;
+      delay = FLUSH_MS;
+      retryAt = 0;
     }
   }
   sync();

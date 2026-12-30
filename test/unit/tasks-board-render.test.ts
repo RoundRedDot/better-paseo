@@ -1462,7 +1462,7 @@ describe("Tasks search coverage and centred toolbar", () => {
     act(() => updateEnhancerPreferences({ autoUpdateCheck: true }));
     expect(hostsById("board-release-notice")).toHaveLength(1);
     act(() => hostsById("release-later")[0]!.props.onPress());
-    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
     expect(hostsById("board-release-notice")).toHaveLength(0);
     expect(hostsById("desktop-more-update-dot")).toHaveLength(1);
     act(() => hostsById("desktop-toolbar-more")[0]!.props.onPress());
@@ -1474,7 +1474,7 @@ describe("Tasks search coverage and centred toolbar", () => {
       { state: "failed" },
     ]) {
       host.updateState = result;
-      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
       expect(hostsById("desktop-more-update-dot")).toHaveLength(0);
       expect(hostsById("desktop-settings-update-dot")).toHaveLength(0);
     }
@@ -1498,7 +1498,7 @@ describe("Tasks search coverage and centred toolbar", () => {
     expect(Math.abs(dotFrame.left - (labelFrame.left + labelFrame.width) - 4)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(dotFrame.top + dotFrame.height / 2 - (labelFrame.top + labelFrame.height / 2))).toBeLessThanOrEqual(0.5);
     host.agentUpdates = { state: "done", entries: [{ provider: "codex", status: "current", updateAvailable: false }], error: null };
-    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
     expect(hostsById("desktop-more-update-dot")).toHaveLength(0);
   });
 
@@ -1534,7 +1534,7 @@ describe("Tasks search coverage and centred toolbar", () => {
     act(() => menuOption(BOARD_STRINGS.en.openSettings).props.onPress());
     expect(openSettings).toHaveBeenCalledOnce();
     host.agentUpdates = { state: "done", entries: [{ provider: "codex", status: "current", updateAvailable: false }], error: null };
-    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
     expect(hostsById("tablet-view-update-dot")).toHaveLength(0);
   });
 

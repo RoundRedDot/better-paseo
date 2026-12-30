@@ -9,7 +9,7 @@ import { publicHost } from "../shared/public-host";
 import { createLimiter, createSafeGet, OVERLOADED, transientError, thirdPartyVerdict, type SafeGet, type ThirdPartyVerdict } from "./safe-fetch";
 
 const SERVICE = "https://t1.gstatic.com/faviconV2";
-const TIMEOUT_MS = 5_000;
+const TIMEOUT_MS = 3_500;
 const MAX_BYTES = 64 * 1024;
 const FOUND_TTL_MS = 24 * 60 * 60 * 1000;
 const MISSING_TTL_MS = 60 * 60 * 1000;

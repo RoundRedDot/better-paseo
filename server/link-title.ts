@@ -9,7 +9,7 @@ import { createLimiter, createSafeGet, OVERLOADED, transientError, type SafeGet 
  * checked as the connection is made), at most four at a time.
  */
 
-const TIMEOUT_MS = 4_000;
+const TIMEOUT_MS = 3_500;
 const MAX_BYTES = 256 * 1024;
 const MAX_REDIRECTS = 3;
 const MAX_TITLE = 200;
