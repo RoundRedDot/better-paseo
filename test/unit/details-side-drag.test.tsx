@@ -119,7 +119,7 @@ it("writes a dragged width to the page once a frame and renders the panel once, 
   act(() => edgeListeners.get("pointerdown")!(event(1000)));
   act(() => docListeners.get("pointermove")!(event(0)));
   act(() => docListeners.get("pointerup")!(event(0)));
-  expect(drawnWidth()).toBe(960);
+  expect(drawnWidth()).toBe(1120);
   act(() => edgeListeners.get("pointerdown")!(event(1000)));
   act(() => docListeners.get("pointermove")!(event(2000)));
   act(() => docListeners.get("pointerup")!(event(2000)));
@@ -171,17 +171,17 @@ it.each(["ios", "android"])("moves only the %s tablet guide during a drag and co
   act(() => { edge().props.onStartShouldSetPanResponderCapture(event(800)); edge().props.onPanResponderGrant(); });
   act(() => edge().props.onPanResponderMove(event(0)));
   expect(width()).toBe(432);
-  expect(offset()).toBe(-288);
+  expect(offset()).toBe(-408);
   act(() => edge().props.onPanResponderRelease(event(0)));
-  expect(width()).toBe(720);
+  expect(width()).toBe(840);
   expect(guide()).toHaveLength(0);
   expect(onResizeStart).toHaveBeenCalledOnce();
   act(() => renderer!.update(<React.Fragment key="again">{panel}</React.Fragment>));
-  expect(width()).toBe(720);
+  expect(width()).toBe(840);
   act(() => { edge().props.onStartShouldSetPanResponderCapture(event(800)); edge().props.onPanResponderGrant(); });
   act(() => edge().props.onPanResponderMove(event(1600)));
-  expect(width()).toBe(720);
-  expect(offset()).toBe(480);
+  expect(width()).toBe(840);
+  expect(offset()).toBe(600);
   act(() => edge().props.onPanResponderRelease(event(1600)));
   expect(width()).toBe(240);
   act(() => renderer!.update(<React.Fragment key="minimum">{panel}</React.Fragment>));
@@ -198,7 +198,7 @@ it("keeps landscape phone sizing while allowing an iPad in a short window to res
 it("widens beyond the empty gutter and restores the original width", () => {
   const stage = { width: 1200, height: 900, sideSpace: 420 };
   expect(sideWidth(stage, false)).toBe(420);
-  expect(sideWidth(stage, true)).toBe(720);
+  expect(sideWidth(stage, true)).toBe(840);
   expect(sideWidth(stage, false)).toBe(420);
 });
 
@@ -227,9 +227,9 @@ it("starts dragging from the visible expanded width and leaves expanded mode", (
   expect(onResizeStart).not.toHaveBeenCalled();
   act(() => docListeners.get("pointermove")!(event(1050)));
   expect(onResizeStart).toHaveBeenCalledOnce();
-  expect(panelStyle.width).toBe("910px");
+  expect(panelStyle.width).toBe("1070px");
   act(() => renderer!.update(panel(false)));
   act(() => docListeners.get("pointerup")!(event(1050)));
   const width = StyleSheet.flatten(renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "details-side").props.style).width;
-  expect(width).toBe(910);
+  expect(width).toBe(1070);
 });

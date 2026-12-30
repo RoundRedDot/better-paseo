@@ -3,7 +3,7 @@
  * clamp(0.36W, 420, 640) wide (400 in a phone's landscape), full height
  * under the status bar and no dim. Its full
  * screen is a wider panel. On desktop web a zone on its left edge
- * drags its width between 360 and 0.6W, kept for the session. A drag frame
+ * drags its width between 360 and 0.7W, kept for the session. A drag frame
  * writes the width to the page, at most once a frame; the panel renders
  * once, on release, so the details do not draw again on every move.
  */
@@ -28,7 +28,7 @@ export const SIDE = {
   phone: 400,
   min: 360,
   nativeMin: 240,
-  max: 0.6,
+  max: 0.7,
   edge: 12,
   shadow: 32,
 } as const;

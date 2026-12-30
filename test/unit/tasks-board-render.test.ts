@@ -4622,7 +4622,7 @@ describe("Tasks board, desktop", () => {
         expect(handle().props.onStartShouldSetPanResponder()).toBe(true);
         handle().props.onPanResponderGrant();
       });
-      const max = Math.min(800, viewport - 12 - 612);
+      const max = Math.min(1000, viewport - 12 - 612);
       expect(hostsById("floating-sidebar-resize")).toHaveLength(0);
       expect(StyleSheet.flatten(hostsById("sidebar-resize-grabber")[0]!.props.style)).toMatchObject({ width: 3, height: 36, opacity: 0.45 });
       expect(StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style).boxShadow).toBeUndefined();
@@ -4882,7 +4882,7 @@ describe("Tasks board, desktop", () => {
       expect(StyleSheet.flatten(hostsById("sidebar-slot")[0]!.props.style)).toMatchObject({ top: 0, bottom: 0 });
       expect(hostsById("sidebar-inline")).toHaveLength(0);
       act(() => hostsById("sidebar-resize")[0]!.props.onPointerDown({ nativeEvent: { pageX: 1000, clientY: 200 } }));
-      for (const [pageX, expected] of [[0, 800], [2000, 260], [950, 430]] as const) {
+      for (const [pageX, expected] of [[0, Math.min(1000, viewport - 24)], [2000, 260], [950, 430]] as const) {
         act(() => listeners.get("pointermove")!({ pageX, clientY: 200 }));
         act(() => { vi.advanceTimersByTime(16); });
         expect(width()).toBe(expected);

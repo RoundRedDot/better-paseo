@@ -699,7 +699,7 @@ describe("form", () => {
     expect(flat(byTestId(renderer, "details-side")!.props.style)).toMatchObject(sidebarSurface(tokens.surface0, tokens.isDark));
     expect(flat(byTestId(renderer, "hover-preview-body")!.props.style).marginTop).toBe(0);
     act(() => seen.shell!.toggleFullscreen!());
-    expect(web.timelinePadding).toBe("calc(16px + 624px)");
+    expect(web.timelinePadding).toBe("calc(16px + 728px)");
     act(() => fake.api.close());
     expect(web.timelinePadding).toBe("16px");
   });
@@ -954,7 +954,7 @@ describe("form", () => {
     const initial = panelWidth();
     expect(initial).toBeLessThanOrEqual(space);
     act(() => seen.shell!.toggleFullscreen!());
-    expect(panelWidth()).toBe(Math.max(initial, Math.round((width - 240) * 0.6)));
+    expect(panelWidth()).toBe(Math.max(initial, Math.round((width - 240) * 0.7)));
     act(() => seen.shell!.toggleFullscreen!());
     expect(panelWidth()).toBe(initial);
   });
