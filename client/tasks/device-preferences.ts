@@ -12,26 +12,33 @@ interface NativeStorage {
 
 /** Use the same host-linked AsyncStorage module as the appearance reader, without a package import. */
 function nativeStorage(): NativeStorage | null {
-  let storage: NativeStorage | null = null;
+  let failure = false;
+  let turbo: NativeStorage | null = null;
   try {
-    storage = (TurboModuleRegistry?.get?.("RNCAsyncStorage") ?? null) as NativeStorage | null;
+    turbo = (TurboModuleRegistry?.get?.("RNCAsyncStorage") ?? null) as NativeStorage | null;
   } catch {
-    storage = null;
+    failure = true;
   }
-  if (typeof storage?.multiGet !== "function") {
-    try {
-      storage = (NativeModules?.RNCAsyncStorage ?? null) as NativeStorage | null;
-    } catch {
-      storage = null;
-    }
+  if (typeof turbo?.multiGet === "function") return turbo;
+  if (turbo !== null) failure = true;
+
+  let legacy: NativeStorage | null = null;
+  try {
+    legacy = (NativeModules?.RNCAsyncStorage ?? null) as NativeStorage | null;
+  } catch {
+    failure = true;
   }
-  return typeof storage?.multiGet === "function" ? storage : null;
+  if (typeof legacy?.multiGet === "function") return legacy;
+  if (legacy !== null) failure = true;
+
+  if (failure) throw new Error("Could not read device Tasks preferences");
+  return null;
 }
 
-function readNative(key: string): Promise<string | null> {
+async function readNative(key: string): Promise<string | null> {
   const storage = nativeStorage();
   // Hosts without RNCAsyncStorage (for example the experimental macOS GPUI client) have no legacy record to import.
-  if (!storage) return Promise.resolve(null);
+  if (!storage) return null;
   return new Promise((resolve, reject) => {
     try {
       storage.multiGet([key], (errors, values) =>

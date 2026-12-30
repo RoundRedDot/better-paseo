@@ -104,7 +104,7 @@ describe("device Tasks preferences", () => {
 
   it("still reports real legacy storage read errors when RNCAsyncStorage is present", async () => {
     holder.__rnMockOS = "ios";
-    mockDeviceHook();
+    const host = mockDeviceHook();
     const { NativeModules } = await import("react-native");
     const multiGet = vi.fn((_keys: string[], done: (errors: unknown[]) => void) => done([new Error("disk error")]));
     NativeModules.RNCAsyncStorage = { multiGet };
@@ -117,6 +117,86 @@ describe("device Tasks preferences", () => {
     try {
       await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
       await vi.waitFor(() => expect(deviceTasksStore().snapshot().error).toBe("Could not read device Tasks preferences"));
+      expect(host.saved).toEqual([]);
+    } finally {
+      act(() => renderer.unmount());
+      delete NativeModules.RNCAsyncStorage;
+    }
+  });
+
+  it("reports native storage lookup failures without seeding defaults, and migrates after recovery", async () => {
+    holder.__rnMockOS = "ios";
+    const host = mockDeviceHook();
+    const { NativeModules, TurboModuleRegistry } = await import("react-native");
+    const originalGet = TurboModuleRegistry.get;
+    TurboModuleRegistry.get = () => { throw new Error("turbo init failed"); };
+    Object.defineProperty(NativeModules, "RNCAsyncStorage", {
+      configurable: true,
+      get() { throw new Error("bridge init failed"); },
+    });
+    const first = await import("../../client/tasks/device-preferences");
+    function FirstProbe() {
+      first.useDeviceTasksPreferences(DEFAULT_TASKS_SETTINGS);
+      return null;
+    }
+    let firstRenderer!: TestRenderer.ReactTestRenderer;
+    let secondRenderer: TestRenderer.ReactTestRenderer | null = null;
+    try {
+      await act(async () => { firstRenderer = TestRenderer.create(React.createElement(FirstProbe)); });
+      await vi.waitFor(() => expect(first.deviceTasksStore().snapshot().error).toBe("Could not read device Tasks preferences"));
+      expect(host.saved).toEqual([]);
+      act(() => firstRenderer.unmount());
+
+      // Next start after storage recovers: the host record is still unsaved, so the legacy record migrates.
+      const { DEVICE_RUNTIME_VERSION } = await import("../../client/tasks/device-runtime-version");
+      delete holder[`__betterPaseoDeviceTasks_r${DEVICE_RUNTIME_VERSION}`];
+      delete holder[`__betterPaseoDeviceSettings_r${DEVICE_RUNTIME_VERSION}`];
+      vi.resetModules();
+      const rnAfter = await import("react-native");
+      rnAfter.TurboModuleRegistry.get = originalGet;
+      delete rnAfter.NativeModules.RNCAsyncStorage;
+      const legacy = { hideSubtasks: false, showArchived: true, showEmptyGroups: true, laneWidth: "wide", titleLines: "4" };
+      rnAfter.NativeModules.RNCAsyncStorage = {
+        multiGet: (_keys: string[], done: (error: null, entries: [string, string][]) => void) =>
+          done(null, [["paseo/better-chat/tasks/device-board/v1", JSON.stringify(legacy)]]),
+      };
+      const second = await import("../../client/tasks/device-preferences");
+      function SecondProbe() {
+        second.useDeviceTasksPreferences(DEFAULT_TASKS_SETTINGS);
+        return null;
+      }
+      await act(async () => { secondRenderer = TestRenderer.create(React.createElement(SecondProbe)); });
+      await vi.waitFor(() => expect(second.deviceTasksStore().snapshot().values?.titleLines).toBe("4"));
+      expect(second.deviceTasksStore().snapshot().error).toBeNull();
+      expect(host.record.values).toMatchObject({ board: { titleLines: "4" } });
+    } finally {
+      act(() => {
+        firstRenderer?.unmount();
+        secondRenderer?.unmount();
+      });
+      TurboModuleRegistry.get = originalGet;
+      delete NativeModules.RNCAsyncStorage;
+    }
+  });
+
+  it.each([
+    ["malformed module without multiGet", {}],
+    ["synchronous multiGet throw", { multiGet: () => { throw new Error("sync boom"); } }],
+  ])("reports %s without seeding defaults", async (_label, brokenStorage) => {
+    holder.__rnMockOS = "ios";
+    const host = mockDeviceHook();
+    const { NativeModules } = await import("react-native");
+    NativeModules.RNCAsyncStorage = brokenStorage;
+    const { deviceTasksStore, useDeviceTasksPreferences } = await import("../../client/tasks/device-preferences");
+    function Probe() {
+      useDeviceTasksPreferences(DEFAULT_TASKS_SETTINGS);
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    try {
+      await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+      await vi.waitFor(() => expect(deviceTasksStore().snapshot().error).toBe("Could not read device Tasks preferences"));
+      expect(host.saved).toEqual([]);
     } finally {
       act(() => renderer.unmount());
       delete NativeModules.RNCAsyncStorage;
