@@ -89,6 +89,13 @@ ${chatPreviewRules()}
  * for a full workspace tab. Inside the sidebar's details card that leaves a
  * 24px margin inside a 352px card. Align the left edge at 12px and keep
  * 8px clear of the host's 8px overlay scrollbar on the right.
+ *
+ * When a wide sidebar crosses the host's chat-outline threshold (>= 918px),
+ * Paseo activates an asymmetric left outline gutter (`--paseo-chat-rail-left`)
+ * for `[data-chat-rail-lane="true"]` (including the composer). Because the
+ * embedded sidebar timeline already removes that left gutter, hide the
+ * outline rail here and keep symmetric 16px rail gutters so the composer
+ * stays horizontally centred.
  */
 function chatPreviewRules(): string {
   const scroll = '[data-bcdetailchat] [data-testid="agent-chat-scroll"]';
@@ -96,6 +103,13 @@ function chatPreviewRules(): string {
 ${scroll} > div {
   padding-left: 4px !important;
   padding-right: 8px !important;
+}
+[data-bcdetailchat] [data-testid="chat-outline-rail"] {
+  display: none !important;
+}
+[data-bcdetailchat] [data-chat-rail-active="true"] {
+  --paseo-chat-rail-left: 16px !important;
+  --paseo-chat-rail-right: 16px !important;
 }`;
 }
 
