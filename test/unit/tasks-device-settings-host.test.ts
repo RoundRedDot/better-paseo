@@ -80,6 +80,49 @@ describe("device Tasks preferences", () => {
     }
   });
 
+  it("initializes with defaults on non-web hosts without RNCAsyncStorage", async () => {
+    holder.__rnMockOS = "macos";
+    const host = mockDeviceHook();
+    const { NativeModules } = await import("react-native");
+    delete NativeModules.RNCAsyncStorage;
+    const { deviceTasksStore, useDeviceTasksPreferences } = await import("../../client/tasks/device-preferences");
+    function Probe() {
+      useDeviceTasksPreferences(DEFAULT_TASKS_SETTINGS);
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    try {
+      await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+      await vi.waitFor(() => expect(deviceTasksStore().snapshot().ready).toBe(true));
+      expect(deviceTasksStore().snapshot().error).toBeNull();
+      await act(async () => { await deviceTasksStore().update({ titleLines: "4" }); });
+      expect(host.record.values).toMatchObject({ board: { titleLines: "4" } });
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
+  it("still reports real legacy storage read errors when RNCAsyncStorage is present", async () => {
+    holder.__rnMockOS = "ios";
+    mockDeviceHook();
+    const { NativeModules } = await import("react-native");
+    const multiGet = vi.fn((_keys: string[], done: (errors: unknown[]) => void) => done([new Error("disk error")]));
+    NativeModules.RNCAsyncStorage = { multiGet };
+    const { deviceTasksStore, useDeviceTasksPreferences } = await import("../../client/tasks/device-preferences");
+    function Probe() {
+      useDeviceTasksPreferences(DEFAULT_TASKS_SETTINGS);
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    try {
+      await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+      await vi.waitFor(() => expect(deviceTasksStore().snapshot().error).toBe("Could not read device Tasks preferences"));
+    } finally {
+      act(() => renderer.unmount());
+      delete NativeModules.RNCAsyncStorage;
+    }
+  });
+
   it("saves through the settings hook without changing the old records", async () => {
     const host = mockDeviceHook();
     (holder.localStorage as Storage).setItem("paseo/better-chat/tasks/sidebar/v1", JSON.stringify({ open: false, width: 380 }));
