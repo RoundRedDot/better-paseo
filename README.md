@@ -14,7 +14,7 @@ and it is drawn for the device in your hand: a phone gets a details drawer you c
 one-lane board you swipe through, a pad gets floating and side panels and a board with a details
 sidebar or sheet. The performance section compares timeline performance against native Paseo, with full measurements in [Performance Benchmarks](docs/performance.md).
 
-As of December 21, 2026, Better Paseo ranked first on [Paseo’s all-time plugin chart](https://paseo.sh/plugins?window=all#most-installed) with about 15,700 installs.
+As of December 30, 2026, the [Better Paseo plugin page](https://paseo.sh/plugins/roundreddot/better-paseo) lists about 18,200 installs.
 
 | Timeline · 62 s | Tasks board · 53 s |
 | --- | --- |
@@ -27,7 +27,7 @@ The timeline film follows one turn on iPhone from its plan to the reply, steps t
 > Task and approval cards, which current Paseo never feeds a plugin (see
 > [Known Limitations](docs/limitations.md)). This README describes what the fork adds and how it performs.
 
-> **Requirement:** Requires Paseo `>=0.20.0`. Install via `paseo plugin install roundreddot/better-paseo` (see [Installation Guide](docs/install.md)).
+> Both the Paseo app and daemon require version `>=0.20.0`. Run `paseo plugin install roundreddot/better-paseo` to install the reviewed marketplace release. This README describes the `main` branch, and the marketplace release may lag behind it. See [Installation Guide](docs/install.md) for marketplace updates and Git branch tracking.
 
 ## What’s new in 1.11.0
 
@@ -647,6 +647,7 @@ only their whole names, so `github` and `timeline` stay out.
   is on and the card has text to translate.
 - Completed `mermaid` code blocks use Paseo’s diagram renderer, including its source and
   fullscreen controls. The plugin shows source while an unfinished fence is streaming.
+- Hover over or tap a Feishu @mention with an avatar to view a contact card and open a chat in Feishu. Depending on the available profile, the card shows department, job title, alias, a copyable email address, location, and whether the person has left the organization, loaded from the local Feishu bridge on the task's host.
 - Turn **Plugin markdown for replies** off for Paseo’s own images and file links.
 
 Choose **Copy as image** from the selection menu to copy the selected rows with the header. The PNG preserves the table styling and has transparent margins.
@@ -738,12 +739,9 @@ that agent's chat.
 
 ### Language
 
-With **Language** on **Follow Paseo**, the plugin uses the language set in Paseo, or the device's
-when Paseo follows the system; English and Simplified Chinese are drawn. That covers the settings
-page, the Tasks board and the timeline's own words: tooltips, copy menus and toasts, the details
-panel, the thought row's verb and step count, the reply footer and its turn details, question
-transcripts, status words and image-viewer button names. Other accessibility labels and everything
-the agent wrote stay as they are; to read those in another language, use translation.
+Better Paseo draws its interface in English, Simplified Chinese, Traditional Chinese, Japanese and Korean. With **Language** set to **Follow Paseo**, the plugin follows Paseo's language setting, or the device language when Paseo follows the system, falling back to English for other locales. You can also select one of the five languages directly.
+
+The interface language covers the settings page, the Tasks board and the timeline's own controls, including tooltips, copy menus, toasts, the details panel, thought step summaries, the reply footer, turn details, question transcripts, status words and image viewer button names. Untranslated accessibility labels and everything the agent wrote remain in their original language. Turn on [Translation](#translation) to translate messages and tool output on demand.
 
 ### Translation
 
@@ -824,10 +822,16 @@ panels close on a tap outside them, and Android's back button closes any form.
 
 ## Tasks board
 
-Open **Tasks** from the sidebar or Command Center. Use the host filter to choose which hosts
-to view together. On a multi-host board, each card and its details identify the host.
-When a remote host is online and writable and the client supports cancellation, **Stop** on the card or in details stops only that running task. Subtasks keep running. Use **Edit title** (R) when the target supports renaming. Automatic title updates (T), **Mark as read** (U) and **Keep unread** (N) require host-targeted plugin RPC and an available Better Paseo installation on the task’s host. The menu and keyboard shortcuts follow the same permissions.
-When a host goes offline, its cards show the last known state.
+Open **Tasks** from the sidebar or Command Center. Use the host filter to choose which hosts to view together. On a multi-host board, each card and its details identify the host.
+
+For regular tasks on a remote host (excluding sub-agents), write actions require the host to be online and writable, and card menus and keyboard shortcuts follow the same permissions.
+
+- **Stop** requires client cancellation support and stops only that running task, leaving subtasks running.
+- **Edit title** (R) requires a remote host that supports renaming.
+- **Keep unread** (N) and automatic title updates (T) require host-targeted plugin RPC and an available Better Paseo installation on the task's host.
+- **Mark as read** (U) requires the same remote plugin connection plus remote read-marking support on that installation.
+
+When a remote host goes offline, task state already verified in the current session may stay visible for read-only viewing.
 
 The board groups tasks by state: **waiting** (oldest wait first), **running** (longest first),
 **to review** (finished unread, or failed), **done** (last 7 days by default, 50 at a time) and
@@ -982,7 +986,11 @@ instead of starting over.
 
 ## Settings
 
-The Version tab compares the installed Git revision with the version reviewed in the Paseo plugin directory and displays version numbers from the public revision map. It checks when asked and, with **Automatically check for updates** on (the default), the daemon checks on its own at most once every 24 hours, whether or not a client is open. It never installs anything: it offers the update command to copy (from web or desktop, a macOS host can also take it in Terminal, where you check it and press Enter) and lists the release notes by version. A different revision does not by itself establish which is newer. **Agent versions** on the same tab checks the Agent CLIs enabled on the host against their release source and offers a verified update command where it can find one.
+The Version tab compares the installed Git revision with the version reviewed in the Paseo plugin directory and displays version numbers from the public revision map. You can check on demand, and when **Automatically check for updates** is on (the default), the daemon checks at most once every 24 hours even when no client is open. When a newer reviewed version is available, the board owner sees an update reminder on the Tasks board on desktop, including desktop web browsers. For releases with illustrated notes, you can open the summary and screenshots from that reminder or the Version tab.
+
+Updates are never installed automatically. The Version tab lists release notes by version and provides the update command to copy, or on web and desktop with a macOS host, places the command in Terminal for you to review and run. A different revision does not by itself establish which is newer.
+
+**Agent versions** on the same tab checks the Agent CLIs enabled on the host against their release source and offers a verified update command where it can find one.
 
 **Settings → Plugins → Better Paseo**, page **Settings**. The page has three tabs: **Chat presentation**, **Tasks board**, and **Version**. The board enable switch sits at the top of the chat and Tasks tabs. On the chat tab a sample turn drawn with the timeline's own components follows every change:
 beside the options on a wide window, above them elsewhere. The Read row's hover preview is drawn
@@ -999,7 +1007,7 @@ and hides Agent steps and the Tool calls, Spacing, Messages and Hover previews g
 | Group | Setting | Default | Effect |
 | --- | --- | --- | --- |
 | General | Enhance conversation timeline | On | Draws tool calls, reasoning, checklists, notices, compaction rows, prompts and replies with this plugin. Off leaves the whole chat to Paseo, so its Summary tool call display can fold tool calls. |
-| General | Language | Follow Paseo | English or 简体中文 for the settings page, the Tasks board and the timeline's own words. Follow Paseo uses Paseo's language, or the device's when Paseo follows the system. |
+| General | Language | Follow Paseo | Sets the interface language for Settings, the Tasks board and plugin controls on the timeline to English, Simplified Chinese, Traditional Chinese, Japanese or Korean. Follow Paseo matches Paseo's language, or the device language when Paseo follows the system. Use Translation below to translate agent messages. |
 | General | Open files with | System app | The app a file press opens on the daemon's host: the system app, or one of the editors installed there (Cursor, VS Code, Zed, Xcode, the JetBrains IDEs and others). Folders and anything that would run keep the system's reveal. See [Opening files](#opening-files). |
 | General | Agent steps | Standard | Simple, Standard or Detailed; see [Agent steps](#agent-steps). At Simple the Tool calls group folds behind **Adjust anyway**. |
 | Appearance | Accent colour | Theme | Follow the Paseo theme, or Rose, Claude, Amber, Jade, Zinc, Midnight, Ghostty, Violet or Pure black. Only the accent changes. |
@@ -1117,32 +1125,19 @@ On web and desktop, hover over a local file link in a reply to see its name, pat
 
 ![File preview for checkout-audit.md with its size, copy and folder actions, and path](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-file-preview.png)
 
-On supported desktop clients, web links can open in a browser beside the conversation and
-workspace files can open in Paseo’s file panel. Paths support line numbers and ranges such as
-`index.ts:12` and `index.ts#L12-L20`. Markdown links can also jump to a heading.
+On supported desktop clients, web links in chat can open in a browser beside the conversation and workspace files preview beside the conversation in Paseo's file panel. Paths support line numbers and ranges such as `index.ts:12` and `index.ts#L12-L20`. Markdown links can also jump to a heading.
 
-- **Workspace file panels** preview images, HTML, Markdown (up to 5 MiB) and plain text (up to 2 MiB).
-- With **[Block details](#block-details)** enabled, you can also preview text files on phones
-  or outside the workspace. The limit here is 2 MiB including Markdown. Switch between rendered
-  Markdown and source. Relative links resolve from the file’s directory.
-- **HTML** previews in both panels support up to 20 MiB, including embedded images.
+- **Workspace file panels** preview images, PDFs, supported videos, Markdown up to 5 MiB, HTML up to 20 MiB and text up to 2 MiB. Supported workspace videos also open in Paseo's file panel on mobile clients.
+- With **[Block details](#block-details)** enabled, you can preview text files including Markdown up to 2 MiB directly in chat on phones and tablets or when a file sits outside the workspace. Switch between rendered Markdown and source. Relative links resolve from the file's directory.
+- **HTML** previews support up to 20 MiB, including embedded images, in both panels.
 
-Any other file, on desktop, asks the daemon to open the path, resolved against the agent's working
-directory, on the daemon's machine. **Open files with** picks one of the editors installed there;
-**System app**, folders and anything that would run use the system:
+On desktop, the daemon opens or reveals a file on the daemon host only when a clicked file falls outside in-app preview, or when you choose **Open file**, **Open containing folder**, **Open in default app** or **Open in browser** from a file card, image viewer or preview toolbar. Paths resolve against the agent's working directory. **Open files with** picks an editor installed on that host, and **System app**, folders and executable files use the host system.
 
-- **macOS:** `open` shows a file in its default app and a folder in Finder. An app, a script, an
-  installer or any file with an execute bit is only revealed in Finder (`open -R`), so a press
-  never runs it, and so is a file no app claims.
-- **Windows:** Explorer selects the file, or opens the folder.
-- **Other systems:** `xdg-open` opens the file's directory, or the folder itself. On a host without
-  `xdg-open`, such as a headless server or a container, there is no screen to open it on, so the
-  press copies the absolute path instead, with a toast, as on a touch device.
+- On **macOS**, `open` opens a regular file in its default app and a folder in Finder. Apps, scripts, installers, files with an execute bit and files with no default app are only revealed in Finder (`open -R`), so a click never runs them.
+- On **Windows**, Explorer selects the file or opens the folder.
+- On **other systems**, `xdg-open` opens the file's directory or the folder itself. On a headless server or container without `xdg-open`, clicking copies the absolute path with a toast, matching touch devices.
 
-On a touch device a press
-on any other file copies its path, with a toast (see [Paths, copying and
-selection](#paths-copying-and-selection)), since a phone cannot reach the daemon machine's screen.
-A file that is gone copies the pressed text.
+On a touch device, pressing a file that cannot open in an in-app preview copies its path with a toast (see [Paths, copying and selection](#paths-copying-and-selection)), because the device cannot see the daemon machine's screen. Pressing a link to a missing file copies the link text.
 
 Better Paseo never reads a path that names a network share or a Windows device. `\\host\share`,
 `//host/share`, `\??\`, `\\?\` and `\\.\` are refused before the daemon touches the filesystem, for
