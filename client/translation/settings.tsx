@@ -508,7 +508,7 @@ function TranslationSettingsBody({ look, store }: { look: PageLook; store: Endpo
   const availableServices = yandexAvailable ? serviceChoices : serviceChoices.filter((choice) => choice.value !== "yandex");
   const serviceNote = serviceUnavailable ? t.yandexUnavailable : settings.freeService === "automatic"
     ? t.automaticNote(availableServices.slice(1).map((choice) => choice.name).join(" → "))
-    : `${t.serviceNotes[settings.freeService]}${lang === "zh" ? "" : " "}${t.serviceNetwork}`;
+    : `${t.serviceNotes[settings.freeService]}${lang === "zh" || lang === "zh-TW" ? "" : " "}${t.serviceNetwork}`;
 
   // Saving does not disable the rows (that dimmed the whole group on every
   // change); `savePatch` refuses a second write while one is in flight.

@@ -49,7 +49,8 @@ export function getActiveLocales(): readonly SupportedLocale[] {
 }
 
 export function isChineseLocale(locale: string | null | undefined): boolean {
-  return normalizeHostLocale(locale) === "zh";
+  const normalized = normalizeHostLocale(locale);
+  return normalized === "zh" || normalized === "zh-TW";
 }
 
 /**

@@ -67,7 +67,7 @@ async function fixture() {
   const delay = vi.fn(async (_ms: number) => {});
   const service = createTitleGenerator({ settings: { read, subscribe: () => () => {} }, rename, directory, canRename, deleteHelper, delay });
   const state = (mode: "apply" | "preview" = "apply") => service.request({ agentId: "source", action: "status", mode }, api);
-  const start = (mode: "apply" | "preview" = "apply", language?: "en" | "zh") => service.request({ agentId: "source", action: "start", mode, language }, api);
+  const start = (mode: "apply" | "preview" = "apply", language?: "en" | "zh" | "zh-TW") => service.request({ agentId: "source", action: "start", mode, language }, api);
   const settle = async (mode: "apply" | "preview" = "apply") => { await expect.poll(() => state(mode).state).not.toBe("running"); return state(mode); };
   return { api, service, directory, run, archive, create, live, subscribe, workspace, original, refresh, refreshWorkspace, setTitle, timeline, listModels, listModes, snapshot, values, read, rename, canRename, deleteHelper, delay, state, start, settle };
 }
@@ -106,7 +106,7 @@ describe("background title generation", () => {
     expect(f.run.mock.calls[0]![0].split("\n\n")[0]).toBe(f.values.prompt);
   });
 
-  it.each([["zh", "Chinese"], ["en", "English"]] as const)("prefers the %s request language for the default prompt without leaking to later requests", async (language, name) => {
+  it.each([["zh", "Simplified Chinese"], ["zh-TW", "Traditional Chinese"], ["en", "English"]] as const)("prefers the %s request language for the default prompt without leaking to later requests", async (language, name) => {
     const f = await fixture();
     f.values.prompt = DEFAULT_TITLE_PROMPT;
     f.start("apply", language);
@@ -124,7 +124,7 @@ describe("background title generation", () => {
     f.start("preview", "zh");
     expect(await f.settle("preview")).toMatchObject({ state: "done" });
     expect(f.run.mock.calls[0]![0].split("\n\n").slice(0, 2).join("\n\n")).toBe(
-      "Prefer Chinese, the user's interface language, unless the following custom instructions specify a language.\n\nWrite the title in Japanese.",
+      "Prefer Simplified Chinese, the user's interface language, unless the following custom instructions specify a language.\n\nWrite the title in Japanese.",
     );
   });
 
@@ -688,7 +688,7 @@ describe("title when the first message starts", () => {
     f.original.agent.title = text;
     f.service.request({ agentId: "other", action: "start", mode: "preview", language: "zh" }, f.api);
     await expect.poll(() => f.service.request({ agentId: "other", action: "status", mode: "preview" }, f.api).state).toBe("done");
-    expect(f.run.mock.calls[0]![0]).toContain("Prefer Chinese, the user's interface language.");
+    expect(f.run.mock.calls[0]![0]).toContain("Prefer Simplified Chinese, the user's interface language.");
     expect(await f.started()).toBe(true);
     expect(await f.settle()).toMatchObject({ state: "done" });
     expect(f.run.mock.calls[1]![0]).toBe(`${DEFAULT_TITLE_PROMPT}\n\n${JSON.stringify({ messages: [{ role: "user_message", text }] })}`);

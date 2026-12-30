@@ -5,12 +5,12 @@
  * Keep comments and regexes strictly ASCII for Hermes bundle compilation.
  */
 
-export const SUPPORTED_LOCALES = ["en", "zh", "ja", "ko", "es", "fr", "pt-BR", "ru", "ar"] as const;
+export const SUPPORTED_LOCALES = ["en", "zh", "zh-TW", "ja", "ko", "es", "fr", "pt-BR", "ru", "ar"] as const;
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
 export type SettingsLanguagePreference = "system" | SupportedLocale;
 
 /** Locales formally enabled in the current release. */
-export const ACTIVE_LOCALES: readonly SupportedLocale[] = ["en", "zh", "ja", "ko"];
+export const ACTIVE_LOCALES: readonly SupportedLocale[] = ["en", "zh", "zh-TW", "ja", "ko"];
 
 /** Internal pilot locales wired through the JSON RPC loader. */
 export const PILOT_LOCALES: readonly SupportedLocale[] = [];
@@ -23,6 +23,7 @@ const SUPPORTED_SET: ReadonlySet<string> = new Set(SUPPORTED_LOCALES);
 export const BCP47_LOCALE: Readonly<Record<SupportedLocale, string>> = {
   en: "en-US",
   zh: "zh-CN",
+  "zh-TW": "zh-TW",
   ja: "ja-JP",
   ko: "ko-KR",
   es: "es-ES",
@@ -35,7 +36,8 @@ export const BCP47_LOCALE: Readonly<Record<SupportedLocale, string>> = {
 /** English language names for LLM prompts (manual title generation). */
 export const LOCALE_PROMPT_NAMES: Readonly<Record<SupportedLocale, string>> = {
   en: "English",
-  zh: "Chinese",
+  zh: "Simplified Chinese",
+  "zh-TW": "Traditional Chinese",
   ja: "Japanese",
   ko: "Korean",
   es: "Spanish",
@@ -49,6 +51,7 @@ export const LOCALE_PROMPT_NAMES: Readonly<Record<SupportedLocale, string>> = {
 export const LOCALE_TO_TRANSLATION_TARGET: Readonly<Record<SupportedLocale, string>> = {
   en: "en",
   zh: "zh-CN",
+  "zh-TW": "zh-TW",
   ja: "ja",
   ko: "ko",
   es: "es",
@@ -62,6 +65,7 @@ export const LOCALE_TO_TRANSLATION_TARGET: Readonly<Record<SupportedLocale, stri
 export const LOCALE_NATIVE_NAMES: Readonly<Record<SupportedLocale, string>> = {
   en: "English",
   zh: "\u7b80\u4f53\u4e2d\u6587",
+  "zh-TW": "\u7e41\u9ad4\u4e2d\u6587",
   ja: "\u65e5\u672c\u8a9e",
   ko: "\ud55c\uad6d\uc5b4",
   es: "Espa\u00f1ol",
@@ -76,6 +80,7 @@ export const LOCALE_NAMES_BY_LOCALE: Readonly<Record<SupportedLocale, Readonly<R
   en: {
     en: "English",
     zh: "Simplified Chinese",
+    "zh-TW": "Traditional Chinese",
     ja: "Japanese",
     ko: "Korean",
     es: "Spanish",
@@ -87,6 +92,7 @@ export const LOCALE_NAMES_BY_LOCALE: Readonly<Record<SupportedLocale, Readonly<R
   zh: {
     en: "\u82f1\u8bed",
     zh: "\u7b80\u4f53\u4e2d\u6587",
+    "zh-TW": "\u7e41\u4f53\u4e2d\u6587",
     ja: "\u65e5\u8bed",
     ko: "\u97e9\u8bed",
     es: "\u897f\u73ed\u7259\u8bed",
@@ -95,9 +101,22 @@ export const LOCALE_NAMES_BY_LOCALE: Readonly<Record<SupportedLocale, Readonly<R
     ru: "\u4fc4\u8bed",
     ar: "\u963f\u62c9\u4f2f\u8bed",
   },
+  "zh-TW": {
+    en: "\u82f1\u8a9e",
+    zh: "\u7c21\u9ad4\u4e2d\u6587",
+    "zh-TW": "\u7e41\u9ad4\u4e2d\u6587",
+    ja: "\u65e5\u8a9e",
+    ko: "\u97d3\u8a9e",
+    es: "\u897f\u73ed\u7259\u8a9e",
+    fr: "\u6cd5\u8a9e",
+    "pt-BR": "\u5df4\u897f\u8461\u8404\u7259\u8a9e",
+    ru: "\u4fc4\u8a9e",
+    ar: "\u963f\u62c9\u4f2f\u8a9e",
+  },
   ja: {
     en: "\u82f1\u8a9e",
     zh: "\u7c21\u4f53\u5b57\u4e2d\u56fd\u8a9e",
+    "zh-TW": "\u7e41\u4f53\u5b57\u4e2d\u56fd\u8a9e",
     ja: "\u65e5\u672c\u8a9e",
     ko: "\u97d3\u56fd\u8a9e",
     es: "\u30b9\u30da\u30a4\u30f3\u8a9e",
@@ -109,6 +128,7 @@ export const LOCALE_NAMES_BY_LOCALE: Readonly<Record<SupportedLocale, Readonly<R
   ko: {
     en: "\uc601\uc5b4",
     zh: "\uc911\uad6d\uc5b4 \uac04\uccb4",
+    "zh-TW": "\uc911\uad6d\uc5b4 \ubc88\uccb4",
     ja: "\uc77c\ubcf8\uc5b4",
     ko: "\ud55c\uad6d\uc5b4",
     es: "\uc2a4\ud398\uc778\uc5b4",
@@ -120,6 +140,7 @@ export const LOCALE_NAMES_BY_LOCALE: Readonly<Record<SupportedLocale, Readonly<R
   es: {
     en: "ingl\u00e9s",
     zh: "chino simplificado",
+    "zh-TW": "chino tradicional",
     ja: "japon\u00e9s",
     ko: "coreano",
     es: "espa\u00f1ol",
@@ -131,6 +152,7 @@ export const LOCALE_NAMES_BY_LOCALE: Readonly<Record<SupportedLocale, Readonly<R
   fr: {
     en: "anglais",
     zh: "chinois simplifi\u00e9",
+    "zh-TW": "chinois traditionnel",
     ja: "japonais",
     ko: "cor\u00e9en",
     es: "espagnol",
@@ -142,6 +164,7 @@ export const LOCALE_NAMES_BY_LOCALE: Readonly<Record<SupportedLocale, Readonly<R
   "pt-BR": {
     en: "ingl\u00eas",
     zh: "chin\u00eas simplificado",
+    "zh-TW": "chin\u00eas tradicional",
     ja: "japon\u00eas",
     ko: "coreano",
     es: "espanhol",
@@ -153,6 +176,7 @@ export const LOCALE_NAMES_BY_LOCALE: Readonly<Record<SupportedLocale, Readonly<R
   ru: {
     en: "\u0430\u043d\u0433\u043b\u0438\u0439\u0441\u043a\u0438\u0439",
     zh: "\u0443\u043f\u0440\u043e\u0449\u0435\u043d\u043d\u044b\u0439 \u043a\u0438\u0442\u0430\u0439\u0441\u043a\u0438\u0439",
+    "zh-TW": "\u0442\u0440\u0430\u0434\u0438\u0446\u0438\u043e\u043d\u043d\u044b\u0439 \u043a\u0438\u0442\u0430\u0439\u0441\u043a\u0438\u0439",
     ja: "\u044f\u043f\u043e\u043d\u0441\u043a\u0438\u0439",
     ko: "\u043a\u043e\u0440\u0435\u0439\u0441\u043a\u0438\u0439",
     es: "\u0438\u0441\u043f\u0430\u043d\u0441\u043a\u0438\u0439",
@@ -164,6 +188,7 @@ export const LOCALE_NAMES_BY_LOCALE: Readonly<Record<SupportedLocale, Readonly<R
   ar: {
     en: "\u0627\u0644\u0625\u0646\u062c\u0644\u064a\u0632\u064a\u0629",
     zh: "\u0627\u0644\u0635\u064a\u0646\u064a\u0629 \u0627\u0644\u0645\u0628\u0633\u0637\u0629",
+    "zh-TW": "\u0627\u0644\u0635\u064a\u0646\u064a\u0629 \u0627\u0644\u062a\u0642\u0644\u064a\u062f\u064a\u0629",
     ja: "\u0627\u0644\u064a\u0627\u0628\u0627\u0646\u064a\u0629",
     ko: "\u0627\u0644\u0643\u0648\u0631\u064a\u0629",
     es: "\u0627\u0644\u0625\u0633\u0628\u0627\u0646\u064a\u0629",
@@ -191,7 +216,7 @@ export function formatLanguageOptionLabel(locale: SupportedLocale, activeLocale:
 
 /** Release notes are authored in Chinese and English only; other locales fall back to English. */
 export function resolveReleaseContentLanguage(locale: SupportedLocale): "en" | "zh" {
-  return locale === "zh" ? "zh" : "en";
+  return locale === "zh" || locale === "zh-TW" ? "zh" : "en";
 }
 
 const REGIONAL_HOST_LOCALES: Readonly<Record<string, SupportedLocale>> = {
@@ -219,6 +244,7 @@ export function normalizeHostLocale(raw: unknown): SupportedLocale | null {
   const regional = REGIONAL_HOST_LOCALES[base];
   if (regional) return regional;
   if (normalized === "pt" || normalized === "pt-br") return "pt-BR";
+  if (normalized === "zh-tw" || normalized === "zh-hk" || normalized === "zh-mo" || normalized.startsWith("zh-hant")) return "zh-TW";
   if (normalized === "zh" || normalized === "zh-cn" || normalized.startsWith("zh-hans")) return "zh";
   return null;
 }
@@ -276,6 +302,7 @@ export function formatTemplate(
 export const REQUIRED_PLURAL_CATEGORIES: Readonly<Record<SupportedLocale, readonly Intl.LDMLPluralRule[]>> = {
   en: ["one", "other"],
   zh: ["other"],
+  "zh-TW": ["other"],
   ja: ["other"],
   ko: ["other"],
   es: ["one", "other"],
@@ -289,7 +316,7 @@ const pluralRuleCache = new Map<SupportedLocale, Intl.PluralRules | null>();
 
 function fallbackPluralCategory(locale: SupportedLocale, count: number): Intl.LDMLPluralRule {
   const n = Math.abs(count);
-  if (locale === "zh" || locale === "ja" || locale === "ko") return "other";
+  if (locale === "zh" || locale === "zh-TW" || locale === "ja" || locale === "ko") return "other";
   if (locale === "ru") {
     const mod10 = n % 10;
     const mod100 = n % 100;

@@ -33,6 +33,7 @@ import { formatDuration } from "../../client/ui/time";
 import { permissionButtons } from "../../client/tasks/actions";
 import jaMessages from "../../client/i18n/locales/ja.json";
 import koMessages from "../../client/i18n/locales/ko.json";
+import zhTwMessages from "../../client/i18n/locales/zh-TW.json";
 
 const PRODUCTION_DOMAINS = [
   "core",
@@ -110,23 +111,24 @@ describe("shared/i18n locale resolution", () => {
     expect(normalizeHostLocale("ru-RU")).toBe("ru");
     expect(normalizeHostLocale("ar-SA")).toBe("ar");
 
-    expect(normalizeHostLocale("zh-TW")).toBeNull();
-    expect(normalizeHostLocale("zh-Hant-HK")).toBeNull();
+    expect(normalizeHostLocale("zh-TW")).toBe("zh-TW");
+    expect(normalizeHostLocale("zh-Hant-HK")).toBe("zh-TW");
     expect(normalizeHostLocale("pt-PT")).toBeNull();
     expect(normalizeHostLocale("de-DE")).toBeNull();
   });
 
   it("matches Paseo resolveSupportedLocale across ordered device locale lists", () => {
-    expect(resolvePaseoHostLocale("system", ["zh-TW"])).toBe("en");
-    expect(resolvePaseoHostLocale("system", ["zh-HK", "ja-JP"])).toBe("ja");
-    expect(resolvePaseoHostLocale("system", ["zh-Hant-TW", "zh-CN"])).toBe("zh");
+    expect(resolvePaseoHostLocale("system", ["zh-TW"])).toBe("zh-TW");
+    expect(resolvePaseoHostLocale("system", ["zh-HK", "ja-JP"])).toBe("zh-TW");
+    expect(resolvePaseoHostLocale("system", ["zh-Hant-TW", "zh-CN"])).toBe("zh-TW");
     expect(resolvePaseoHostLocale("system", ["pt-PT", "fr-FR"])).toBe("fr");
     expect(resolvePaseoHostLocale("system", ["pt-BR", "zh-CN"])).toBe("pt-BR");
     expect(resolvePaseoHostLocale("system", ["ja-JP", "zh-CN"])).toBe("ja");
   });
 
   it("applies two-step resolution against ACTIVE_LOCALES", () => {
-    expect(ACTIVE_LOCALES).toEqual(["en", "zh", "ja", "ko"]);
+    expect(ACTIVE_LOCALES).toEqual(["en", "zh", "zh-TW", "ja", "ko"]);
+    expect(selectActiveLocale("zh-TW", ACTIVE_LOCALES)).toBe("zh-TW");
     expect(selectActiveLocale("ja", ACTIVE_LOCALES)).toBe("ja");
     expect(selectActiveLocale("ko", ACTIVE_LOCALES)).toBe("ko");
     expect(selectActiveLocale("fr", ACTIVE_LOCALES)).toBe("en");
@@ -176,8 +178,9 @@ describe("shared/i18n formatting, pluralization, and hashing", () => {
       expect(REQUIRED_PLURAL_CATEGORIES[locale]).toContain("other");
       const target = resolveTranslationTarget(FOLLOW_INTERFACE_LANGUAGE_CODE, locale);
       expect(target.code).toBe(LOCALE_TO_TRANSLATION_TARGET[locale]);
-      expect(resolveReleaseContentLanguage(locale)).toBe(locale === "zh" ? "zh" : "en");
+      expect(resolveReleaseContentLanguage(locale)).toBe(locale === "zh" || locale === "zh-TW" ? "zh" : "en");
     }
+    expect(resolveTranslationTarget(FOLLOW_INTERFACE_LANGUAGE_CODE, "zh-TW").code).toBe("zh-TW");
     expect(resolveTranslationTarget(FOLLOW_INTERFACE_LANGUAGE_CODE, "pt-BR").code).toBe("pt");
     const defaults = timelineTranslationSettingsSchema.parse({});
     expect(translationConfigSignature(defaults, "ja")).not.toBe(translationConfigSignature(defaults, "en"));
@@ -185,21 +188,28 @@ describe("shared/i18n formatting, pluralization, and hashing", () => {
   });
 });
 
-describe("Phase 2A ja and ko JSON packs parity and runtime overlay", () => {
-  it("has 100% key and placeholder parity across all 26 production domains in ja.json and ko.json", () => {
+describe("Phase 2A zh-TW, ja, and ko JSON packs parity and runtime overlay", () => {
+  it("has 100% key and placeholder parity across all 26 production domains in zh-TW.json, ja.json, and ko.json", () => {
     const ja = jaMessages as Record<string, unknown>;
     const ko = koMessages as Record<string, unknown>;
+    const zhTw = zhTwMessages as Record<string, unknown>;
     for (const domain of PRODUCTION_DOMAINS) {
       expect(ja[domain], `ja missing domain ${domain}`).toBeTruthy();
       expect(ko[domain], `ko missing domain ${domain}`).toBeTruthy();
+      expect(zhTw[domain], `zh-TW missing domain ${domain}`).toBeTruthy();
       const jaLeaves = flattenLeaves(ja[domain], domain);
       const koLeaves = flattenLeaves(ko[domain], domain);
+      const zhTwLeaves = flattenLeaves(zhTw[domain], domain);
       expect([...jaLeaves.keys()].sort(), `ja/ko key parity in ${domain}`).toEqual([...koLeaves.keys()].sort());
+      expect([...jaLeaves.keys()].sort(), `ja/zh-TW key parity in ${domain}`).toEqual([...zhTwLeaves.keys()].sort());
       for (const [key, jaVal] of jaLeaves) {
         const koVal = koLeaves.get(key)!;
+        const zhTwVal = zhTwLeaves.get(key)!;
         expect(jaVal.trim(), `empty ja value at ${key}`).not.toBe("");
         expect(koVal.trim(), `empty ko value at ${key}`).not.toBe("");
+        expect(zhTwVal.trim(), `empty zh-TW value at ${key}`).not.toBe("");
         expect(placeholdersOf(jaVal), `placeholder parity at ${key}`).toEqual(placeholdersOf(koVal));
+        expect(placeholdersOf(jaVal), `zh-TW placeholder parity at ${key}`).toEqual(placeholdersOf(zhTwVal));
         if (key !== "settings.languageChinese") {
           // Korean translations should not leak Chinese Han characters.
           expect(/[\u4E00-\u9FFF]/.test(koVal), `unexpected Han character in ko at ${key}: ${koVal}`).toBe(false);
@@ -208,10 +218,11 @@ describe("Phase 2A ja and ko JSON packs parity and runtime overlay", () => {
     }
     expect(hashLocaleMessages(jaMessages)).toMatch(/^[0-9a-f]{64}$/);
     expect(hashLocaleMessages(koMessages)).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashLocaleMessages(zhTwMessages)).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("renders translated strings through runtime overlays for both ja and ko", () => {
-    for (const locale of ["ja", "ko"] as const) {
+  it("renders translated strings through runtime overlays for zh-TW, ja, and ko", () => {
+    for (const locale of ["zh-TW", "ja", "ko"] as const) {
       const settings = SETTINGS_STRINGS[locale];
       expect(settings.tabDisplay).not.toBe(SETTINGS_STRINGS.en.tabDisplay);
       expect(settings.versionChecked("12:00")).not.toContain("{{");

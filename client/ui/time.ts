@@ -39,15 +39,17 @@ export function formatDuration(durationMs: number, language: SettingsLanguage, s
   const rest = seconds % 60;
   const units = language === "zh"
     ? ["小时", "分", "秒"]
-    : language === "ja"
-      ? ["時間", "分", "秒"]
-      : language === "ko"
-        ? ["시간", "분", "초"]
-        : spaced
-          ? ["h", "min", "s"]
-          : ["h", "m", "s"];
+    : language === "zh-TW"
+      ? ["小時", "分", "秒"]
+      : language === "ja"
+        ? ["時間", "分", "秒"]
+        : language === "ko"
+          ? ["시간", "분", "초"]
+          : spaced
+            ? ["h", "min", "s"]
+            : ["h", "m", "s"];
   const unitGap = spaced ? " " : "";
-  const partGap = spaced || (language !== "zh" && language !== "ja") ? " " : "";
+  const partGap = spaced || (language !== "zh" && language !== "zh-TW" && language !== "ja") ? " " : "";
   return [hours > 0 ? `${hours}${unitGap}${units[0]}` : null,
     hours > 0 || minutes > 0 ? `${minutes}${unitGap}${units[1]}` : null,
     `${rest}${unitGap}${units[2]}`].filter((part) => part !== null).join(partGap);
