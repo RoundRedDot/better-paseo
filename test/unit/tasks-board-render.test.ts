@@ -459,6 +459,28 @@ function failDeviceWrite() {
   vi.spyOn(storage, "write").mockImplementationOnce(() => { throw new Error("Disk full"); });
 }
 
+// The header and AgentChat share the sidebar page marker, not the embedded controls.
+function chatFocus(tagName: string, control = tagName.toLowerCase(), { header = false, phone = false } = {}) {
+  const tabbable = control === '[tabindex="0"]' || control === '[data-testid="agent-chat-scroll"]';
+  const board = { tabIndex: -1 };
+  const chat = { contains: (node: unknown) => node !== board };
+  const focus = {
+    tagName, inBoard: !phone, tabIndex: tagName === "SPAN" || control === "div" ? -1 : 0,
+    matches: (selector: string) => selector === control,
+    closest(selector: string): object | null {
+      if (selector === '[data-testid="detail-chat"]') return header ? null : chat;
+      if (selector === '[data-testid="detail-chat-back"]') return header ? focus : null;
+      if (selector === "[data-bcdetailchat]") return phone ? null : board;
+      if (selector === "[tabindex]") {
+        if (!tabbable) return phone ? null : board;
+        return tagName === "DIV" ? focus : { tagName: "DIV", tabIndex: 0, matches: focus.matches };
+      }
+      return selector.split(/,\s*/).some((part) => part === tagName.toLowerCase() || part === control) ? focus : null;
+    },
+  };
+  return focus;
+}
+
 /** Browser focus and both key phases, without RNW swallowing a card's activation. */
 function renderFocusBoard() {
   const windowCapture = new Set<(event: unknown) => void>();
@@ -2890,7 +2912,61 @@ describe("Tasks board, desktop", () => {
     expect(hostsById("detail-chat")).toHaveLength(0);
   });
 
-  it("gives O to the open sidebar conversation only outside text entry", async () => {
+  it("leaves board keys with embedded chat controls until focus returns to the board", async () => {
+    host.canStop = true;
+    const { doc, root, key } = renderFocusBoard();
+    try {
+      const running = () => cards().find((card) => card.props.card.id === "sample-running")!;
+      await act(async () => running().props.onSelect(running().props.card));
+      await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
+      const blur = vi.fn();
+      for (const control of [
+        chatFocus("BUTTON"), chatFocus("A", "a[href]"), chatFocus("SPAN", '[role="button"]'),
+        chatFocus("DIV", '[tabindex="0"]'), chatFocus("SPAN", '[tabindex="0"]'),
+        chatFocus("SELECT"), { ...chatFocus("INPUT"), type: "radio" },
+      ]) {
+        doc.activeElement = { ...control, blur };
+        for (const value of ["j", "k", "ArrowUp", " ", "Enter", "Backspace", "Escape"]) {
+          expect(key(value).defaultPrevented, `${control.tagName}: ${value}`).toBe(false);
+        }
+      }
+      expect(hostsById("detail-chat")[0]?.props.agentId).toBe("sample-running");
+      expect(blur).not.toHaveBeenCalled();
+      expect(openAgent).not.toHaveBeenCalled();
+
+      act(() => running().props.onStop(running().props.card));
+      expect(running().props.stopPhase).toBe("confirming");
+      doc.activeElement = chatFocus("BUTTON");
+      const escape = key("Escape");
+      expect(running().props.stopPhase).toBe("idle");
+      expect(escape.preventDefault).not.toHaveBeenCalled();
+      expect(escape.stopPropagation).not.toHaveBeenCalled();
+      expect(hostsById("detail-chat")).toHaveLength(1);
+
+      for (const editor of [
+        { ...chatFocus("INPUT"), type: "text" }, chatFocus("TEXTAREA"),
+        { ...chatFocus("DIV", '[role="textbox"]'), isContentEditable: true },
+      ]) {
+        blur.mockClear();
+        doc.activeElement = { ...editor, blur };
+        expect(key("j").defaultPrevented).toBe(false);
+        expect(key("Escape").defaultPrevented).toBe(true);
+        expect(blur).toHaveBeenCalledOnce();
+        expect(hostsById("detail-chat")[0]?.props.agentId).toBe("sample-running");
+      }
+
+      doc.activeElement = root;
+      expect(key("j").defaultPrevented).toBe(true);
+      expect(hostsById("detail-chat")).toHaveLength(0);
+      expect(renderer!.root.findByType(TaskDetailCards).props.card.id).not.toBe("sample-running");
+    } finally {
+      act(() => renderer?.unmount());
+      renderer = undefined;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(["root", "header"])("gives O to the open sidebar conversation only outside text entry and chat controls (%s)", async (focus) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const browser = renderFocusBoard();
     try {
@@ -2900,7 +2976,7 @@ describe("Tasks board, desktop", () => {
       const click = vi.fn(hostsById("detail-chat-open-tab")[0]!.props.onPress);
       Object.assign(browser.root, { querySelector: (selector: string) =>
         selector === '[data-testid="detail-chat-open-tab"]' ? { click } : null });
-      for (const field of [{ tagName: "INPUT" }, { tagName: "TEXTAREA" }, { isContentEditable: true }]) {
+      for (const field of [{ tagName: "INPUT" }, { tagName: "TEXTAREA" }, { isContentEditable: true }, chatFocus("A", "a[href]")]) {
         browser.doc.activeElement = { ...field, inBoard: true };
         expect(browser.key("o").preventDefault).not.toHaveBeenCalled();
       }
@@ -2909,10 +2985,12 @@ describe("Tasks board, desktop", () => {
         browser.key("o", false, flags);
       }
       expect(click).not.toHaveBeenCalled();
+      if (focus === "header") browser.doc.activeElement = chatFocus("DIV", '[role="button"]', { header: true });
       expect(browser.key("o").preventDefault).toHaveBeenCalledOnce();
       expect(click).toHaveBeenCalledOnce();
       expect(openAgent).toHaveBeenCalledExactlyOnceWith({ agentId: "sample-running" });
       expect(hostsById("detail-chat")).toHaveLength(0);
+      browser.doc.activeElement = browser.root;
       browser.key("]");
       const lookup = vi.fn(() => null);
       Object.assign(browser.doc, { getElementById: lookup });
@@ -2926,7 +3004,8 @@ describe("Tasks board, desktop", () => {
     }
   });
 
-  it.each(["Backspace", "Escape"])("returns only from the conversation to the same Messages tab with %s", async (key) => {
+  const backKeys = ["Backspace", "Escape"].flatMap((key) => ["root", "header", "timeline", "scroll"].map((focus) => ({ key, focus })));
+  it.each(backKeys)("returns only from the conversation to the same Messages tab with $key ($focus)", async ({ key, focus }) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const browser = renderFocusBoard();
     try {
@@ -2940,7 +3019,10 @@ describe("Tasks board, desktop", () => {
         return selector === '[data-testid="detail-chat-back"]' && back ? { click: back.props.onPress } : null;
       } });
       await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
-      for (const active of [{ tagName: "INPUT", inBoard: true, blur() {} }, { isContentEditable: true, inBoard: true, blur() {} }, { inBoard: false }]) {
+      for (const active of [
+        { tagName: "INPUT", inBoard: true, blur() {} }, { isContentEditable: true, inBoard: true, blur() {} },
+        chatFocus("BUTTON"), { inBoard: false },
+      ]) {
         browser.doc.activeElement = active;
         browser.key(key);
         expect(hostsById("detail-chat")).toHaveLength(1);
@@ -2954,8 +3036,12 @@ describe("Tasks board, desktop", () => {
       expect(browser.key(key).preventDefault).not.toHaveBeenCalled();
       expect(hostsById("detail-chat")).toHaveLength(1);
       panelOpen = false;
+      if (focus === "header") browser.doc.activeElement = chatFocus("DIV", '[role="button"]', { header: true });
+      if (focus === "timeline") browser.doc.activeElement = chatFocus("DIV");
+      if (focus === "scroll") browser.doc.activeElement = chatFocus("DIV", '[data-testid="agent-chat-scroll"]');
       await act(async () => { expect(browser.key(key).preventDefault).toHaveBeenCalled(); });
       expect(hostsById("detail-chat")).toHaveLength(0);
+      browser.doc.activeElement = browser.root;
       browser.key(key, false, { repeat: true });
       expect(browser.key("Backspace").preventDefault).not.toHaveBeenCalled();
       expect(hostsById("detail-tab-messages")[0]).toBe(messages);
@@ -5179,6 +5265,14 @@ describe("Tasks board, desktop", () => {
       const selected = cards().find((card) => card.props.card.id === "sample-running")!.props.card;
       focus(selected.id);
       act(() => cards().find((card) => card.props.card.id === selected.id)!.props.onSelect(selected));
+      await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
+      for (const control of [chatFocus("DIV", '[role="radio"]'), chatFocus("DIV", '[tabindex="0"]')]) {
+        doc.activeElement = control;
+        expect(dispatch("J")).toEqual({ handled: false });
+        expect(dispatch("K")).toEqual({ handled: false });
+      }
+      expect(hostsById("detail-chat")[0]?.props.agentId).toBe(selected.id);
+      focus(selected.id);
       dispatch("J");
       const moved = cards().find((card) => card.props.focused)!.props.card;
       expect(moved.id).not.toBe(selected.id);
@@ -7932,6 +8026,62 @@ describe("Tasks board, the 1 s clock", () => {
 });
 
 describe("Tasks board, phone", () => {
+  async function openCompactWebChat() {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    await act(async () => { renderer = TestRenderer.create(screen(true)); });
+    layOut(390);
+    await act(async () => hostsById("phone-stat-running")[0]!.props.onPress());
+    const row = cards().find((node) => node.props.card.id === "sample-running")!;
+    await act(async () => row.props.onSelect(row.props.card));
+    await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
+    return hostsById("detail-chat-modal")[0]!;
+  }
+
+  it("blurs the compact web embedded chat composer on the first Escape and returns on the next", async () => {
+    const modal = await openCompactWebChat();
+    const doc = { activeElement: null as unknown };
+    const blur = vi.fn(() => { doc.activeElement = null; });
+    doc.activeElement = { ...chatFocus("TEXTAREA", "textarea", { phone: true }), blur };
+    const escape = () => {
+      vi.stubGlobal("document", doc);
+      try { modal.props.onRequestClose(); } finally { vi.unstubAllGlobals(); }
+    };
+    await act(async () => escape());
+    expect(blur).toHaveBeenCalledOnce();
+    expect(hostsById("detail-chat")[0]?.props.agentId).toBe("sample-running");
+    await act(async () => escape());
+    expect(hostsById("detail-chat")).toHaveLength(0);
+  });
+
+  it.each(["Backspace", "Escape"])("leaves %s with embedded chat controls but returns from the header on compact web", async (key) => {
+    const modal = await openCompactWebChat();
+    const blur = vi.fn();
+    const press = (target: ReturnType<typeof chatFocus>, header = false) => {
+      if (key === "Backspace") {
+        const event = { key, target, nativeEvent: {}, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+        modal.props.onKeyDown(event);
+        expect(event.preventDefault).toHaveBeenCalledTimes(header ? 1 : 0);
+        expect(event.stopPropagation).toHaveBeenCalledTimes(header ? 1 : 0);
+      } else {
+        vi.stubGlobal("document", { activeElement: { ...target, blur } });
+        try { modal.props.onRequestClose(); } finally { vi.unstubAllGlobals(); }
+      }
+    };
+    for (const target of [
+      chatFocus("DIV", '[role="button"]', { phone: true }),
+      { ...chatFocus("INPUT", "input", { phone: true }), type: "checkbox" },
+      chatFocus("DIV", '[tabindex="0"]', { phone: true }),
+      chatFocus("SPAN", '[tabindex="0"]', { phone: true }),
+    ]) {
+      await act(async () => press(target));
+      expect(hostsById("detail-chat")[0]?.props.agentId).toBe("sample-running");
+    }
+    expect(blur).not.toHaveBeenCalled();
+    await act(async () => press(chatFocus("DIV", '[role="button"]', { header: true, phone: true }), true));
+    expect(hostsById("detail-chat")).toHaveLength(0);
+    expect(hostsById("detail-tab-messages")[0]!.props.accessibilityState.selected).toBe(true);
+  });
+
   it.each(["ios", "android"].flatMap((os) => ["en", "zh"].flatMap((language) => [14, 21].map((base) => ({ os, language, base })))))
   ("$os $language UI $base keeps the phone update dot at the bottom right without replacing the filter badge", async ({ os, language, base }) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;

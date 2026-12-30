@@ -31,6 +31,7 @@ import { DetailsSidebar } from "./details-sidebar";
 import { selectedCard, selectionReady, useSelectionGone } from "./selected-card";
 import { SidebarFileBleed } from "../../details/file-preview";
 import { BoardTips, tipProps } from "../cards/card-hints";
+import { isChatControl, isChatEditor } from "../cards/detail-chat";
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
 import { laneChurn } from "./lane-motion-plan";
 import { LaneSwap, useLaneSlide, useLaneWidth } from "./lane-resize";
@@ -548,7 +549,7 @@ export function DesktopBoard(props: {
     const active = document.activeElement as HTMLElement | null;
     if (root?.querySelector?.('[data-testid="task-card-menu"]')) return;
     if (active && active !== document.body && root && !root.contains(active)) return;
-    if (isTyping(active)) return;
+    if (isTyping(active) || isChatControl(active)) return;
     const now = onScreen.current;
     const domCard = focusedTaskCard(root);
     // The card in focus, on its host and subagent scope: once another task holds its id, the keys act on nothing.
@@ -730,8 +731,9 @@ export function DesktopBoard(props: {
       const root = rootRef.current as unknown as HTMLElement | null;
       if (root?.querySelector?.('[data-testid="task-card-menu"]')) return;
       const active = document.activeElement as HTMLElement | null;
-      const inBoard = !!active && !!root && root.contains(active);
       const disarmed = latest.current.board.stop.cancelAll();
+      if (active && isChatControl(active) && !isChatEditor(active)) return;
+      const inBoard = !!active && !!root && root.contains(active);
       if (inBoard && latest.current.searchExpanded) {
         setSearchOpen(false);
         event.preventDefault();
