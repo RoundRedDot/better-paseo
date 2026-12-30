@@ -11,8 +11,8 @@ import { useHover } from "../../../ui/use-hover";
 import { openLink } from "../../open-link";
 import type { ExtendedThemeTokens } from "../../theme-tokens";
 
-export const mentionAvatarSize = 36;
-export const mentionInset = 12;
+export const mentionAvatarSize = 38;
+export const mentionInset = 14;
 
 export function MentionCard({ hostId, openId, uri, name, tokens, close }: {
   hostId?: string;
@@ -52,30 +52,40 @@ export function MentionCard({ hostId, openId, uri, name, tokens, close }: {
   const { language } = useEnhancerPreferences();
   const openHover = useHover();
   const emailHover = useHover();
-  const copyHover = useHover();
   const { copied, copy } = useCopy();
   const openLabel = toolbarLabel("Open in Feishu", language);
   const copyEmailLabel = toolbarLabel("Copy email", language);
   const resignedLabel = toolbarLabel("Resigned", language);
   const web = Platform.OS === "web";
   const size = web ? mentionAvatarSize : 40;
-  const actionHeight = web ? FLOAT.item : FLOAT.touchHeight;
+  const padX = web ? mentionInset : 16;
+  const actionHeight = web ? 26 : FLOAT.touchHeight;
   return (
     <View>
       <View style={{
         flexDirection: "row",
-        alignItems: hasMeta ? "flex-start" : "center",
+        alignItems: "center",
         gap: 10,
-        paddingHorizontal: web ? mentionInset : 14,
-        paddingTop: web ? 12 : 14,
-        paddingBottom: web ? 10 : 12,
+        paddingHorizontal: padX,
+        paddingTop: web ? 13 : 16,
+        paddingBottom: hasMeta ? (web ? 10 : 12) : (web ? 11 : 14),
       }}>
-        <Image accessible={false} source={{ uri }} style={{
+        <View style={{
           width: size,
           height: size,
           borderRadius: size / 2,
-          opacity: resigned ? 0.65 : 1,
-        }} />
+          overflow: "hidden",
+          borderWidth: 1,
+          borderColor: tokens.v2.borderSubtle,
+          flexShrink: 0,
+        }}>
+          <Image accessible={false} source={{ uri }} style={{
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            opacity: resigned ? 0.65 : 1,
+          }} />
+        </View>
         <View style={{ flexShrink: 1, minWidth: 0, flexGrow: 1 }}>
           <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
             <Text numberOfLines={2} style={{
@@ -111,99 +121,87 @@ export function MentionCard({ hostId, openId, uri, name, tokens, close }: {
           {details ? <Text numberOfLines={2} style={{
             fontFamily: tokens.fontUi,
             fontSize: 12,
-            lineHeight: 17,
+            lineHeight: 16,
             marginTop: 2,
             color: tokens.foregroundMuted,
           }}>{details}</Text> : null}
-          {hasMeta ? <View style={{ marginTop: 8, gap: 5 }}>
-            {email ? <Pressable {...emailHover.hoverProps} accessibilityRole="button" accessibilityLabel={copyEmailLabel}
-              onPress={() => { void copy(email); }}
-              style={({ pressed }) => ({
-                opacity: pressed ? 0.65 : 1,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 6,
-                alignSelf: "flex-start",
-                maxWidth: "100%",
-                backgroundColor: emailHover.hovered ? tokens.v2.surface1 : "transparent",
-                paddingHorizontal: 5,
-                paddingVertical: 2,
-                marginHorizontal: -5,
-                marginVertical: -2,
-                borderRadius: 6,
-              })}>
-              <Icon name="Mail" size={12} color={tokens.foregroundMuted} />
-              <Text numberOfLines={1} style={{
-                fontFamily: tokens.fontUi,
-                fontSize: 11.5,
-                lineHeight: 16,
-                color: tokens.foreground,
-                opacity: 0.85,
-                flexShrink: 1,
-              }}>{email}</Text>
-            </Pressable> : null}
-            {location ? <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
-              <Icon name="MapPin" size={12} color={tokens.foregroundMuted} />
-              <Text numberOfLines={1} style={{
-                fontFamily: tokens.fontUi,
-                fontSize: 11.5,
-                lineHeight: 16,
-                color: tokens.foreground,
-                opacity: 0.85,
-                flexShrink: 1,
-              }}>{location}</Text>
-            </View> : null}
-          </View> : null}
         </View>
       </View>
+      {hasMeta ? <View style={{ paddingHorizontal: padX, paddingBottom: web ? 10 : 12, gap: 4 }}>
+        {email ? <Pressable {...emailHover.hoverProps} accessibilityRole="button" accessibilityLabel={copyEmailLabel}
+          onPress={() => { void copy(email); }}
+          style={({ pressed }) => ({
+            opacity: pressed ? 0.65 : 1,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 7,
+            backgroundColor: emailHover.hovered ? tokens.v2.surface1 : "transparent",
+            paddingHorizontal: 7,
+            paddingVertical: 4,
+            marginHorizontal: -7,
+            borderRadius: 7,
+          })}>
+          <Icon name="Mail" size={13} color={tokens.foregroundMuted} />
+          <Text numberOfLines={1} style={{
+            fontFamily: tokens.fontUi,
+            fontSize: 12,
+            lineHeight: 17,
+            color: tokens.foreground,
+            opacity: 0.85,
+            flexShrink: 1,
+            flexGrow: 1,
+          }}>{email}</Text>
+          <View style={{ opacity: copied || emailHover.hovered ? 1 : 0.55 }}>
+            <Icon name={copied ? "Check" : "Copy"} size={12} color={copied ? tokens.success : tokens.foregroundMuted} />
+          </View>
+        </Pressable> : null}
+        {location ? <View style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 7,
+          paddingVertical: 2,
+          minWidth: 0,
+        }}>
+          <Icon name="MapPin" size={13} color={tokens.foregroundMuted} />
+          <Text numberOfLines={1} style={{
+            fontFamily: tokens.fontUi,
+            fontSize: 12,
+            lineHeight: 17,
+            color: tokens.foregroundMuted,
+            flexShrink: 1,
+          }}>{location}</Text>
+        </View> : null}
+      </View> : null}
       <View style={{ height: 1, backgroundColor: tokens.v2.borderSubtle }} />
       <View style={{
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        paddingHorizontal: web ? 8 : 10,
-        paddingVertical: 6,
-        gap: 4,
+        backgroundColor: tokens.v2.surface1,
+        paddingHorizontal: web ? 7 : 9,
+        paddingVertical: web ? 5 : 6,
       }}>
         <Pressable {...openHover.hoverProps} accessibilityRole="link" accessibilityLabel={openLabel} onPress={() => {
           openLink("https://applink.feishu.cn/client/chat/open?openId=" + encodeURIComponent(openId));
           close();
         }} style={({ pressed }) => ({
           opacity: pressed ? 0.65 : 1,
-          alignSelf: "flex-start",
           flexDirection: "row",
           alignItems: "center",
-          gap: 4,
+          justifyContent: "space-between",
+          gap: 6,
           minHeight: actionHeight,
-          backgroundColor: openHover.hovered ? tokens.v2.surface1 : "transparent",
-          paddingHorizontal: 8,
-          borderRadius: FLOAT.itemRadius,
+          backgroundColor: openHover.hovered ? tokens.v2.surface2 : "transparent",
+          paddingHorizontal: 7,
+          borderRadius: 8,
         })}>
           <Text style={{
             color: resigned ? tokens.foregroundMuted : tokens.link,
             fontFamily: tokens.fontUi,
             fontSize: web ? 12 : 14,
             lineHeight: 18,
+            fontWeight: "500",
             flexShrink: 1,
-            textDecorationLine: openHover.hovered ? "underline" : "none",
           }}>{openLabel}</Text>
           <Icon name="ExternalLink" size={12} color={resigned ? tokens.foregroundMuted : tokens.link} />
         </Pressable>
-        {email ? <Pressable {...copyHover.hoverProps} accessibilityRole="button" accessibilityLabel={copyEmailLabel}
-          onPress={() => { void copy(email); }}
-          style={({ pressed }) => ({
-            opacity: pressed ? 0.65 : 1,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "center",
-            minHeight: actionHeight,
-            minWidth: actionHeight,
-            paddingHorizontal: 6,
-            backgroundColor: copyHover.hovered ? tokens.v2.surface1 : "transparent",
-            borderRadius: FLOAT.itemRadius,
-          })}>
-          <Icon name={copied ? "Check" : "Copy"} size={12} color={copied ? tokens.success : tokens.foregroundMuted} />
-        </Pressable> : null}
       </View>
     </View>
   );

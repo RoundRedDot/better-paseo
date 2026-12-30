@@ -31,7 +31,7 @@ function NativeMentionModal({ children, close }: { children: ReactNode; close():
       <Modal visible transparent animationType="fade" onRequestClose={close}>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.16)" }}>
           <Pressable accessibilityRole="button" onPress={close} style={{ position: "absolute", inset: 0 }} />
-          <View accessibilityViewIsModal style={{ width: 190, maxWidth: "92%" }}>{children}</View>
+          <View accessibilityViewIsModal style={{ width: 268, maxWidth: "92%" }}>{children}</View>
         </View>
       </Modal>
     );
@@ -168,7 +168,7 @@ function SenderMention({ tokens, openId, style, nameColor, name, children, hostI
       </ProseSpan>
       {card && (web ? (
         <View ref={panel} style={{ position: "absolute", ...unselectable }}>
-          <View style={{ minWidth: 154, maxWidth: 248 }}>{card}</View>
+          <View style={{ minWidth: 184, maxWidth: 304 }}>{card}</View>
         </View>
       ) : (
         <NativeMentionModal close={close}>{card}</NativeMentionModal>

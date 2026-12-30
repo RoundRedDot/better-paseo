@@ -263,7 +263,7 @@ describe("Feishu <at> mentions", () => {
     expect(text).toContain("alice@acme.example");
     expect(text).toContain("Shenzhen · 12F");
     const copyButtons = renderer.root.findAll(n => String(n.type) === "Pressable" && n.props.accessibilityRole === "button" && n.props.accessibilityLabel);
-    expect(copyButtons.length).toBeGreaterThanOrEqual(2);
+    expect(copyButtons).toHaveLength(1);
     await act(async () => { copyButtons[0]!.props.onPress(); });
     expect(copyText).toHaveBeenCalledWith("alice@acme.example");
     await act(async () => renderer.unmount());
