@@ -1,261 +1,207 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
-import { AppState, Platform, Pressable, View } from "react-native";
-import type { PaseoApi, PaseoProviderSnapshotResult, PaseoWorkspace } from "@getpaseo/client";
+import React, { useLayoutEffect, useReducer, useRef, useState } from "react";
+import { Platform, Pressable, View, type TextInputKeyPressEvent } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { usePaseo } from "@getpaseo/plugin/client";
 import { Modal, SettingsSelect, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { useHostRpc, useRpc } from "../../debug/use-rpc";
 import { tasksAccessRpc } from "../../../shared/tasks-rpc";
 import { pluginRoot } from "../../components/focus-ring";
-import { useRpc } from "../../debug/use-rpc";
+import { selectionColorProps } from "../../components/text-selection";
 import { SHEET_EDGE, sheetButtonStyle } from "../../ui/tokens/sheet";
 import { HOST_FONT as F, TaskText as Text, useTasksFontScale } from "../typography";
 import { canCarryAcrossConnections, ownsBoard } from "./access";
-import { onlineConnection, useConfiguredHosts } from "./all-hosts";
+import { onlineConnection, useConfiguredHosts, type ConfiguredHost } from "./all-hosts";
 import { quickTaskCarry } from "./carry";
-import { tasksEnabled, tasksStartupRead } from "./enabled";
+import { useTasksEnabledStore } from "./enabled";
+import { authorization, ownerChanged, providers, supported, transportOf, verificationFailed, workspaces, type Session } from "./quick-task-access";
+import { duplicateLabels, initialForm, quickTaskForm, selection, workspaceLabels, type Target } from "./quick-task-form";
 import type { BoardController } from "./use-board";
 
-type Provider = PaseoProviderSnapshotResult["entries"][number];
-type Target = PaseoWorkspace & { workspaceDirectory: string };
-const emptyChoice = { provider: "", model: "", effort: "", mode: "" };
+type LaunchHost = ConfiguredHost & { available: boolean; source: ConfiguredHost };
 
-function supported(api: PaseoApi) {
-  return ownsBoard() && tasksStartupRead() === "done" && tasksEnabled() === true
-    && typeof api.workspaces?.list === "function" && typeof api.workspaces.ref === "function"
-    && typeof api.providers?.waitForReady === "function";
-}
-
-export function useQuickTaskAvailable(id: string) {
-  const api = usePaseo();
-  const hosts = useConfiguredHosts();
-  return !!id && supported(api) && hosts.some((host) => host.serverId === id && host.status === "online");
-}
-
-function ready(item: PaseoWorkspace): item is Target {
-  // Plugin workspace refs with a hostId route through another host instead of the local SDK.
-  return !("hostId" in item) && !!item.id.trim() && !!item.workspaceDirectory?.trim() && !item.internal && !item.background
-    && item.archivingAt == null && (item.setupStatus == null || item.setupStatus === "completed");
-}
-
-async function workspaces(api: PaseoApi, authorize: () => Promise<void>, target?: Target) {
-  const result = new Map<string, Target>();
-  const seen = new Set<string>();
-  let cursor: string | undefined;
-  for (;;) {
-    await authorize();
-    const { entries, pageInfo } = await api.workspaces.list({
-      ...(target ? { filter: { idPrefix: target.id } } : {}), page: { limit: 200, cursor },
+export function useQuickTaskAvailable(board: BoardController) {
+  const { enabled, startupRead } = useTasksEnabledStore();
+  const local = usePaseo();
+  const remoteAccess = useHostRpc(tasksAccessRpc);
+  const requested = board.params.hosts.length ? board.params.hosts : board.hosts.requested ?? [];
+  const configured = useConfiguredHosts();
+  const duplicate = duplicateLabels(configured.map((h) => h.label || h.serverId));
+  const hosts: LaunchHost[] = configured
+    .filter((host) => !requested.length || requested.includes(host.serverId))
+    .map((host) => {
+      const { serverId: id } = host;
+      const available = !!id && host.status === "online" && (id === board.hostId
+        ? ownsBoard() && supported(local) && !!onlineConnection(id)
+        : !!remoteAccess && supported(onlineConnection(id)));
+      const label = host.label || id;
+      return { ...host, label: duplicate.has(label) ? `${label} · ${id}` : label, available, source: host };
     });
-    for (const entry of entries) if (ready(entry)) result.set(entry.id, entry);
-    if (!pageInfo.hasMore) return [...result.values()];
-    if (!pageInfo.nextCursor || seen.has(pageInfo.nextCursor)) throw new Error();
-    cursor = pageInfo.nextCursor;
-    seen.add(cursor);
-  }
+  return {
+    hosts,
+    scope: JSON.stringify([board.hostId, board.hosts.requested, hosts.map((h) => h.serverId).sort()]),
+    available: enabled === true && startupRead === "done" && hosts.some((host) => host.available),
+  };
 }
 
-async function providers(api: PaseoApi, target: Target, authorize: () => Promise<void>) {
-  await authorize();
-  const { entries, cwd } = await api.providers.waitForReady({ cwd: target.workspaceDirectory });
-  if (cwd !== undefined && cwd !== target.workspaceDirectory) throw new Error();
-  return entries.filter((p) => p.enabled && p.status === "ready" && p.provider.trim() && !p.provider.includes("/"))
-    .map((p) => ({ ...p, models: p.models?.filter((m) => m.provider === p.provider && m.isSelectable !== false && m.id.trim()) }))
-    .filter((p) => p.models?.length);
+interface Props {
+  board: BoardController;
+  theme: PluginTheme;
+  hosts: LaunchHost[];
+  close(): void;
 }
 
-function selection(entries: Provider[], choice: typeof emptyChoice) {
-  const provider = entries.find((p) => p.provider === choice.provider);
-  const model = provider?.models?.find((m) => m.id === choice.model);
-  const modes = provider?.modes ?? [];
-  const mode = modes.find((m) => m.id === choice.mode && m.id.trim());
-  const effort = model?.thinkingOptions?.find((e) => e.id === choice.effort);
-  // An advertised mode can grant permissions. Never infer one from list order or a default.
-  const valid = !!model && (modes.length ? !!mode : !choice.mode) && (!choice.effort || !!effort);
-  return { provider, model, modes, mode, effort, valid };
+export function QuickTask(props: Props) {
+  const [picked, setPicked] = useState("");
+  const id = props.hosts.length === 1 ? props.hosts[0]!.serverId : picked;
+  return <LaunchForm key={id} {...props} host={props.hosts.find((h) => h.serverId === id)} pick={setPicked} />;
 }
 
-export function QuickTask({ board, theme, host, close }: {
-  board: BoardController; theme: PluginTheme; host: string; close(): void;
-}) {
-  const { strings, hostId, visible } = board;
+function LaunchForm({ board, theme, hosts, host, pick, close }: Props & { host?: LaunchHost; pick(id: string): void }) {
+  const { strings, visible } = board;
   const words = strings.quick;
   const colors = theme.colors;
   const scale = useTasksFontScale();
   const toast = useToast();
-  const api = usePaseo(); // The installation, never the merged board proxy.
-  const access = useRpc(tasksAccessRpc);
-  const own = useConfiguredHosts().find((item) => item.serverId === hostId);
-  const [targets, setTargets] = useState<Target[]>([]);
-  const [target, setTarget] = useState<Target>();
-  const [entries, setEntries] = useState<Provider[]>([]);
-  const [choice, setChoice] = useState(emptyChoice);
-  const [prompt, setPrompt] = useState("");
-  const latestPrompt = useRef("");
-  const [phase, setPhase] = useState<"loading" | "ready" | "checking" | "sent" | "uncertain" | "stale">("loading");
-  // Invalidate old handlers synchronously, including two presses before React renders.
-  const generation = useRef(0);
-  const connection = useRef<PaseoApi | undefined>(undefined);
-  const sent = useRef<{ prompt: string } | null>(null);
-  const carry = useRef<ReturnType<typeof quickTaskCarry>>(undefined);
-  const account = useRef<string | null>(null);
-  const scoped = !canCarryAcrossConnections();
-  const transport = JSON.stringify([own?.activeConnection?.type, own?.activeConnection?.address]);
-  const initial = useRef({ api, transport, scoped });
-  const [suspended, setSuspended] = useState(false);
+  const installation = usePaseo();
+  const localAccess = useRpc(tasksAccessRpc);
+  const remoteAccess = useHostRpc(tasksAccessRpc);
+  const { enabled, startupRead } = useTasksEnabledStore();
+  const hostId = host?.serverId ?? "";
+  const local = hostId === board.hostId;
+  const connection = hostId ? onlineConnection(hostId) : undefined;
+  const api = local ? installation : connection;
+  const transport = transportOf(host);
+  const localScope = local && !canCarryAcrossConnections();
+  const [form, dispatch] = useReducer(quickTaskForm, initialForm);
+  const { phase, targets, target, entries, prompt, choice } = form;
   const selected = selection(entries, choice);
   const busy = phase === "checking" || phase === "sent";
-  const disabled = phase !== "ready" || !target || !selected.valid || !prompt.trim();
+  const disabled = phase !== "ready" || !prompt.trim() || !target || !selected.valid;
 
-  function invalidate() {
-    generation.current++;
-    setTargets([]);
-    setTarget(undefined);
-    setEntries([]);
-    setChoice(emptyChoice);
-    setPhase(sent.current ? "uncertain" : "stale");
-  }
-
-  function authorization(run: number) {
-    function check() {
-      if (run !== generation.current || !visible || !supported(api) || !hostId || own?.serverId !== hostId || own.status !== "online"
-        || !connection.current || onlineConnection(hostId) !== connection.current
-        || (Platform.OS === "web" ? typeof document !== "undefined" && document.visibilityState === "hidden"
-          : AppState.currentState && AppState.currentState !== "active")) throw new Error();
-    }
-    return async () => {
-      check();
-      const result = await access({});
-      check();
-      // The local RPC covers account permissions and pre-account owners. No fallback on RPC failure.
-      if (result.status !== "ready" || result.access !== "owner" || result.values.enabled !== true
-        || result.scoped !== scoped || scoped !== !canCarryAcrossConnections()) throw new Error();
-      if (scoped) {
-        // The RPC decides ownership. An optional account identity binds recovery more narrowly.
-        const client = api as PaseoApi & { access?: { status(): Promise<{ currentAccount: { id: string } }> } };
-        if (!client.access) {
-          if (account.current) throw new Error();
-          return;
-        }
-        const { currentAccount } = await client.access.status();
-        check();
-        if (!currentAccount.id || (account.current && account.current !== currentAccount.id)) throw new Error();
-        account.current = currentAccount.id;
-      }
-    };
-  }
-
-  async function load(next?: Target, recover = false, resume = false) {
-    if (sent.current) return;
-    const run = ++generation.current;
-    const authorize = authorization(run);
-    setPhase("loading");
-    setChoice(emptyChoice);
-    setEntries([]);
-    setTarget(next);
-    try {
-      if (next) {
-        const available = await providers(api, next, authorize);
-        await authorize();
-        if (generation.current === run) setEntries(available);
-      } else {
-        setTargets([]);
-        connection.current = onlineConnection(hostId);
-        await authorize();
-        if (generation.current !== run || !connection.current) return;
-        if (resume) {
-          initial.current = { api, transport, scoped };
-          setSuspended(false);
-          resume = false; // A later list failure can now safely offer Reload with the draft.
-        }
-        const owner = account.current ? { id: account.current, api, connection: connection.current, transport } : undefined;
-        carry.current = quickTaskCarry(hostId, owner);
-        const pending = carry.current?.read();
-        if (pending) {
-          if (!recover) throw new Error();
-          sent.current = pending;
-          setPrompt(pending.prompt);
-          setPhase("uncertain");
-          return;
-        }
-        const available = await workspaces(api, authorize);
-        await authorize();
-        if (generation.current === run) setTargets(available);
-      }
-      if (generation.current === run) setPhase("ready");
-    } catch {
-      if (generation.current === run) {
-        if (resume) close();
-        else invalidate();
-      }
-    }
-  }
-
-  useLayoutEffect(() => () => { sent.current = null; }, []);
-
-  useLayoutEffect(() => {
-    const changed = initial.current.api !== api || initial.current.transport !== transport;
-    if (initial.current.scoped !== scoped) dismiss();
-    else if (scoped && (changed || suspended || own?.status !== "online")) {
-      if (sent.current || !account.current) disconnect();
-      else {
-        // Keep the draft only in this mounted screen. Do not reveal it until
-        // the host confirms both ownership and the same account again.
-        invalidate();
-        setSuspended(true);
-        if (visible && own?.status === "online") void load(undefined, false, true);
-      }
-    } else if (!sent.current && visible && supported(api) && own?.status === "online") void load(undefined, generation.current === 0);
-    else invalidate();
-    return () => { generation.current++; };
-  }, [api, hostId, visible, own?.status, transport, scoped]);
-
-  // Some clients replace the borrowed handle without changing the host summary.
-  // Never rely on this signal for permission: it can also survive reconnects.
-  useLayoutEffect(() => {
-    if (tasksStartupRead() !== "done" || !ownsBoard()) {
-      // Hide until explicitly reopened with a fresh grant. This is not a user discard.
-      close();
-    } else if (sent.current && onlineConnection(hostId) !== connection.current) {
-      if (scoped) disconnect();
-      else if (phase === "sent") invalidate();
-    }
-  });
-
-  function disconnect() {
-    if (sent.current) toast.show(words.uncertain);
-    dismiss();
-  }
-
+  // Synchronous cancellation and duplicate protection also cover two presses before React commits.
+  const session = useRef<Session>({ prompt: "", run: {} }).current;
+  const connectionLost = !!session.unidentifiedConnection && session.unidentifiedConnection !== connection;
+  const editable = !busy && !session.sent && !connectionLost
+    && (session.scoped === false || !!session.account || !!session.unidentifiedConnection);
+  const version = session.run;
+  const active = () => !!version && version === session.run;
   function dismiss() {
-    generation.current++;
-    if (sent.current) carry.current?.clear(sent.current);
-    sent.current = null;
+    if (!session.run) return;
+    session.run = undefined;
+    if (session.sent) session.carry?.clear(session.sent);
+    session.sent = undefined;
     close();
   }
+  function invalidate(error?: unknown) {
+    session.run = {};
+    if (error === ownerChanged) return close();
+    if (error === verificationFailed) dispatch({ type: "unverified" });
+    else dispatch({ type: session.sent ? "uncertain" : "stale" });
+  }
+  function begin() {
+    if (!visible || !host || !supported(api) || !connection || (!local && !remoteAccess)) throw session.account ? verificationFailed : new Error();
+    const run = session.run = {};
+    const authorize = authorization(session, run, host.source, local, api, connection, transport,
+      local ? localAccess : (input) => remoteAccess!(hostId, input));
+    return { run, api, connection, authorize };
+  }
 
-  const version = generation.current;
-  async function submit() {
-    if (disabled || !target || version !== generation.current || sent.current || latestPrompt.current !== prompt) return;
-    const run = ++generation.current;
-    const authorize = authorization(run);
-    setPhase("checking");
+  async function load(workspace?: Target, opening = false, resume = false) {
+    const recheck = resume || phase === "unverified";
+    const recover = opening || (phase === "unverified" && !session.prompt);
+    if (!host || (session.sent && !recheck)) return;
+    dispatch(recheck ? { type: "suspended" } : { type: "loading", target: workspace });
+    let token = session.run;
+    let verified = false;
     try {
+      const { run, api, connection, authorize } = begin();
+      token = run;
+      await authorize();
+      if (session.run !== run) return;
+      verified = true;
+      session.carry = quickTaskCarry(hostId, !!session.scoped, { id: session.account, api, connection, transport });
+      const saved = session.carry?.read();
+      if (saved) {
+        if (!recover && saved !== session.sent) throw new Error();
+        session.sent = saved;
+        session.prompt = saved.prompt;
+        dispatch({ type: "recover", prompt: saved.prompt });
+        return;
+      }
+      if (session.sent) return invalidate();
+      if (recheck) dispatch({ type: "loading" });
+      const choices = workspace ? undefined : await workspaces(api, authorize);
+      if (session.run !== run) return;
+      const remember = recover ? session.carry?.memory.choices : undefined;
+      const next = workspace ?? choices?.find((w) => w.id === remember?.workspace
+        && w.workspaceDirectory === remember.directory && w.projectId === remember.project);
+      const models = next ? await providers(api, next, authorize) : [];
+      if (session.run === run) dispatch({ type: "ready", targets: choices, target: next, entries: models, remember });
+    } catch (error) {
+      if (session.run !== token) return;
+      invalidate(recheck && !verified && error !== ownerChanged ? verificationFailed : error);
+    }
+  }
+
+  // SDK RPC wrappers and host summaries can be new objects every render. Rebind
+  // only on actual connection, visibility or permission changes.
+  const binding = useRef({ api, transport, connection });
+  function refresh() {
+    if (startupRead !== "done" || !enabled || (local && !ownsBoard())
+      || (local && session.scoped !== undefined && session.scoped !== localScope)) {
+      close();
+      return;
+    }
+    if (!host) return;
+    const changed = binding.current.api !== api || binding.current.transport !== transport || host.status !== "online";
+    const replaced = binding.current.connection !== connection;
+    binding.current = { api, transport, connection };
+    const retrying = phase === "unverified" || phase === "suspended";
+    if (session.scoped && ((changed && !session.account) || ((changed || replaced) && session.sent)
+      || (replaced && retrying && session.unidentifiedConnection))) {
+      if (session.sent) toast.show(words.uncertain);
+      dismiss();
+    } else if (session.scoped && session.account && (changed || replaced || phase === "suspended" || !visible)) {
+      session.carry = undefined;
+      if (visible && host.available) void load(undefined, false, true);
+      else dispatch({ type: "suspended" });
+    } else if (!replaced && !session.sent && visible && host.available) {
+      void load(undefined, session.scoped === undefined);
+    } else invalidate(retrying ? verificationFailed : undefined);
+  }
+  const latestRefresh = useRef(refresh);
+  useLayoutEffect(() => { latestRefresh.current = refresh; }, [refresh]);
+  useLayoutEffect(() => {
+    session.run ??= {};
+    latestRefresh.current();
+    return () => { session.run = undefined; };
+  }, [session, api, connection, transport, hostId, host?.status, host?.available, localScope, visible, enabled, startupRead]);
+  useLayoutEffect(() => () => { session.sent = undefined; }, [session]);
+
+  async function submit() {
+    if (disabled || !target || !active() || session.sent || session.prompt !== prompt) return;
+    let token = session.run;
+    dispatch({ type: "checking" });
+    try {
+      const { run, api, authorize } = begin();
+      token = run;
+      await authorize();
+      if (session.run !== run) return;
       const fresh = selection(await providers(api, target, authorize), choice);
+      if (session.run !== run) return;
       if (!fresh.valid || fresh.mode?.isUnattended !== selected.mode?.isUnattended || fresh.mode?.label !== selected.mode?.label) throw new Error();
       const current = (await workspaces(api, authorize, target)).find((item) => item.id === target.id);
-      if (!current || current.projectId !== target.projectId || current.workspaceDirectory !== target.workspaceDirectory
-        || current.name !== target.name || current.title !== target.title || current.gitRuntime?.currentBranch !== target.gitRuntime?.currentBranch) throw new Error();
-      await authorize();
-      if (generation.current !== run) return;
-      if (latestPrompt.current !== prompt) throw new Error();
+      if (session.run !== run) return;
+      if (session.prompt !== prompt || !current || current.projectId !== target.projectId
+        || current.workspaceDirectory !== target.workspaceDirectory || current.title !== target.title) throw new Error();
       const workspace = api.workspaces.ref(current);
-      if (workspace.id !== target.id || typeof workspace.agents?.create !== "function") throw new Error();
-      // Even a rejection can mean that the host started the agent but lost the reply.
-      const store = carry.current;
+      if (workspace.id !== target.id || ("hostId" in workspace && workspace.hostId !== hostId)
+        || typeof workspace.agents?.create !== "function" || onlineConnection(hostId) !== connection) throw new Error();
+      const store = session.carry;
       if (store?.read()) throw new Error();
       const attempt = store?.save(prompt) ?? { prompt };
-      sent.current = attempt;
-      setPhase("sent");
+      session.sent = attempt;
+      dispatch({ type: "sent" });
       const agent = await workspace.agents.create({
         config: {
           provider: `${choice.provider}/${choice.model}`,
@@ -265,19 +211,21 @@ export function QuickTask({ board, theme, host, close }: {
         prompt: prompt.trim(),
       });
       if (!agent?.id) throw new Error();
-      // Validation can expire while the SDK is sending. A later receipt still
-      // confirms this attempt, but cannot dismiss another dialog or a new draft.
+      // A late receipt can clear only its own attempt, never a later dialog.
       store?.clear(attempt);
-      if (sent.current === attempt && ownsBoard() && scoped === !canCarryAcrossConnections()) {
+      if (session.sent === attempt && (!local || (ownsBoard() && session.scoped === !canCarryAcrossConnections()))) {
         dismiss();
         toast.show(words.success, { variant: "success" });
       }
-    } catch {
-      if (generation.current === run) invalidate();
+    } catch (error) {
+      if (session.run !== token) return;
+      invalidate(error);
     }
   }
 
-  const message = phase === "stale" ? words.stale : phase === "uncertain" ? words.uncertain
+  const disconnectedDraft = phase === "stale" && connectionLost && !!prompt;
+  const message = disconnectedDraft ? words.connectionLost
+    : phase === "stale" || phase === "unverified" ? words.stale : phase === "uncertain" ? words.uncertain
     : phase === "ready" && !targets.length ? words.noWorkspace
     : phase === "ready" && target && !entries.length ? words.noModels : null;
   const options = (items: { id: string; label: string }[], label = words.choose) =>
@@ -286,11 +234,14 @@ export function QuickTask({ board, theme, host, close }: {
     <SettingsSelect testID={`quick-task-${name}`} label={words[name]} value={choice[name]} disabled={busy}
       options={options(items, name === "effort" ? words.default : words.choose)}
       onValueChange={(value) => {
-        if (busy || version !== generation.current) return;
-        generation.current++;
-        if (name === "provider") setChoice({ ...emptyChoice, provider: value });
-        else if (name === "model") setChoice({ ...choice, model: value, effort: "" });
-        else setChoice({ ...choice, [name]: value });
+        if (busy || !active()) return;
+        session.run = {};
+        if (name === "model" && target && session.carry && selected.provider?.models?.some((model) => model.id === value)) {
+          session.carry.memory.choices = {
+            workspace: target.id, directory: target.workspaceDirectory, project: target.projectId, provider: choice.provider, model: value,
+          };
+        }
+        dispatch({ type: "choice", name, value });
       }} />
   );
   const button = (name: string, label: string, onPress: () => void, off = false, primary = false) => (
@@ -299,37 +250,56 @@ export function QuickTask({ board, theme, host, close }: {
       <Text style={{ color: primary ? colors.accentForeground : colors.foreground, fontSize: F.base }}>{label}</Text>
     </Pressable>
   );
-  if (suspended) return (
-    <Modal title={words.title} open={visible} onOpenChange={(open) => { if (!open) dismiss(); }}>
-      <Modal.Content contentContainerStyle={{ padding: SHEET_EDGE }}>
-        <Text style={{ color: colors.foregroundMuted }}>{strings.loading}</Text>
-        {button("cancel", words.cancel, dismiss)}
-      </Modal.Content>
-    </Modal>
-  );
+  const keys = Platform.OS === "web" ? {
+    // RN Web intercepts keydown and forwards the full keyboard event only via onKeyPress.
+    onKeyPress(input: TextInputKeyPressEvent) {
+      const event = input as TextInputKeyPressEvent & React.KeyboardEvent<HTMLElement>;
+      if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey
+        || event.defaultPrevented || event.repeat || event.nativeEvent?.isComposing || event.nativeEvent?.keyCode === 229) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void submit();
+    },
+  } : {};
   return (
     <Modal title={words.title} open={visible} onOpenChange={(open) => { if (!open) dismiss(); }}>
       <Modal.Content contentContainerStyle={{ padding: SHEET_EDGE }}>
         <View {...pluginRoot} testID="quick-task-dialog" style={{ gap: 12, minWidth: 0 }}>
-          <Text style={{ color: colors.foregroundMuted, fontSize: F.base }}>{strings.host}: {host || hostId}</Text>
+          {hosts.length > 1 ? <SettingsSelect testID="quick-task-host" label={strings.host} value={hostId} disabled={busy || !!session.sent}
+            options={options(hosts.filter((h) => h.available).map((h) => ({ id: h.serverId, label: h.label })))}
+            onValueChange={(id) => {
+              if (!active() || busy || session.sent || id === hostId || !hosts.some((h) => h.available && h.serverId === id)) return;
+              session.run = undefined;
+              pick(id);
+            }} /> : <Text style={{ color: colors.foregroundMuted, fontSize: F.base }}>{strings.host}: {host?.label || hostId}</Text>}
           {!!targets.length && <SettingsSelect testID="quick-task-workspace" label={strings.workspace} value={target?.id ?? ""} disabled={busy}
-            options={options(targets.map((w) => ({ id: w.id, label: `${w.projectCustomName || w.projectDisplayName} / ${w.title || w.name} · ${w.workspaceDirectory}` })))}
-            onValueChange={(id) => { if (!busy && version === generation.current) void load(targets.find((w) => w.id === id)); }} />}
+            options={options(workspaceLabels(targets))}
+            onValueChange={(id) => { if (!busy && active()) void load(targets.find((w) => w.id === id)); }} />}
           {!!entries.length && select("provider", entries.map((p) => ({ id: p.provider, label: p.label || p.provider })))}
           {selected.provider && select("model", selected.provider.models ?? [])}
           {!!selected.model?.thinkingOptions?.length && select("effort", selected.model.thinkingOptions)}
           {!!selected.modes.length && select("mode", selected.modes)}
-          {phase === "loading" && <Text style={{ color: colors.foregroundMuted }}>{strings.loading}</Text>}
-          <TextInput testID="quick-task-prompt" accessibilityLabel={words.prompt} placeholder={words.prompt} multiline
-            placeholderTextColor={colors.foregroundMuted} editable={!busy && !sent.current} value={prompt}
-            onChangeText={(text) => { latestPrompt.current = text; setPrompt(text); }}
+          {host && (phase === "loading" || phase === "suspended") && <Text style={{ color: colors.foregroundMuted }}>{strings.loading}</Text>}
+          {/* Android disables text selection on a non-editable TextInput. */}
+          {host && phase !== "suspended" && phase !== "unverified" && (Platform.OS === "android" && disconnectedDraft
+            ? <Text selectable {...selectionColorProps()} testID="quick-task-prompt-copy" accessibilityLabel={words.prompt}
+                style={{ color: colors.foreground, fontSize: F.base }}>{prompt}</Text>
+            : <TextInput {...keys} testID="quick-task-prompt" accessibilityLabel={words.prompt} placeholder={words.prompt} multiline
+            placeholderTextColor={colors.foregroundMuted} editable={editable} value={prompt}
+            onChangeText={(text) => {
+              if (!editable || !active() || session.sent) return;
+              // The borrowed client can change before the board receives a host update.
+              if (session.unidentifiedConnection && session.unidentifiedConnection !== onlineConnection(hostId)) return invalidate();
+              session.prompt = text;
+              dispatch({ type: "prompt", prompt: text });
+            }}
             style={{ minHeight: 100, maxHeight: 240, textAlignVertical: "top", padding: 12, borderWidth: 1, borderRadius: 8,
-              borderColor: colors.border, color: colors.foreground, backgroundColor: colors.surface0, fontSize: Math.round(F.base * scale) }} />
+              borderColor: colors.border, color: colors.foreground, backgroundColor: colors.surface0, fontSize: Math.round(F.base * scale) }} />)}
           {message && <Text testID="quick-task-error" accessibilityRole="alert" style={{ color: colors.statusWarning }}>{message}</Text>}
           {phase === "sent" && <Text style={{ color: colors.foregroundMuted }}>{words.sending}</Text>}
           <View style={{ flexDirection: "row", gap: 8 }}>
-            {button("cancel", sent.current ? words.close : words.cancel, dismiss)}
-            {message && !sent.current ? button("reload", words.reload, () => void load()) :
+            {button("cancel", session.sent ? words.close : words.cancel, dismiss)}
+            {message && (!session.sent || phase === "unverified") ? button("reload", words.reload, () => { if (active()) void load(); }) :
               button("submit", busy ? words.pending : words.submit, submit, disabled, true)}
           </View>
         </View>

@@ -830,8 +830,11 @@ When a remote host is online and writable and the client supports cancellation, 
 When a host goes offline, its cards show the last known state.
 
 Owners can use **+ Quick task** (in the toolbar menu when space is tight) to start a new agent
-in a ready workspace on the host that opened the board. Choose the workspace, provider, model
-and mode if offered. Enter a prompt and select **Start task**.
+in a ready workspace. Quick task follows a single host filter. If the board shows several hosts,
+choose one first. Remote starts require host-targeted plugin RPC and Better Paseo on the target.
+The board remembers the workspace, provider and model for that connection when it can verify the
+owner. Always choose a mode if offered. Enter a prompt and select **Start task** or press
+Cmd+Enter (Ctrl+Enter off the Mac). Enter alone adds a line.
 The board submits once. Paseo may finish after reconnecting, so check the board before
 starting another task. Reopen **Quick task** to recover an unconfirmed prompt where available.
 On hosts with accounts, prompts do not survive a full reconnect.

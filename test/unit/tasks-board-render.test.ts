@@ -599,20 +599,350 @@ describe("quick task", () => {
     forgetCarried();
   });
 
-  async function open(compact = false, width = 1600) {
-    await act(async () => { renderer = TestRenderer.create(screen(compact)); });
+  async function open(compact = false, width = 1600, params: Record<string, string> = {}) {
+    await act(async () => { renderer = TestRenderer.create(screen(compact, params)); });
     layOut(width);
     expect(hostsById("quick-task-open")).toHaveLength(1);
     await press("open");
   }
 
-  async function draft() {
-    await open();
+  async function fill() {
     await choose("workspace", "target");
     await choose("provider", "example");
     await choose("model", "v1");
     type("  Check the build  ");
   }
+
+  async function draft() {
+    await open();
+    await fill();
+  }
+
+  function multi() {
+    const installation = local();
+    const remote = createFakePaseo({ workspaces: [workspace] }).paseo;
+    const create = vi.fn(async () => ({ id: "remote-task" }));
+    const ref = vi.fn(() => ({ id: "target", agents: { create } }));
+    const account = { id: "remote-owner", permissions: ["workspace.read", "workspace.write"] };
+    const access = { ...installation.access, scoped: true };
+    const read = vi.fn(async ({ cwd }: { cwd: string }) => ({ cwd, entries: [installation.provider] }));
+    const status = vi.fn(async () => ({ currentAccount: account }));
+    Object.assign(remote, { access: { status } });
+    Object.assign(remote.providers, { waitForReady: read });
+    Object.assign(remote.workspaces, { ref });
+    const connection = { current: remote };
+    const hosts = [installation.own, { serverId: "studio", label: "Studio", status: "online" }];
+    setHostsApiForTests({
+      useHosts: () => hosts,
+      getPaseoClient: (id) => id === "studio" ? connection.current : installation.connection(),
+    });
+    const verify = vi.fn(async (id: string) => id === "studio" ? access : { status: "invalid" });
+    host.remoteRpc = async (id, name) => name === "tasks.access" ? verify(id) : { entries: [] };
+    return { installation, connection, access, account, status, verify, read, ref, create };
+  }
+
+  it("distinguishes hosts with identical labels even when filtered to one", async () => {
+    const { installation } = multi();
+    installation.own.label = "Studio";
+    await open(true, 375);
+    expect(field("host").props.options.slice(1)).toEqual([
+      { value: "host-1", label: "Studio · host-1" }, { value: "studio", label: "Studio · studio" },
+    ]);
+    unmountBoard();
+    await open(true, 375, { host: "studio" });
+    expect(textOf(field("dialog"))).toContain("Studio · studio");
+  });
+
+  it("uses only the filtered host's grant and client, including on a phone", async () => {
+    const { installation, create, read, verify } = multi();
+    installation.access.access = "read";
+    await open(true, 375, { host: "studio" });
+    expect(textOf(field("dialog"))).toContain("Studio");
+    await fill();
+    await choose("mode", "ask");
+    await press("submit");
+    expect(verify).toHaveBeenCalledWith("studio");
+    expect(read).toHaveBeenCalledWith({ cwd: workspace.workspaceDirectory });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(installation.waitForReady).not.toHaveBeenCalled();
+    expect(installation.create).not.toHaveBeenCalled();
+  });
+
+  it.each(["access", "disabled", "connection", "filter", "ref", "account"])("revokes a remote launch on changed %s", async (change) => {
+    const { installation, connection, access, ref, create, account } = multi();
+    await open(false, 1600, { host: "studio" });
+    await fill();
+    await choose("mode", "ask");
+    const submit = field("submit").props.onPress;
+    if (change === "access") access.access = "write";
+    if (change === "disabled") access.values = { ...access.values, enabled: false };
+    if (change === "connection") connection.current = createFakePaseo({}).paseo;
+    if (change === "ref") ref.mockReturnValue(Object.assign(ref(), { hostId: "host-1" }));
+    if (change === "account") account.id = "different";
+    if (change === "filter") await act(async () => { renderer!.update(screen(false, { host: "host-1" })); });
+    await act(async () => { submit(); });
+    expect(create).not.toHaveBeenCalled();
+    expect(installation.create).not.toHaveBeenCalled();
+    if (change === "filter" || change === "account") expect(hostsById("quick-task-prompt")).toHaveLength(0);
+  });
+
+  it.each(["missing host", "missing RPC"])("never falls back to local for a remote-only filter: %s", async (change) => {
+    const installation = change === "missing host" ? local() : multi().installation;
+    host.remoteRpc = null;
+    await act(async () => { renderer = TestRenderer.create(screen(false, { host: "studio" })); });
+    layOut(1600);
+    expect(hostsById("quick-task-open")).toHaveLength(0);
+    expect(installation.list).not.toHaveBeenCalled();
+  });
+
+  it("isolates pending remote prompts by target and account even on a legacy installation", async () => {
+    const { account, create } = multi();
+    create.mockRejectedValueOnce(new Error("lost reply"));
+    await open();
+    await choose("host", "studio");
+    await fill();
+    await choose("mode", "ask");
+    await press("submit");
+    unmountBoard();
+    await open(false, 1600, { host: "host-1" });
+    expect(field("prompt").props.value).toBe("");
+    expect(field("workspace").props.value).toBe("");
+    unmountBoard();
+    await open(false, 1600, { host: "studio" });
+    expect(field("prompt").props.value).toBe("  Check the build  ");
+    expect(field("submit").props.disabled).toBe(true);
+    unmountBoard();
+    account.id = "new";
+    await open(false, 1600, { host: "studio" });
+    expect(field("prompt").props.value).toBe("");
+    expect(field("workspace").props.value).toBe("");
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not accept input before the first owner grant, but keeps typing enabled across workspace reads", async () => {
+    const { access, waitForReady, provider } = local(true);
+    let reject!: () => void;
+    host.rpc = (name) => name === "tasks.access"
+      ? new Promise((_, fail) => { reject = () => fail(new Error("offline")); })
+      : Promise.resolve({ entries: [] });
+    await open();
+    expect(hostsById("quick-task-prompt").filter((node) => node.props.editable !== false)).toHaveLength(0);
+    await act(async () => { reject(); });
+    expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    host.rpc = async (name) => name === "tasks.access" ? access : { entries: [] };
+    await press("reload");
+    type("first");
+    let finish!: () => void;
+    waitForReady.mockImplementationOnce(({ cwd }) => new Promise((resolve) => {
+      finish = () => resolve({ cwd, entries: [provider] });
+    }));
+    await choose("workspace", "target");
+    expect(field("prompt").props.editable).toBe(true);
+    expect(field("prompt").props.value).toBe("first");
+    type("still typing");
+    await act(async () => { finish(); });
+    expect(field("prompt").props.value).toBe("still typing");
+  });
+
+  it.each(["same", "connection", "scope", "identity API", "role"])("only retries an unidentified local draft in its verified session: %s", async (next) => {
+    const { api, access, create, connection } = local(true);
+    await draft();
+    await choose("mode", "ask");
+    const submit = field("submit").props.onPress;
+    host.rpc = async (name) => {
+      if (name === "tasks.access") throw new Error("offline");
+      return { entries: [] };
+    };
+    await press("submit");
+    expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    await press("reload");
+    expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    if (next === "scope") access.scoped = false;
+    if (next === "role") access.access = "write";
+    if (next === "identity API") Object.assign(api, { access: { status: async () => ({ currentAccount: { id: "new" } }) } });
+    if (next === "connection") connection.mockReturnValue(createFakePaseo({}).paseo);
+    host.rpc = async (name) => name === "tasks.access" ? access : { entries: [] };
+    await press("reload");
+    if (next === "same") {
+      expect(field("prompt").props.value).toBe("  Check the build  ");
+      expect(field("submit").props.disabled).toBe(true);
+    } else expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    await act(async () => { submit(); });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each(["RPC", "status", "missing identity API"])("offers a safe retry on first open after unavailable remote %s", async (failure) => {
+    const { verify, status, connection, create } = multi();
+    if (failure === "RPC") verify.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => { renderer = TestRenderer.create(screen(false, { host: "studio" })); });
+    layOut(1600);
+    // Let the board's own account check finish before failing the dialog's verification.
+    if (failure === "status") status.mockRejectedValueOnce(new Error("offline"));
+    if (failure === "missing identity API") Object.assign(connection.current, { access: undefined });
+    await press("open");
+    expect(hostsById("quick-task-dialog")).toHaveLength(1);
+    expect(textOf(field("error"))).toContain("verify");
+    expect(hostsById("quick-task-workspace")).toHaveLength(0);
+    expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    Object.assign(connection.current, { access: { status } });
+    await press("reload");
+    expect(field("workspace").props.value).toBe("");
+    expect(field("prompt").props.value).toBe("");
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each(["RPC", "status", "sync status", "different owner"])("hides the draft until the same owner is verified after a failed check: %s", async (failure) => {
+    const { verify, status, account, create } = multi();
+    await open(false, 1600, { host: "studio" });
+    await fill();
+    await choose("mode", "ask");
+    if (failure === "RPC") verify.mockRejectedValueOnce(new Error("offline"));
+    else if (failure === "sync status") status.mockImplementationOnce(() => { throw new Error("offline"); });
+    else status.mockRejectedValueOnce(new Error("offline"));
+    await press("submit");
+    expect(hostsById("quick-task-dialog")).toHaveLength(1);
+    expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    expect(textOf(field("error"))).toContain("verify");
+    if (failure === "different owner") account.id = "other";
+    let finish!: () => void;
+    status.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ currentAccount: account }); }));
+    await press("reload");
+    expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    await act(async () => { finish(); });
+    if (failure === "different owner") {
+      expect(hostsById("quick-task-prompt")).toHaveLength(0);
+      expect(hostsById("quick-task-dialog")).toHaveLength(0);
+    } else {
+      expect(field("prompt").props.value).toBe("  Check the build  ");
+      expect(field("submit").props.disabled).toBe(true);
+    }
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("recovers a locked unconfirmed prompt after retrying unavailable access on open", async () => {
+    const { create, verify } = multi();
+    create.mockRejectedValueOnce(new Error("reply lost"));
+    await open(false, 1600, { host: "studio" });
+    await fill();
+    await choose("mode", "ask");
+    await press("submit");
+    unmountBoard();
+    verify.mockRejectedValueOnce(new Error("offline"));
+    await open(false, 1600, { host: "studio" });
+    expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    await press("reload");
+    expect(field("prompt").props.value).toBe("  Check the build  ");
+    expect(textOf(field("error"))).toContain("after reconnecting");
+    expect(field("submit").props.disabled).toBe(true);
+    await press("submit");
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks once per read boundary, including every page and the final pre-create grant", async () => {
+    const { access, list, waitForReady, create } = local(true);
+    const grants: string[] = [];
+    host.rpc = async (name) => {
+      if (name !== "tasks.access") return { entries: [] };
+      grants.push(`${list.mock.calls.length}/${waitForReady.mock.calls.length}`);
+      return access;
+    };
+    await open();
+    expect(grants).toEqual(["0/0", "1/0", "2/0"]);
+    await fill();
+    expect(grants.slice(3)).toEqual(["2/0", "2/1"]);
+    await choose("mode", "ask");
+    await press("submit");
+    expect(grants.slice(5)).toEqual(["2/1", "2/2", "3/2", "4/2"]);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows a branch-only switch, remembers validated choices but not permissions or effort", async () => {
+    const { create, list, provider } = local();
+    await draft();
+    await choose("mode", "ask");
+    await choose("effort", "high");
+    list.mockResolvedValue({ entries: [{ ...workspace, name: "next", gitRuntime: { ...workspace.gitRuntime!, currentBranch: "next" } }],
+      pageInfo: { hasMore: false, nextCursor: null } });
+    await press("submit");
+    expect(create).toHaveBeenCalledTimes(1);
+    await press("open");
+    expect(field("workspace").props.value).toBe("target");
+    expect(field("provider").props.value).toBe("example");
+    expect(field("model").props.value).toBe("v1");
+    expect(field("mode").props.value).toBe("");
+    expect(field("effort").props.value).toBe("");
+    await press("cancel");
+    provider.models[0]!.id = "v2";
+    await press("open");
+    expect(field("model").props.value).toBe("");
+  });
+
+  it("keeps labels short and disambiguates identical workspace names and paths", async () => {
+    const { list } = local();
+    list.mockResolvedValue({ entries: [workspace, { ...workspace, id: "copy" }, makeWorkspace({ id: "short" })],
+      pageInfo: { hasMore: false, nextCursor: null } });
+    await open(true, 375);
+    const labels = field("workspace").props.options.map((o: { label: string }) => o.label);
+    expect(new Set(labels).size).toBe(4);
+    expect(labels[3]).toBe("project-short / main");
+    expect(labels[1]).toContain("target");
+    expect(labels[2]).toContain("copy");
+  });
+
+  it("prefers the shortest distinctive directory suffix over opaque workspace IDs", async () => {
+    const { list } = local();
+    list.mockResolvedValue({ entries: ["/work/one/feature", "/work/two/feature", "C:\\work\\other"].map((workspaceDirectory, index) =>
+      ({ ...workspace, projectDisplayName: "Project", id: `opaque-${index}`, workspaceDirectory })),
+      pageInfo: { hasMore: false, nextCursor: null } });
+    await open(true, 375);
+    expect(field("workspace").props.options.slice(1).map((o: { label: string }) => o.label)).toEqual([
+      "Project / main · one/feature", "Project / main · two/feature", "Project / main · other",
+    ]);
+  });
+
+  it("remembers a validated remote selection after cancel but not across a connection change", async () => {
+    const { connection } = multi();
+    await open(false, 1600, { host: "studio" });
+    await fill();
+    await choose("mode", "auto");
+    await press("cancel");
+    await press("open");
+    expect(field("workspace").props.value).toBe("target");
+    expect(field("model").props.value).toBe("v1");
+    expect(field("mode").props.value).toBe("");
+    expect(field("prompt").props.value).toBe("");
+    await press("cancel");
+    connection.current = { ...connection.current };
+    await press("open");
+    expect(field("workspace").props.value).toBe("");
+  });
+
+  it.each(["ctrlKey", "metaKey"])("starts with %s + Enter only, leaving Enter and composition alone", async (modifier) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const { create } = local();
+    await draft();
+    await choose("mode", "ask");
+    // RN Web owns keydown, stops propagation and forwards the web event to onKeyPress.
+    const prompt = field("prompt").props;
+    expect(prompt.multiline).toBe(true);
+    const event = { key: "Enter", nativeEvent: { key: "Enter" }, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    const send = (props = {}) => {
+      const e = { ...event, ...props };
+      e.stopPropagation();
+      prompt.onKeyPress?.(e);
+    };
+    await act(async () => {
+      send();
+      send({ [modifier]: true, repeat: true });
+      send({ [modifier]: true, nativeEvent: { ...event.nativeEvent, isComposing: true } });
+      send({ [modifier]: true, nativeEvent: { ...event.nativeEvent, keyCode: 229 } });
+    });
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    await act(async () => { send({ [modifier]: true }); });
+    expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
 
   it("uses the chosen ready workspace and explicit mode for one create, even on a double press", async () => {
     const api = local();
@@ -636,7 +966,7 @@ describe("quick task", () => {
     expect(openAgent).not.toHaveBeenCalled();
   });
 
-  it("uses only the installation on a merged board and omits unsupported controls", async () => {
+  it("requires a target on a merged board and omits unsupported controls", async () => {
     const { api, create } = local(true);
     const remote = createFakePaseo({});
     const read = vi.fn();
@@ -651,7 +981,12 @@ describe("quick task", () => {
       provider: "example", enabled: true, status: "ready", modes: [],
       models: [{ provider: "example", id: "v1", label: "One", thinkingOptions: [] }],
     }] }));
-    await draft();
+    await open();
+    expect(field("host").props.value).toBe("");
+    expect(hostsById("quick-task-workspace")).toHaveLength(0);
+    expect(api.workspaces.list).not.toHaveBeenCalled();
+    await choose("host", "host-1");
+    await fill();
     expect(hostsById("quick-task-mode")).toHaveLength(0);
     await press("submit");
     expect(create.mock.calls).toEqual([[{ config: { provider: "example/v1" }, prompt: "Check the build" }]]);
@@ -708,6 +1043,7 @@ describe("quick task", () => {
     const { api, access, connection, provider, list, create } = local(true);
     await draft();
     await choose("mode", "ask");
+    const edit = field("prompt").props.onChangeText;
     if (change === "workspace") list.mockResolvedValue({ entries: [{ ...workspace, setupStatus: "failed" }], pageInfo: { hasMore: false, nextCursor: null } });
     if (change === "provider") provider.enabled = false;
     if (change === "mode") provider.modes = [];
@@ -719,6 +1055,53 @@ describe("quick task", () => {
     expect(field("prompt").props.value).toBe("  Check the build  ");
     expect(hostsById("quick-task-workspace")).toHaveLength(0);
     expect(hostsById("quick-task-reload")).toHaveLength(1);
+    if (change === "connection") {
+      expect(field("prompt").props.editable).toBe(false);
+      expect(textOf(field("error"))).toContain("Copy your prompt");
+      expect(textOf(field("error"))).toContain("discard");
+      act(() => edit("captured edit"));
+      type("read-only edit");
+      expect(field("prompt").props.value).toBe("  Check the build  ");
+      await press("reload");
+      expect(hostsById("quick-task-dialog")).toHaveLength(0);
+      await press("open");
+      expect(field("prompt").props.value).toBe("");
+      expect(create).not.toHaveBeenCalled();
+    }
+  });
+
+  it("keeps a disconnected Android draft selectable without allowing edits or carrying it across Reload", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "android";
+    const { connection, create } = local(true);
+    await draft();
+    await choose("mode", "ask");
+    const edit = field("prompt").props.onChangeText;
+    connection.mockReturnValue(createFakePaseo({}).paseo);
+    await press("submit");
+    expect(hostsById("quick-task-prompt")).toHaveLength(0);
+    expect(field("prompt-copy").props.selectable).toBe(true);
+    expect(field("prompt-copy").props.accessibilityLabel).toBe("Prompt");
+    expect(textOf(field("error"))).toContain("Copy your prompt");
+    act(() => edit("captured edit"));
+    expect(textOf(field("prompt-copy"))).toBe("  Check the build  ");
+    await press("reload");
+    expect(hostsById("quick-task-dialog")).toHaveLength(0);
+    await press("open");
+    expect(hostsById("quick-task-prompt-copy")).toHaveLength(0);
+    expect(field("prompt").props.value).toBe("");
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a captured edit when an unidentified connection changes before the next render", async () => {
+    const { connection, create } = local(true);
+    await draft();
+    const edit = field("prompt").props.onChangeText;
+    connection.mockReturnValue(createFakePaseo({}).paseo);
+    act(() => edit("new text on the wrong connection"));
+    expect(field("prompt").props.value).toBe("  Check the build  ");
+    expect(field("prompt").props.editable).toBe(false);
+    expect(textOf(field("error"))).toContain("Copy your prompt");
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("ignores late provider results and a submit captured before a workspace change", async () => {

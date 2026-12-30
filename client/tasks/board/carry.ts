@@ -1,4 +1,4 @@
-import { canCarryAcrossConnections, ownsBoard } from "./access";
+import { canCarryAcrossConnections } from "./access";
 import { useEffect, useMemo } from "react";
 import { tasksSettingsSchema, type TasksSettings } from "../../../shared/tasks-settings";
 import type { TasksHandle, TasksOptions, TasksSnapshot } from "../data";
@@ -31,27 +31,42 @@ interface HostCarry {
   settings?: unknown;
   session?: unknown;
   board?: { key: string; shape: string; data: CarriedBoard };
-  launch?: { prompt: string; owner?: LaunchOwner };
+  launch?: { prompt: string };
 }
 
 // Never put account identities, clients or their prompts in the shared runtime.
+interface LaunchMemory {
+  owner: LaunchOwner;
+  launch?: { prompt: string };
+  choices?: { workspace: string; directory: string; project: string; provider: string; model: string };
+}
+
 interface LaunchOwner {
-  id: string;
+  id?: string;
   api: object;
   connection: object;
   transport: string;
 }
 
 /** Call only after a fresh owner check. Match the attempt by identity, not prompt text. */
-export function quickTaskCarry(hostId: string, owner?: LaunchOwner) {
-  if (!ownsBoard() || canCarryAcrossConnections() !== !owner) return;
-  const entry = carried(hostId);
-  const previous = entry.launch?.owner;
-  if (previous?.id !== owner?.id || previous?.api !== owner?.api
-    || previous?.connection !== owner?.connection || previous?.transport !== owner?.transport) delete entry.launch;
+export function quickTaskCarry(hostId: string, scoped: boolean, owner: LaunchOwner) {
+  if (scoped && !owner.id) {
+    launchMemory.delete(hostId);
+    return;
+  }
+  // Only legacy prompts cross reconnects. Never infer the target's scope from the installation.
+  let memory = launchMemory.get(hostId);
+  const previous = memory?.owner;
+  if (!memory || !previous || previous.id !== owner.id || previous.api !== owner.api
+    || previous.connection !== owner.connection || previous.transport !== owner.transport) {
+    memory = { owner };
+    launchMemory.set(hostId, memory);
+  }
+  const entry = scoped ? memory : carried(hostId, runtimeHosts());
   return {
+    memory,
     read: () => typeof entry.launch?.prompt === "string" ? entry.launch : undefined,
-    save: (prompt: string) => entry.launch = owner ? { prompt, owner } : { prompt },
+    save: (prompt: string) => entry.launch = { prompt },
     clear(attempt: { prompt: string }) {
       if (entry.launch === attempt) delete entry.launch;
     },
@@ -59,8 +74,11 @@ export function quickTaskCarry(hostId: string, owner?: LaunchOwner) {
 }
 
 const connectionCarry = new Map<string, HostCarry>();
+const launchMemory = new Map<string, LaunchMemory>();
 function hosts(): Map<string, HostCarry> {
-  if (!canCarryAcrossConnections()) return connectionCarry;
+  return canCarryAcrossConnections() ? runtimeHosts() : connectionCarry;
+}
+function runtimeHosts(): Map<string, HostCarry> {
   const holder = globalThis as Record<string, unknown>;
   const existing = holder[CARRY];
   if (existing instanceof Map) return existing as Map<string, HostCarry>;
@@ -69,8 +87,7 @@ function hosts(): Map<string, HostCarry> {
   return created;
 }
 
-function carried(hostId: string): HostCarry {
-  const all = hosts();
+function carried(hostId: string, all = hosts()): HostCarry {
   let entry = all.get(hostId);
   if (!entry) {
     entry = {};
@@ -81,6 +98,7 @@ function carried(hostId: string): HostCarry {
 
 export function clearConnectionCarry(): void {
   connectionCarry.clear();
+  launchMemory.clear();
 }
 
 /** Tests only: what every host carries, gone. */

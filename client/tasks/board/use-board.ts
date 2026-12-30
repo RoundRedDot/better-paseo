@@ -95,7 +95,7 @@ export interface BoardController {
    * first, once Paseo lends the board another host; none with one host (the
    * filter hides). `merged`: cards of more than one host are on the board.
    */
-  hosts: { options: readonly HostOption[]; merged: boolean };
+  hosts: { options: readonly HostOption[]; merged: boolean; requested?: readonly string[] };
   /** The host's client, for what the details read on demand (a task's first prompt). */
   paseo: PaseoApi;
   /** The lanes after the filter bar and search. */
@@ -716,7 +716,9 @@ export function useBoard(
       ...configuredHosts.filter((host) => host.serverId !== hostId).map((host) => option(host.serverId, host.label, host, false)),
     ];
   }, [hostFilterShown, configuredHosts, hostId, props.host.label, rawParams.hosts, hostBadges, allHosts.offBoard]);
-  const hostsControl = useMemo(() => ({ options: hostOptions, merged: allHosts.merged }), [hostOptions, allHosts.merged]);
+  // A launch must not interpret a temporarily missing host as a request for the installation.
+  const hostsControl = useMemo(() => ({ options: hostOptions, merged: allHosts.merged, requested: rawParams.hosts }),
+    [hostOptions, allHosts.merged, rawParams.hosts]);
   const setAutoCollapseEmptyLanes = useCallback((on: boolean) => {
     void updateDevice({ autoCollapseEmptyLanes: on }).catch(() => latest.current.toast.error(latest.current.strings.emptyLanes.saveFailed));
   }, [updateDevice]);
