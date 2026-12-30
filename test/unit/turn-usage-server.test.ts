@@ -13,12 +13,13 @@ let dir = "";
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), "turn-usage-")); });
 afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
 
-function register(lastUsage: () => unknown) {
+function register(lastUsage: () => unknown, providers: Record<string, unknown> = {}) {
   const ledger = createTurnUsageLedger(dir);
   let ended: TurnEnded | null = null;
   let started: TurnStarted | null = null;
   const handlers = new Map<string, (input: unknown, context: unknown) => Promise<unknown>>();
   const server = {
+    paseo: { config: { get: async () => ({ config: { providers } }) } },
     addHook(name: string, handler: TurnEnded & TurnStarted) {
       if (name === "agent.turn.after") ended = handler;
       if (name === "agent.turn.before") started = handler;
@@ -283,6 +284,18 @@ describe("turn errors", () => {
       { agentId: "agent-a", startedAt: 2000, endedAt: 2500, error: limit },
       { agentId: "agent-b", endedAt: 3000, error: "You've hit your usage limit." },
     ]);
+  });
+
+  it("recognizes a named Claude limit at turn end and when recovering a cold turn", async () => {
+    const server = register(() => ({ inputTokens: 0, outputTokens: 0 }), { work: { extends: "claude" } });
+    await server.end("active", "completed", 1000, "agent-a", { provider: "work", timeline: [reply(limit)] });
+    expect((await server.last(["agent-a"])).turns[0]).toMatchObject({ error: limit });
+    await server.end("cold", "completed", 2000, "agent-b", { provider: "work" });
+    const snapshot = (supportsStreaming: boolean) => ({ agent: { provider: "work", status: "idle", capabilities: { supportsStreaming } } });
+    server.refresh.mockResolvedValueOnce(snapshot(false)).mockResolvedValueOnce(snapshot(true));
+    server.refetch.mockResolvedValue({ entries: [{ turnId: "cold", item: reply(limit) }], error: null });
+    expect((await server.last(["agent-b"])).turns[0]).toMatchObject({ claudeInstance: true });
+    expect((await server.last(["agent-b"])).turns[0]).toMatchObject({ error: limit });
   });
 
   it("reads the ended turn from the timeline when the host sends an empty timeline", async () => {

@@ -33,6 +33,7 @@ export const recordedTurnSchema = z.object({
   endedAt: z.number(),
   /** Absent when the turn reported no new figure. */
   usage: turnUsageSchema.optional(),
+  claudeInstance: z.boolean().optional(),
   /** Model active when this turn ran, captured at turn start or end. */
   model: z.string().optional(),
   /** Thinking level active when this turn ran; null means model default. */
@@ -73,6 +74,8 @@ export const lastTurnSchema = z.object({
   endedAt: z.number(),
   /** Token counts from this turn. Earlier turns are never used here. */
   tokens: turnTokensSchema.optional(),
+  /** Named Claude instances need the same cold timeline retry as Claude. */
+  claudeInstance: z.boolean().optional(),
   /** The recorded turn's `error`. */
   error: z.string().optional(),
   /**

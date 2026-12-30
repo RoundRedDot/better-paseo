@@ -114,7 +114,7 @@ describe("Tasks chunk timing, registrations", () => {
 
   it("warms the board from the Command Center item once the chunk is here, without asking again", async () => {
     const prefetchBoardFromCommand = vi.fn();
-    source.chunk = { prefetchBoardFromCommand, startTasksData: () => () => {}, releaseBoardPrefetch: () => {} };
+    source.chunk = { prefetchBoardFromCommand, resetTaskStores: () => {}, startTasksData: () => () => {}, releaseBoardPrefetch: () => {} };
     const registered = plugin(true);
     const cleanup = contributeTasks(registered.value as never);
     await flush();

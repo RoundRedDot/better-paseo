@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { resolveSessionHome } from "../session-home";
 import type { PaseoApi } from "../paseo-types";
 import type { ProviderSubagent } from "../../shared/tasks-rpc";
 import { CodexFactsFailure, createCodexThreadReader, unref, type CodexLaunch, type CodexThreadReader } from "./codex-thread-reader";
@@ -57,6 +58,11 @@ export function resolveCodexLaunch(provider: string, providers: Record<string, u
   const base = (provider === CODEX ? {} : providers[CODEX] ?? {}) as { command?: unknown; env?: unknown };
   const command = argv(entry.command) ?? argv(base.command) ?? [CODEX];
   const overlay = { ...strings(base.env), ...strings(entry.env) };
+  if ("instanceSettings" in entry) {
+    const home = resolveSessionHome(provider, providers, { paseoHome: baseEnv.PASEO_HOME, codexDir: baseEnv.CODEX_HOME });
+    if (!home) return null;
+    overlay.CODEX_HOME = home.dir;
+  }
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries({ ...baseEnv, ...overlay })) if (typeof value === "string") env[key] = value;
   for (const key of STRIPPED_ENV) delete env[key];

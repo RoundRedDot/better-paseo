@@ -496,9 +496,13 @@ describe("Tasks registrations, opt-in", () => {
     access = "write";
     await act(async () => notify());
     expect(board().callbacks.onArchive).toBeTypeOf("function");
+    const release = fake.holdSnapshotAnswers();
     access = "read";
     await act(async () => notify());
     expect(board().callbacks.onArchive).toBeUndefined();
+    expect(board().tasks.byId.size).toBe(0);
+    await act(async () => release());
+    expect(board().tasks.byId.size).toBe(1);
     enabled = false;
     await act(async () => notify());
     expect(plugin.kinds()).toEqual(["screen"]);
@@ -541,10 +545,21 @@ describe("Tasks registrations, opt-in", () => {
     await mount(screen());
     expect(textOf(renderer!.root)).toContain("1 task");
     await act(() => revoke());
-    plugin.value.rpc.mockReturnValueOnce(new Promise(() => {}));
+    expect(fake.openSubscriptions()).toBe(0);
+    fake.removeAgent("a1");
+    const release = fake.holdSnapshotAnswers();
+    let grant!: () => void;
+    plugin.value.rpc.mockReturnValueOnce(new Promise((resolve) => {
+      grant = () => resolve({ status: "ready", scoped: true, access: "read", values: { enabled: true } });
+    }));
     const retry = renderer!.root.find((node) => (node.type as unknown) === "Pressable" && textOf(node) === "Retry");
     await act(async () => retry.props.onPress());
     expect(renderer!.root.findAllByType(DesktopBoard)).toHaveLength(0);
+    await act(async () => grant());
+    const visible = () => renderer!.root.findByType(DesktopBoard).props.board.tasks.byId.has("a1");
+    expect(visible()).toBe(false);
+    await act(async () => release());
+    expect(visible()).toBe(false);
     await act(() => stop());
   });
 
@@ -560,6 +575,27 @@ describe("Tasks registrations, opt-in", () => {
     await act(async () => retry.props.onPress());
     expect(renderer!.root.findByType(DesktopBoard).props.board.callbacks.onArchive).toBeUndefined();
     await act(() => stop());
+  });
+
+  it("rechecks access immediately after each separate settings recovery", async () => {
+    const plugin = client(async () => ({ status: "ready", scoped: true, access: "read", values: { enabled: true } }));
+    let revoke!: () => void;
+    const stop = contributeTasks({ ...plugin.value, subscribe: (_contract: unknown, _input: unknown, _listener: unknown, options: { onClosed(): void }) => {
+      revoke = options.onClosed;
+      return Object.assign(vi.fn(), { ready: Promise.resolve() });
+    } } as never);
+    try {
+      await flush();
+      for (let i = 0; i < 2; i++) {
+        revoke();
+        expect(plugin.kinds()).not.toContain("sidebar");
+        setTasksEnabled(true);
+        await flush();
+        expect(plugin.kinds()).toContain("sidebar");
+      }
+    } finally {
+      stop();
+    }
   });
 
   it("restores access after a failed startup when the settings reader enables the board", async () => {

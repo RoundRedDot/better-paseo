@@ -18,6 +18,7 @@ import { startHostAppearanceSync } from "../board/host-appearance-sync";
  * the client evaluates it (`chunk/remote.ts`), so the board's code stays out
  * of the catalog the app downloads on every reconnect.
  */
+export { resetTaskStores };
 export { TasksBoardScreen } from "../board/board-screen";
 export { TasksSidebarEntry } from "../board/sidebar-entry";
 export { prefetchBoardFromCommand, releaseBoardPrefetch } from "../board/prefetch";

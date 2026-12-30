@@ -396,7 +396,7 @@ export function registerTasksServer(
   subagents: SubagentWatch = createSubagentWatch(),
   host: HostDaemonAccess = hostDaemon,
   reads = createStopMarks(readMarksPath()),
-  tokens: SessionTokenReader = createSessionTokenReader(sessionHomes(server)),
+  tokens: SessionTokenReader = createSessionTokenReader(sessionHomes(server, 5_000)),
   parentOrigins: ParentOriginWatch = createParentOriginWatch(),
   unreads = createStopMarks(unreadMarksPath()),
   subagentMarksOrLegacyReads?: SubagentMarksStore | ReturnType<typeof createStopMarks>,

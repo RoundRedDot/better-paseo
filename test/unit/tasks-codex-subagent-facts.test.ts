@@ -131,6 +131,19 @@ describe("Codex launch for a parent's provider", () => {
     expect(keys.join()).not.toContain("secret");
   });
 
+  it("isolates app servers by instance home even with the same base command", () => {
+    const providers = {
+      codex: { env: { CODEX_HOME: "/base" } },
+      one: { extends: "codex", instanceSettings: { codexHome: { mode: "managed" } } },
+      two: { extends: "codex", instanceSettings: { codexHome: { mode: "custom", path: "/two" } } },
+    };
+    const one = resolveCodexLaunch("one", providers, { PASEO_HOME: "/data" })!;
+    const two = resolveCodexLaunch("two", providers, {})!;
+    expect(one.env.CODEX_HOME).toBe("/data/providers/one");
+    expect(two.env.CODEX_HOME).toBe("/two");
+    expect(one.key).not.toBe(two.key);
+  });
+
   it("is null for any provider that is not Codex", () => {
     expect(resolveCodexLaunch("claude", {}, {})).toBeNull();
     expect(resolveCodexLaunch("acp-thing", { "acp-thing": { extends: "acp", command: ["x"] } }, {})).toBeNull();

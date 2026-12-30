@@ -1,6 +1,7 @@
 import type { BigIntStats } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import { sessionHome, type SessionHomes } from "./session-home";
 import { findCodexRollout, type SessionAgent } from "./tasks/session-tokens";
 import type { PaseoAgentTimelineHandle } from "./paseo-types";
 
@@ -165,10 +166,12 @@ function readOutputRow(
  * When that gallery repeats with different bytes, require a unique event
  * near the reply time. Paseo timestamps receipt, slightly after ImageView.
  */
-export async function readCodexImage(agent: SessionAgent, target: string, mime: string, limit: number, imageBatch?: readonly string[], imageReplyAt?: number, timeline?: PaseoAgentTimelineHandle): Promise<Buffer | null> {
+export async function readCodexImage(agent: SessionAgent, target: string, mime: string, limit: number, imageBatch?: readonly string[], imageReplyAt?: number, timeline?: PaseoAgentTimelineHandle, homes: SessionHomes = {}): Promise<Buffer | null> {
   const session = agent.persistence?.sessionId;
-  if (agent.provider !== "codex" || !session) return null;
-  const rollout = await findCodexRollout(agent.createdAt, session, { includeArchived: true });
+  if (!session) return null;
+  const location = await sessionHome(agent.provider, homes);
+  if (location?.family !== "codex") return null;
+  const rollout = await findCodexRollout(agent.createdAt, session, { includeArchived: true, codexDir: location.dir });
   if (!rollout) return null;
   const url = pathToFileURL(target).href;
   for (let attempt = 0; attempt < 2; attempt++) {

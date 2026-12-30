@@ -32,6 +32,7 @@ export function dismissRelease(hostId: string, build: number) {
 
 export function usePendingRelease(hostId: string) {
   return useSyncExternalStore(subscribe, () => {
+    if (!ownsBoard()) return undefined;
     const update = updates.get(hostId);
     return update && update.build !== dismissed.get(hostId) ? update : undefined;
   }, () => undefined);
@@ -49,7 +50,7 @@ export function recordPluginUpdate(hostId: string, state: UpdateCheckState) {
 }
 
 export function useKnownPluginUpdate(hostId: string) {
-  return useSyncExternalStore(subscribe, () => updates.has(hostId), () => false);
+  return useSyncExternalStore(subscribe, () => ownsBoard() && updates.has(hostId), () => false);
 }
 
 /** Only the desktop board polls for plugin updates. */

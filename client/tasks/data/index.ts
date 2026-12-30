@@ -644,6 +644,7 @@ interface ColdTurn {
 }
 
 interface TurnError {
+  claudeInstance?: boolean;
   endedAt: number;
   message: string;
 }
@@ -1111,7 +1112,8 @@ export function withTurnError(card: TaskCard, turnError: TurnError | undefined):
   if (!turnError || card.status === "failed" || (card.lane !== "done" && card.lane !== "review")) return card;
   const prompted = card.timing.lastUserMessageAt ? Date.parse(card.timing.lastUserMessageAt) : Number.NaN;
   if (turnError.endedAt < prompted) return card;
-  return { ...card, lane: "review", status: "failed", error: turnError.message };
+  return { ...card, lane: "review", status: "failed", error: turnError.message,
+    ...(turnError.claudeInstance ? { errorProvider: "claude" } : {}) };
 }
 
 /**
@@ -3661,7 +3663,7 @@ function createStore(api: PaseoApi): TaskStore {
       const backfills = new Map<string, ColdTurn>();
       const coldAgents = new Set(batch.filter((id) => {
         const agent = entries.get(id)?.agent;
-        if (agent?.provider !== "claude" && agent?.provider !== "antigravity") return false;
+        if (!agent) return false;
         if (!canAutoReadTimeline(agent)) return true;
         const coldTurn = coldTurns.get(id);
         if (coldTurn && !coldTurn.attempted) {
@@ -3698,15 +3700,16 @@ function createStore(api: PaseoApi): TaskStore {
             // Antigravity can stop at the limit with any usage, including none.
             const mayNeedTail = !turn.error && (agent?.provider === "antigravity" ||
               (turn.tokens?.inputTokens === 0 && turn.tokens.outputTokens === 0));
-            const coldRead = coldAgents.has(turn.agentId) && mayNeedTail;
+            const readsTail = agent?.provider === "claude" || agent?.provider === "antigravity" || turn.claudeInstance;
+            const coldRead = readsTail && coldAgents.has(turn.agentId) && mayNeedTail;
             const backfill = backfills.get(turn.agentId);
             const unconfirmed = mayNeedTail && backfill?.endedAt === turn.endedAt;
             if (unconfirmed) retryBackfill(turn.agentId, backfill, true);
             const errorChanged = turn.error
-              ? knownError?.message !== turn.error || knownError.endedAt !== turn.endedAt
+              ? knownError?.message !== turn.error || knownError.endedAt !== turn.endedAt || knownError.claudeInstance !== turn.claudeInstance
               : knownError !== undefined && (knownError.endedAt < turn.endedAt || !coldRead && !unconfirmed && knownError.endedAt === turn.endedAt);
             if (errorChanged) {
-              if (turn.error) turnErrors.set(turn.agentId, { endedAt: turn.endedAt, message: turn.error });
+              if (turn.error) turnErrors.set(turn.agentId, { endedAt: turn.endedAt, message: turn.error, claudeInstance: turn.claudeInstance });
               else turnErrors.delete(turn.agentId);
             }
             const costChanged = turn.totalCostUsd !== undefined && turnCosts.get(turn.agentId) !== turn.totalCostUsd;

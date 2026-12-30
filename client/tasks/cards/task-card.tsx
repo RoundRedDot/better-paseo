@@ -1681,7 +1681,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       </View>
       <View style={{ flex: 1 }}>
         {/* Three lines at most: the details keep the whole error. */}
-        <Text numberOfLines={3} style={text(m.blockSize, m.blockLine, failureColor)}>{formatCardError(card.error!, card.provider, language, errorNow)}</Text>
+        <Text numberOfLines={3} style={text(m.blockSize, m.blockLine, failureColor)}>{formatCardError(card.error!, card.errorProvider ?? card.provider, language, errorNow)}</Text>
         {failureAction ? <Text testID="task-card-error-action" style={[text(m.blockSize, m.blockLine, muted), { marginTop: 4 }]}>{failureAction}</Text> : null}
       </View>
       {/* Dismissals are this plugin's server's, which knows its own host's agents only. */}

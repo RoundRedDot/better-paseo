@@ -264,19 +264,20 @@ interface RemoteAccess {
   api: PaseoApi;
 }
 interface AccessWatch {
-  current?: RemoteAccess;
+  // Undefined is the initial probe. Null is a completed denial or failure.
+  current?: RemoteAccess | null;
   listeners: Set<() => void>;
   timer: ReturnType<typeof setInterval>;
 }
 const accessWatches = new WeakMap<AccountApi, AccessWatch>();
 // Only the last authorized store may remain visible offline. Never reuse
 // it on a new connection, or after a denied status on the old connection.
-const offlineGrants = new Map<string, PaseoApi>();
+const offlineGrants = new Map<string, { connection: PaseoApi; api: PaseoApi }>();
 
-function rememberGrant(id: string, api: PaseoApi | undefined) {
-  const previous = offlineGrants.get(id);
-  if (previous === api) return;
-  if (api) offlineGrants.set(id, api);
+function rememberGrant(id: string, grant: { connection: PaseoApi; api: PaseoApi } | undefined) {
+  const previous = offlineGrants.get(id)?.api;
+  if (previous === grant?.api) return;
+  if (grant) offlineGrants.set(id, grant);
   else offlineGrants.delete(id);
   if (previous) queueMicrotask(() => revokeRemoteTasksApi(previous));
 }
@@ -305,8 +306,8 @@ function observeAccess(api: AccountApi, listener: () => void) {
       if (!watch || accessWatches.get(api) !== watch) return;
       const previous = watch.current;
       if (account === null) {
-        if (!previous) return;
-        watch.current = undefined;
+        if (previous === null) return;
+        watch.current = null;
       } else {
         if (previous && previous.account === account && previous.writable === writable) return;
         // A re-grant starts with a clean task store, never the old account's cards.
@@ -337,7 +338,7 @@ function observeAccess(api: AccountApi, listener: () => void) {
 
 function useRemoteAccess(targets: readonly AccountApi[]) {
   const store = useMemo(() => {
-    let snapshot = new Map<AccountApi, RemoteAccess | undefined>();
+    let snapshot = new Map<AccountApi, RemoteAccess | null | undefined>();
     return {
       subscribe(listener: () => void) {
         const releases = targets.map((api) => observeAccess(api, listener));
@@ -358,7 +359,8 @@ function useRemotes(others: readonly ConfiguredHost[], seen: ReadonlyMap<string,
     const online = host.status === "online";
     const api = borrow(host.serverId, online, seen);
     if (!api) return [];
-    const cards: AccountApi = cardsApi(host.serverId, api, online);
+    // Account-aware hosts get their fresh card facade from the access watch.
+    const cards: AccountApi = (api as AccountApi).access ? api : cardsApi(host.serverId, api, online);
     return [{ host, online, api, cards }];
   });
   // A fresh card API on reconnect invalidates the previous account's result.
@@ -367,12 +369,16 @@ function useRemotes(others: readonly ConfiguredHost[], seen: ReadonlyMap<string,
   useInsertionEffect(() => {
     for (const { host, online, cards } of sources) {
       if (!online) continue;
-      rememberGrant(host.serverId, access.get(cards)?.api);
+      const grant = access.get(cards);
+      // A probe interrupted by another disconnect may keep the same connection's
+      // read-only snapshot. It must never supply cards while the host is online.
+      if (grant === undefined && offlineGrants.get(host.serverId)?.connection === cards) continue;
+      rememberGrant(host.serverId, grant ? { connection: cards, api: grant.api } : undefined);
     }
   });
   const next = sources.flatMap(({ host, online, api, cards }) => {
     const grant = access.get(cards);
-    if (cards.access && !grant && (online || offlineGrants.get(host.serverId) !== api)) return [];
+    if (cards.access && !grant && (online || offlineGrants.get(host.serverId)?.api !== api)) return [];
     return [{
       host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host),
         host.activeConnection, grant?.api ?? cards, !online && cards.access ? false : grant?.writable),

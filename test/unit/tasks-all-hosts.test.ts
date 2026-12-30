@@ -761,6 +761,35 @@ describe("useAllHostsBoard", () => {
     }
   });
 
+  it("hides an unverified reconnect but keeps its last read-only view if the same connection drops mid-probe", async () => {
+    const status = vi.fn(async () => ({ currentAccount: { id: "one", permissions: ["workspace.read"] } }));
+    const mounted = await mount(true, { status }, undefined, (api) => holdTasks(api, "linger", 30_000));
+    const card = () => mounted.current.tasks.byId.get("studio-1");
+    try {
+      mounted.connection.status = "offline";
+      await mounted.set(true);
+      expect(card()?.host).toMatchObject({ online: false, writable: false });
+      status.mockReturnValueOnce(new Promise(() => {}));
+      mounted.connection.status = "online";
+      await mounted.set(true);
+      expect(card()).toBeUndefined();
+      mounted.connection.status = "offline";
+      await mounted.set(true);
+      expect(card()?.host).toMatchObject({ online: false, writable: false });
+      status.mockResolvedValueOnce({ currentAccount: { id: "two", permissions: [] } });
+      mounted.connection.status = "online";
+      await mounted.set(true);
+      await mounted.settle();
+      mounted.connection.status = "offline";
+      await mounted.set(true);
+      expect(card()).toBeUndefined();
+    } finally {
+      await mounted.unmount();
+      releaseTasksHolds();
+      setHostsApiForTests(null);
+    }
+  });
+
   it("retains a remote card and its access watch while another host disconnects", async () => {
     const status = vi.fn(async () => ({ currentAccount: { id: "test", permissions: ["workspace.read"] } }));
     const extra = createFakePaseo({ agents: [agent("extra-1")], workspaces: [space()] });

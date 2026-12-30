@@ -49,7 +49,9 @@ function anchorIndex(rows: readonly Row[], permission: Pick<TaskPermission, "cal
   if (permission.name) {
     for (let index = rows.length - 1; index >= 0; index -= 1) {
       const { item } = rows[index]!;
-      if (item.type === "tool_call" && item.name === permission.name) return index;
+      if (item.type === "user_message" && !ASYNC_QUESTION.test(permission.name)) break;
+      if (item.type === "tool_call" && item.name === permission.name &&
+          (!permission.callId || !item.callId || item.callId === permission.callId)) return index;
     }
   }
   return permission.name && ASYNC_QUESTION.test(permission.name) ? -1 : rows.length;
@@ -126,7 +128,7 @@ export function createQuestionContextStore(api: Api) {
         const anchor = anchorIndex(page.entries, permission);
         if (anchor < 0) return false;
         const row: Row | undefined = page.entries[anchor];
-        if (permission.callId && row?.item.callId !== permission.callId) return false;
+        if (permission.callId && row && row.item.callId !== permission.callId) return false;
         return scanContext(page.entries, anchor).complete;
       })
         .then((page) => land(page.error || page.historyFailed ? { state: "error" } : questionContextText(page.entries, permission) ?? { state: "none" }))

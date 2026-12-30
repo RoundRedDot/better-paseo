@@ -719,7 +719,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         const add = buttons.find((item) => item.dataset.label === "Add to chat");
         add?.click();
       });
-      await expect.poll(draft).toContain("Export");
+      await expect.poll(draft).toMatch(/^Export\n?$/);
       await composer.fill("");
 
       // 3. Right-clicking the selection offers Quote selected and inserts into the sidebar composer.

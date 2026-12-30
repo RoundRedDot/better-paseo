@@ -6,6 +6,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
+import { providerFamily, resolveSessionHome } from "./session-home";
 import { join } from "node:path";
 import type { PaseoAgentHandle, PaseoApi } from "./paseo-types";
 
@@ -186,8 +187,7 @@ export function codexMcpOverrides(configToml: string): Record<string, Record<str
   return overrides;
 }
 
-async function readCodexConfig(): Promise<string | null> {
-  const home = process.env.CODEX_HOME || join(homedir(), ".codex");
+async function readCodexConfig(home: string): Promise<string | null> {
   return readFile(join(home, "config.toml"), "utf8").catch(() => null);
 }
 
@@ -199,7 +199,7 @@ export async function resolveHelperRestrictions(
   paseo: PaseoApi,
   provider: string,
   listed: readonly HelperModeCandidate[] | undefined,
-  readConfig: () => Promise<string | null> = readCodexConfig,
+  readConfig: (home: string) => Promise<string | null> = readCodexConfig,
 ): Promise<HelperRestrictions> {
   let modes = listed;
   if (!modes) {
@@ -210,9 +210,14 @@ export async function resolveHelperRestrictions(
       modes = undefined;
     }
   }
-  const restrictions = helperRestrictionsFor(provider, modes);
-  if (!restrictions.supported || !isCodexFamily(provider, modes)) return restrictions;
-  const configToml = await readConfig().catch(() => null);
+  const providers = (await paseo.config?.get())?.config.providers;
+  const family = providerFamily(provider, providers);
+  const restrictions = helperRestrictionsFor(family, modes);
+  if (!restrictions.supported || !isCodexFamily(family, modes)) return restrictions;
+  const location = resolveSessionHome(provider, providers);
+  if (family === "codex" && !location) return { supported: false };
+  const home = location?.dir ?? (process.env.CODEX_HOME || join(homedir(), ".codex"));
+  const configToml = await readConfig(home).catch(() => null);
   if (!configToml) return restrictions;
   return { ...restrictions, mcpServers: { ...codexMcpOverrides(configToml), ...restrictions.mcpServers } };
 }

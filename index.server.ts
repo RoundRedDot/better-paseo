@@ -22,6 +22,7 @@ import { LOCALE_PACKS } from "./server/locale-packs";
 import { highlightRpc } from "./shared/highlight-rpc";
 import { replyAttachment } from "./server/image-attachments";
 import { readUploadImage } from "./server/upload-images";
+import { sessionHomes } from "./server/session-home";
 import { readCodexImage } from "./server/codex-image";
 import { imageRpc } from "./shared/image-rpc";
 import { fileStatRpc } from "./shared/file-stat-rpc";
@@ -292,6 +293,7 @@ export default function contribute(hostContext: PluginServerContext) {
   });
   server.handle(openTerminalRpc, () => openSystemTerminal(updateCommand()));
   // The Tasks board's settings and its stop RPCs.
+  const homes = sessionHomes(server);
   const stopTasksServer = registerTasksServer(server);
   // Timeline translation RPCs and settings.
   registerTimelineTranslation(server);
@@ -503,7 +505,7 @@ export default function contribute(hostContext: PluginServerContext) {
           bytes = await attachment.save(input.importPath, mime, MAX_IMAGE_BYTES);
         }
         const source = upload ? "upload:" : bytes ? "attachment:" : "codex:";
-        bytes ??= await readCodexImage(agent, target, mime, MAX_IMAGE_BYTES, input.imageBatch, input.imageReplyAt, owner.timeline);
+        bytes ??= await readCodexImage(agent, target, mime, MAX_IMAGE_BYTES, input.imageBatch, input.imageReplyAt, owner.timeline, homes);
         if (!bytes) {
           const importPath = await attachment?.offer(mime, MAX_IMAGE_BYTES);
           return importPath ? { ...denied, importPath } : denied;

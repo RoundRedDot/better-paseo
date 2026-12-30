@@ -158,6 +158,20 @@ describe("helper restrictions per provider", () => {
     expect(helperRestrictionsFor("x", undefined)).toEqual({ supported: false });
   });
 
+  it("restricts named Claude and Codex helpers using their own provider settings", async () => {
+    const providers = {
+      "writing": { extends: "claude" },
+      "coding": { extends: "codex", instanceSettings: { codexHome: { mode: "custom", path: "/work/coding" } } },
+    };
+    const paseo = { config: { get: async () => ({ config: { providers } }) } } as unknown as PaseoApi;
+    expect(await resolveHelperRestrictions(paseo, "writing", MODES.claude)).toEqual(helperRestrictionsFor("claude", MODES.claude));
+    const read = vi.fn(async () => "[mcp_servers.test]\ncommand = 'fixture'");
+    expect(await resolveHelperRestrictions(paseo, "coding", MODES.codex, read)).toMatchObject({
+      mcpServers: { test: { command: "/usr/bin/false" } },
+    });
+    expect(read).toHaveBeenCalledWith("/work/coding");
+  });
+
   it("reads modes only when the snapshot does not list them", async () => {
     const listModes = vi.fn(async () => ({ error: null, modes: MODES.omp }));
     const paseo = { providers: { listModes } } as unknown as PaseoApi;

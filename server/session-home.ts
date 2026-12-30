@@ -12,9 +12,21 @@ export interface SessionHomes {
 }
 
 // Only the owner-only session readers use this server API. It was added in 0.23.
-export function sessionHomes(server: PluginServerContext): SessionHomes {
+export function sessionHomes(server: PluginServerContext, cacheMs = 0): SessionHomes {
   const { paseo } = server as PluginServerContext & { paseo?: PaseoApi };
-  return paseo ? { providers: async () => (await paseo.config.get()).config.providers } : {};
+  if (!paseo) return {};
+  // Token watches and turn lookups can ask for many agents at once.
+  let pending: Promise<Record<string, unknown>> | undefined;
+  let cached: { until: number; providers: Record<string, unknown> } | undefined;
+  return {
+    async providers() {
+      if (cached && cached.until > Date.now()) return cached.providers;
+      return pending ??= paseo.config.get().then(({ config }) => {
+        if (cacheMs) cached = { until: Date.now() + cacheMs, providers: config.providers };
+        return config.providers;
+      }).finally(() => { pending = undefined; });
+    },
+  };
 }
 
 const providerConfig = z.object({
@@ -27,9 +39,16 @@ const folder = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("custom"), path: z.string().trim().min(1) }),
 ]);
 
+export function providerFamily(provider: string, providers: Record<string, unknown> | undefined): string {
+  return providerConfig.parse(providers?.[provider] ?? {}).extends ?? provider;
+}
+
 export async function sessionHome(provider: string, options: SessionHomes) {
+  return resolveSessionHome(provider, await options.providers?.(), options);
+}
+
+export function resolveSessionHome(provider: string, providers: Record<string, unknown> | undefined, options: SessionHomes = {}) {
   if (!/^[a-z][a-z0-9-]*$/.test(provider)) return null;
-  const providers = await options.providers?.();
   const entry = providerConfig.parse(providers?.[provider] ?? {});
   const family = entry.extends ?? provider;
   if (family !== "claude" && family !== "codex") return null;

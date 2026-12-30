@@ -69,7 +69,7 @@ describe("rich prompt editor", () => {
     isContentEditable = true;
     hasAttribute(name: string) { return name === "data-prompt-editor"; }
     ownerDocument = { getSelection: () => null };
-    innerText = "Keep this draft";
+    childNodes = [{ textContent: "Keep this draft" }];
     focus = vi.fn();
     dispatchEvent = vi.fn(() => false);
   }
@@ -89,9 +89,12 @@ describe("rich prompt editor", () => {
       expect(setData).toHaveBeenCalledWith("text/plain", "\n\nQuote\n");
       expect(editor.dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: "paste" }));
       expect(other.focus).not.toHaveBeenCalled();
+      editor.childNodes = [{ textContent: "" }];
+      expect(insertIntoComposer("Quote", selection as unknown as Element)).toBe(true);
+      expect(setData).toHaveBeenLastCalledWith("text/plain", "Quote\n");
       editor.isContentEditable = false;
       expect(insertIntoComposer("Denied", selection as unknown as Element)).toBe(false);
-      expect(editor.dispatchEvent).toHaveBeenCalledTimes(1);
+      expect(editor.dispatchEvent).toHaveBeenCalledTimes(2);
       expect(other.dispatchEvent).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();

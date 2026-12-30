@@ -102,6 +102,18 @@ it.each([[false, user("Ask")], [true, user("Ask")], [false, tool("Read", "prior"
   expect(refetch).toHaveBeenCalledTimes(split ? 2 : 1);
 });
 
+it("stops before a previous blocking question while the new tool row is missing", async () => {
+  const refetch = vi.fn().mockResolvedValueOnce({
+    entries: [user("New"), say("New plan")], hasOlder: true, startCursor: { seq: 3 },
+  }).mockResolvedValueOnce({ entries: [user("Old"), say("Old plan"), tool("AskUserQuestion", "old")] });
+  const store = createQuestionContextStore({ agents: { ref: () => ({ timeline: { refetch } }) } } as never);
+  store.request("a", { name: "AskUserQuestion", callId: "new", requestId: "q" });
+  await vi.waitFor(() => expect(store.read("a", "q")).toMatchObject({ state: "ready", text: "New plan" }));
+  expect(refetch).toHaveBeenCalledTimes(1);
+  expect(questionContextText([say("Old plan"), tool("AskUserQuestion", "old"), say("New plan")],
+    { name: "AskUserQuestion", callId: "new" })?.text).toBe("New plan");
+});
+
 it("never borrows another async question's note when the target is outside the paged window", async () => {
   const refetch = vi.fn().mockResolvedValueOnce({
     entries: [say("Summary")], hasOlder: true, startCursor: { seq: 61 },

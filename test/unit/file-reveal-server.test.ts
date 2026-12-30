@@ -1,3 +1,4 @@
+import { readCodexImage } from "../../server/codex-image";
 import { appendFile, open, chmod, mkdir, mkdtemp, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
@@ -85,7 +86,7 @@ async function revealHandler(name = "file.reveal"): Promise<Handler> {
   const { default: contribute } = await import("../../index.server");
   const handlers = new Map<string, Handler>();
   const server = new Proxy({}, {
-    get: (_, key) => key === "registerSettings" ? () => ({ read: async () => ({ status: settings.status, revision: "test", values: { fileOpenApp: settings.app } }), subscribe: () => () => {} }) : key === "handle"
+    get: (_, key) => key === "paseo" ? undefined : key === "registerSettings" ? () => ({ read: async () => ({ status: settings.status, revision: "test", values: { fileOpenApp: settings.app } }), subscribe: () => () => {} }) : key === "handle"
       ? (contract: { name: string }, handler: Handler) => handlers.set(contract.name, handler)
       : () => () => {},
   }) as PluginServerContext;
@@ -813,6 +814,11 @@ describe("automatic file.image and file.stat stay within the current workspace",
       await write(call, viewed(first), viewed(second), { type: "token_usage_record" }, result("one", uri, other));
       await expect(read(first)).resolves.toMatchObject({ dataUri: uri, width: 1, height: 1, bytes: PNG_1PX.length, error: null });
       await expect(read(second)).resolves.toMatchObject({ dataUri: other, error: null });
+      const fromAccount = (path: string) => readCodexImage({ ...agent, provider: "work" }, first, "image/png", 4096, undefined, undefined, undefined, {
+        providers: async () => ({ work: { extends: "codex", instanceSettings: { codexHome: { mode: "custom", path } } } }),
+      });
+      await expect(fromAccount(codex)).resolves.toEqual(PNG_1PX);
+      await expect(fromAccount(join(codex, "another"))).resolves.toBeNull();
       await expect(read(first, "b")).resolves.toMatchObject(denied);
       await expect(read(first, "a", workspaceB)).resolves.toMatchObject(denied);
       await expect(read(join(tmpdir(), "acme-other.png"))).resolves.toMatchObject(denied);

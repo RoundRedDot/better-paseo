@@ -7489,16 +7489,16 @@ describe("Tasks data store", () => {
     }
   });
 
-  it.each([false, true])("backfills one cold Claude zero-token turn after a positive snapshot (while ledger read is pending: %s)", async (pending) => {
+  it.each([[false, "claude"], [true, "claude"], [true, "work"]] as const)("backfills one cold Claude zero-token turn (pending: %s, provider: %s)", async (pending, provider) => {
     const now = Date.now();
-    const turn = { agentId: "cold-claude", startedAt: now - 60_000, endedAt: now - 30_000 };
+    const turn = { agentId: "cold-claude", startedAt: now - 60_000, endedAt: now - 30_000, claudeInstance: provider === "work" };
     const ordinaryTurn = { ...turn, agentId: "ordinary-claude", tokens: { inputTokens: 10, outputTokens: 2 } };
     let release!: (turns: Awaited<ReturnType<LastTurnLoader>>) => void;
     const loader = vi.fn<LastTurnLoader>()
       .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }))
       .mockResolvedValue([{ ...turn, error: "Usage limit reached" }]);
     setLastTurnLoader(loader);
-    const cold = activeAgent(turn.agentId, { status: "idle", lastUserMessageAt: new Date(turn.startedAt).toISOString(), updatedAt: recentIso(30_000) });
+    const cold = activeAgent(turn.agentId, { provider, status: "idle", lastUserMessageAt: new Date(turn.startedAt).toISOString(), updatedAt: recentIso(30_000) });
     const peer = { ...cold, id: ordinaryTurn.agentId };
     const warm = { ...cold, capabilities: { ...cold.capabilities, supportsStreaming: true }, updatedAt: recentIso(20_000) };
     const fake = createFakePaseo({ agents: [cold, peer], workspaces: [workspace()] });
@@ -7523,6 +7523,7 @@ describe("Tasks data store", () => {
       await settleWorkspaceCheck();
       expect(loader.mock.calls.slice(1)).toEqual([[[cold.id]]]);
       expect(mounted.current.byId.get(cold.id)?.error).toBe("Usage limit reached");
+      if (provider === "work") expect(mounted.current.byId.get(cold.id)?.errorProvider).toBe("claude");
       await act(async () => fake.upsertAgent({ ...warm, updatedAt: recentIso(10_000) }));
       await settleWorkspaceCheck();
       expect(loader).toHaveBeenCalledTimes(2);
