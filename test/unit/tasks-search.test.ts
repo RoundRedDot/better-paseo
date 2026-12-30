@@ -33,6 +33,40 @@ function lanesFor(...cards: TaskCard[]): Record<LaneId, LaneModel> {
 }
 
 describe("task search fields", () => {
+  const titles = ["Saffron", "龙眼", "İzmir", "🌱", "Saffron"];
+
+  // 9452aaf62: a title edit can reuse a card object.
+  it("invalidates only the previous title across repeated in-place edits", () => {
+    const changing = { ...card };
+    for (const title of titles) {
+      changing.title = title;
+      for (const term of titles) expect(matchesTaskSearch(changing, term.toLowerCase())).toBe(term === title);
+    }
+  });
+
+  // a2b924e8a: a remote card's path belongs to that host.
+  it("agrees with a fresh card across host changes and query permutations", () => {
+    const home = "/Users/dev";
+    const changing = { ...card };
+    for (const local of [true, false]) {
+      changing.host = { id: "source", label: "Source", local, online: true };
+      for (const title of titles) {
+        changing.title = title;
+        for (const term of titles) {
+          for (const query of [term + " SECOND", "second\t" + term, term + " second " + term]) {
+            const filters = { ...EMPTY_FILTERS, query };
+            const messages = new Map([[local ? card.id : "source\u0000" + card.id, "Second line"]]);
+            const matches = (value: TaskCard) => filterLanes(lanesFor(value), filters, messages, home)[value.lane].cards.length;
+            expect(matches(changing)).toBe(matches({ ...changing }));
+            expect(matches(changing)).toBe(Number(term === title));
+          }
+        }
+        expect(matchesTaskSearch(changing, "~/projects/hiddenfolder", undefined, home)).toBe(local);
+        expect(matchesTaskSearch(changing, "/users/dev/projects/hiddenfolder", undefined, home)).toBe(true);
+      }
+    }
+  });
+
   it.each([false, true])("searches the current title after renaming (replace snapshot: %s)", (replaceSnapshot) => {
     let renamed = { ...card, title: "Original task name" };
     const search = (query: string) => filterLanes(lanesFor(renamed), { ...EMPTY_FILTERS, query })[renamed.lane].cards;

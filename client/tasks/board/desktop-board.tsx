@@ -5,7 +5,7 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, laneTitle, TasksTypography, TasksTypographyScale, useTasksFontScale, taskControlHeight } from "../typography";
 import { StatusIcon, taskTokens, type CardCallbacks } from "../cards";
-import { LANE_ORDER, LANE_STATUS, hostKeyOf, isHistoryLane, openOnHost, searchMessageKey, taskKey, taskKeyOn, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../model";
+import { LANE_ORDER, LANE_STATUS, hostKeyOf, isHistoryLane, openOnHost, searchMessageKey, searchMessageKeyOn, taskKey, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../model";
 
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
@@ -934,7 +934,7 @@ export function DesktopBoard(props: {
                       callbacks={callbacks}
                       theme={theme}
                       focusIndex={focus?.lane === id ? focus.index : null}
-                      currentId={open && selectedLane === id && selection.id !== null ? (selection.subagentParentId != null ? `${taskKeyOn(selection.id, selection.host ?? null)}\u0000sub\u0000${selection.subagentParentId}` : taskKeyOn(selection.id, selection.host ?? null)) : null}
+                      currentId={open && selectedLane === id && selection.id !== null ? searchMessageKeyOn(selection.id, selection.host ?? null, selection.subagentParentId) : null}
                       listRef={publishList[id]}
                       breathing={breathing}
                       room={laneRoom}

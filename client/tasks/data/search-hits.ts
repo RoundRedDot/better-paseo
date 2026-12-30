@@ -29,6 +29,11 @@ export interface SearchVisibility {
   labelLimit: number;
 }
 
+/** A cut between the two halves of a surrogate pair must move to a code point boundary. */
+function boundary(text: string, cut: number, direction: 1 | -1): number {
+  return (text.codePointAt(cut - 1) ?? 0) > 0xffff ? cut + direction : cut;
+}
+
 /** Highlight each literal keyword, merging overlaps. */
 export function searchRanges(text: string, query: string): SearchRange[] {
   const needles = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -36,12 +41,14 @@ export function searchRanges(text: string, query: string): SearchRange[] {
   // Lowercasing can expand a Unicode character (İ); retain original UTF-16 offsets.
   const folded = text.toLowerCase();
   const offsets: number[] = [];
-  let offset = 0;
-  for (const char of text) {
-    for (let i = 0; i < char.toLowerCase().length; i++) offsets.push(offset);
-    offset += char.length;
+  if (folded.length !== text.length) {
+    let offset = 0;
+    for (const char of text) {
+      const length = char.toLowerCase().length;
+      for (let i = 0; i < length; i++) offsets.push(offset);
+      offset += char.length;
+    }
   }
-  offsets.push(text.length);
   const ranges: SearchRange[] = [];
   for (const needle of needles) {
     let from = 0;
@@ -49,8 +56,8 @@ export function searchRanges(text: string, query: string): SearchRange[] {
       const start = folded.indexOf(needle, from);
       if (start < 0) break;
       const last = start + needle.length - 1;
-      const end = offsets[last]! + (text.codePointAt(offsets[last]!)! > 0xffff ? 2 : 1);
-      ranges.push({ start: offsets[start]!, end });
+      const end = offsets.length ? offsets[last]! + (text.codePointAt(offsets[last]!)! > 0xffff ? 2 : 1) : boundary(text, last + 1, 1);
+      ranges.push({ start: offsets[start] ?? boundary(text, start, -1), end });
       from = start + needle.length;
     }
   }
@@ -73,7 +80,10 @@ export function searchLabels(labels: TaskLabel[], limit: number, query: string):
 }
 
 export function searchSnippet(text: string, query: string, field: SearchField, preview = false): string {
-  const range = searchRanges(text, query)[0];
+  return snippetAt(text, query, field, preview, searchRanges(text, query)[0]);
+}
+
+function snippetAt(text: string, query: string, field: SearchField, preview: boolean, range: SearchRange | undefined): string {
   if (!range) return text;
   if (preview && ["path", "id", "branch", "model"].includes(field)) {
     if (text.length <= 100) return text;
@@ -104,7 +114,7 @@ export function searchSnippet(text: string, query: string, field: SearchField, p
   }
   const before = text.slice(0, range.start);
   const budget = preview ? 20 : /[\u3400-\u9fff]/.test(before.slice(-16)) ? 8 : 16;
-  let start = Math.max(0, range.start - budget);
+  let start = boundary(text, Math.max(0, range.start - budget), 1);
   const punctuation = /[\s,.;:!?\uFF0C\u3002\uFF1B\uFF1A\uFF01\uFF1F]/;
   // Move forward to a word boundary without exceeding the context budget.
   if (start > 0 && /[\w]/.test(text[start - 1]!) && /[\w]/.test(text[start]!)) {
@@ -112,7 +122,7 @@ export function searchSnippet(text: string, query: string, field: SearchField, p
     if (boundary >= 0) start += boundary + 1;
   }
   while (start < range.start && punctuation.test(text[start]!)) start++;
-  const end = preview ? Math.min(text.length, range.end + 80) : text.length;
+  const end = preview ? boundary(text, Math.min(text.length, range.end + 80), -1) : text.length;
   return `${start > 0 ? "…" : ""}${text.slice(start, end).replace(/\s+/g, " ")}${end < text.length ? "…" : ""}`;
 }
 
@@ -121,8 +131,8 @@ export function searchBranch(text: string, query: string, columns: number): stri
   const hit = searchRanges(text, query)[0];
   if (!hit || text.length <= columns) return text;
   const slash = text.indexOf("/");
-  const prefix = slash < 0 ? 4 : Math.min(text.length, text.indexOf("-", slash) + 1 || slash + 1);
-  const start = Math.max(prefix, hit.start - 6);
+  const prefix = slash < 0 ? boundary(text, 4, -1) : text.indexOf("-", slash) + 1 || slash + 1;
+  const start = boundary(text, Math.max(prefix, hit.start - 6), -1);
   if (start <= prefix + 1) return text;
   return `${text.slice(0, prefix)}…${text.slice(start)}`;
 }
@@ -133,12 +143,12 @@ export function searchBreadcrumb(project: string, workspace: string, query: stri
   const workspaceHit = searchRanges(workspace, query)[0];
   const projectHit = searchRanges(project, query)[0];
   if (!workspaceHit && !projectHit) return [project, workspace].filter(Boolean).join(" › ");
-  const short = (value: string) => (value.length > 8 ? `${value.slice(0, 8)}…` : value);
+  const short = (value: string) => (value.length > 8 ? `${value.slice(0, boundary(value, 8, -1))}…` : value);
   const matching = workspaceHit ? workspace : project;
   const range = workspaceHit ?? projectHit!;
   const other = short(workspaceHit ? project : workspace);
   const available = Math.max(0, columns - other.length - (other ? 3 : 0));
-  const start = Math.max(0, Math.min(range.start - 4, matching.length - available + 1));
+  const start = boundary(matching, Math.max(0, Math.min(range.start - 4, matching.length - available + 1)), -1);
   const shown = `${start > 0 ? "…" : ""}${matching.slice(start)}`;
   return (workspaceHit ? [other, shown] : [shown, other]).filter(Boolean).join(" › ");
 }
@@ -150,22 +160,30 @@ export function taskSearchHits(card: TaskCard, query: string, visibility: Search
   const pr = location.pullRequest;
   const labels = visibility.labels ? searchLabels(card.labels, visibility.labelLimit, query) : [];
   const hits: SearchHit[] = [];
+  const words = query.trim().toLowerCase().split(/\s+/);
+  const matches = (value: string | null | undefined): value is string => {
+    if (!value) return false;
+    const folded = value.toLowerCase();
+    return words.some((word) => folded.includes(word));
+  };
   const add = (
     field: SearchField,
     values: (string | null | undefined)[],
     visibleValues: (string | null | undefined)[] = [],
     mono = false,
   ) => {
-    const matching = [...new Set(values.filter((value): value is string => Boolean(value) && searchRanges(value!, query).length > 0))];
+    const matching = [...new Set(values.filter(matches))];
     if (!matching.length) return;
-    const visible = visibleValues.some((value) => value && searchRanges(value, query).length > 0);
+    const visible = visibleValues.some(matches);
     const text = matching.join(" · ");
+    const ranges = searchRanges(text, query);
+    const first = matching[0]!;
     hits.push({
       field,
       text,
-      ranges: searchRanges(text, query),
-      snippet: searchSnippet(matching[0]!, query, field),
-      preview: searchSnippet(text, query, field, true),
+      ranges,
+      snippet: first === text ? snippetAt(first, query, field, false, ranges[0]) : searchSnippet(first, query, field),
+      preview: snippetAt(text, query, field, true, ranges[0]),
       visible,
       mono,
     });
@@ -184,9 +202,9 @@ export function taskSearchHits(card: TaskCard, query: string, visibility: Search
   add("workspace", [location.workspaceName, location.workspaceTitle], visibility.workspace ? [location.workspaceName] : []);
   // A path match already highlighted inside the visible folder needs no duplicate summary.
   const displayPath = shortenHome(location.cwd, home);
-  if (searchRanges(displayPath, query).length > 0) {
+  if (matches(displayPath)) {
     add("path", [displayPath], visibility.path ? [displayPath] : visibility.folder ? [location.folder] : [], true);
-  } else if (searchRanges(location.cwd, query).length > 0) {
+  } else if (matches(location.cwd)) {
     hits.push({ field: "path", text: displayPath, ranges: [], snippet: displayPath, preview: displayPath, visible: false, mono: true });
   }
   add(

@@ -21,7 +21,7 @@ import { cardOnHost } from "../data/all-hosts";
 import { useSearchFirstPrompts, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { tasksI18nRevision, useTasksLanguage, type TasksLanguage } from "../i18n";
-import { LANE_ORDER, boardLaneOrder, canFocusHost, hostKeyOf, opensInPaseo, openOnHost, readKey, remoteCard, remoteUnarchiveBlocked, searchMessageKey, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
+import { LANE_ORDER, boardLaneOrder, canFocusHost, hostKeyOf, opensInPaseo, openOnHost, readKey, remoteCard, remoteUnarchiveBlocked, searchMessageKey, searchMessageKeyOn, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
 
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { DEFAULT_CARD_TITLE_LINES, type CardTitleLineCount } from "../device-store";
@@ -783,8 +783,7 @@ export function useBoard(
   const cardOn = useCallback((id: string, host: string | null, subagentParentId?: string | null) => {
     const on = (card: TaskCard | undefined) => (card && hostKeyOf(card) === host ? card : undefined);
     if (subagentParentId != null) {
-      const baseKey = host === null ? id : `${host}\u0000${id}`;
-      return subagentCardsRef.current.byExact.get(`${baseKey}\u0000sub\u0000${subagentParentId}`);
+      return subagentCardsRef.current.byExact.get(searchMessageKeyOn(id, host, subagentParentId));
     }
     const realCard = on(historicalParentsRef.current.get(id)) ?? on(byIdRef.current.get(id)) ?? cardOnHost(latest.current.tasks, id, host);
     if (subagentParentId === null) return realCard;
@@ -797,8 +796,7 @@ export function useBoard(
     const cardsSnap = committedCardsRef.current;
     const on = (card: TaskCard | undefined) => (card && hostKeyOf(card) === host ? card : undefined);
     if (subagentParentId !== null) {
-      const baseKey = host === null ? id : `${host}\u0000${id}`;
-      return cardsSnap.subagentCards.byExact.get(`${baseKey}\u0000sub\u0000${subagentParentId}`);
+      return cardsSnap.subagentCards.byExact.get(searchMessageKeyOn(id, host, subagentParentId));
     }
     return on(cardsSnap.historicalParents.get(id)) ?? on(cardsSnap.byId.get(id)) ?? cardOnHost(snap.availability.tasks, id, host);
   }, []);

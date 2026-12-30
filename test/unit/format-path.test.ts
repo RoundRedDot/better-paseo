@@ -10,6 +10,17 @@ import {
 const app: FormatPathContext = { roots: [{ path: "/projects/app" }], cwd: "/projects/app", mode: "relative" };
 
 describe("formatPath", () => {
+  // 46f875a47: the daemon owns home expansion, including selectors and parent segments.
+  it("leaves a home-relative input independent of workspace roots and display mode", () => {
+    for (const mode of ["relative", "absolute"] as const) for (const cwd of ["/projects/app", "/home/alice", "C:/work"]) {
+      for (const path of ["~", "~/file", "~/../a.md", "~/中文/app.ts"]) for (const suffix of ["", ":12:3", "#L4", "?raw"]) {
+        expect(formatPath(path + suffix, { ...app, cwd, mode })).toEqual({
+          absolutePath: path, displayPath: path, label: null, projectRoot: null, suffix,
+        });
+      }
+    }
+  });
+
   it("retains home-relative paths for the daemon and clipboard", () => {
     expect(formatPath("~/.agents/skills/paseo/SKILL.md:12", app)).toMatchObject({
       absolutePath: "~/.agents/skills/paseo/SKILL.md", displayPath: "~/.agents/skills/paseo/SKILL.md", suffix: ":12",

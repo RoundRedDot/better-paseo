@@ -34,7 +34,7 @@ import { reachesStop } from "../actions/stop-targets";
 import { matchesTaskSearch } from "./search";
 import { setRouteOwner } from "./route-owner";
 export { ownerApi } from "./route-owner";
-import { LANE_ORDER, hostKeyOf, inHostScope, isHistoryLane, remoteCard, searchMessageKey, settledAt, taskKey, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type StatusKind, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
+import { LANE_ORDER, hostKeyOf, inHostScope, isHistoryLane, remoteCard, searchMessageKey, settledAt, taskKey, taskKeyOn, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type StatusKind, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
 
 export interface WorkspaceOption {
   id: string;
@@ -4894,17 +4894,6 @@ function createStore(api: PaseoApi): TaskStore {
     }
   }
 
-  function refreshWorkspaceCards(workspaceId: string) {
-    for (const [id, entry] of entries) {
-      if (entry.agent.workspaceId !== workspaceId) continue;
-      const workspace = workspaces.get(workspaceId);
-      const project = workspace?.projectId ? projects.get(workspace.projectId) : undefined;
-      baseCards.set(id, buildBaseCard(entry, workspace, project, colorNames, modelCatalogs.get(entry.agent.provider), project ? projectIcons.get(project.projectId) : undefined));
-      refreshFinalCard(id);
-      for (const childId of linkedChildrenOf(id)) refreshFinalCard(childId);
-    }
-  }
-
   function startBase() {
     const run: Run = { generation, tier: "base", tierRun: baseRun };
     statusReady = false;
@@ -6717,6 +6706,11 @@ export function expandCountLanes(
   return out;
 }
 
+/** Clearing the filter bar leaves the subtask switch alone. */
+function hasBoardFilters(filters: BoardFilters): boolean {
+  return !!filters.hosts || !!filters.query.trim() || filters.workspaceIds.length > 0 || filters.providers.length > 0 || filters.labels.length > 0;
+}
+
 /** Pure sidebar count calculation from unfiltered active lanes; keeps `previous` while visible numbers and hidden cards hold. `hidden` compares against clearing all board filters (host filter included). */
 export function summarizeCountLanes(
   lanes: Record<LaneId, LaneModel>,
@@ -6724,17 +6718,21 @@ export function summarizeCountLanes(
   scope?: CountScope,
   previous?: SidebarCounts | null,
   baselineLanes: Record<LaneId, LaneModel> = lanes,
-): { counts: SidebarCounts; questions: TaskCard[] } {
-  const shown = scope ? filterLanes(lanes, scope.filters, scope.firstMessage && scope.filters.query.trim() ? firstMessagesOf(lanes, scope.firstMessage) : undefined, scope.home) : lanes;
+) {
+  const messages = scope?.firstMessage && scope.filters.query.trim() ? firstMessagesOf(lanes, scope.firstMessage) : undefined;
+  const shown = scope ? filterLanes(lanes, scope.filters, messages, scope.home) : lanes;
   const questions = shown.needs_input.cards.filter((card) => card.permission?.kind === "question" || card.permission?.kind === "other").sort(laneCompare("needs_input"));
   const needsInput = shown.needs_input.cards.length;
   const running = shown.running.cards.length;
   const review = shown.review.cards.length;
-  const baseline = scope ? filterLanes(baselineLanes, { ...scope.filters, query: "", workspaceIds: [], providers: [], labels: [], hosts: null }) : baselineLanes;
-  const hidden = scope ? (["needs_input", "running", "review"] as const).flatMap((id) => {
-    const visible = new Set(shown[id].cards.map((card) => searchMessageKey(card)));
-    return baseline[id].cards.filter((card) => !visible.has(searchMessageKey(card)));
-  }) : undefined;
+  let hidden: TaskCard[] | undefined = scope ? [] : undefined;
+  if (scope && (baselineLanes !== lanes || hasBoardFilters(scope.filters))) {
+    const baseline = filterLanes(baselineLanes, { ...scope.filters, query: "", workspaceIds: [], providers: [], labels: [], hosts: null });
+    hidden = (["needs_input", "running", "review"] as const).flatMap((id) => {
+      const visible = new Set(shown[id].cards.map(searchMessageKey));
+      return baseline[id].cards.filter((card) => !visible.has(searchMessageKey(card)));
+    });
+  }
   if (
     previous &&
     previous.needsInput === needsInput &&
@@ -6747,9 +6745,9 @@ export function summarizeCountLanes(
       return !prior || hiddenListChanged(prior, card);
     })
   ) {
-    return { counts: previous, questions };
+    return { counts: previous, questions, shown, messages };
   }
-  return { counts: { needsInput, running, review, ready, ...(hidden ? { hidden } : {}) }, questions };
+  return { counts: { needsInput, running, review, ready, ...(hidden ? { hidden } : {}) }, questions, shown, messages };
 }
 
 function firstMessagesOf(lanes: Record<LaneId, LaneModel>, read: (card: TaskCard) => string | undefined): Map<string, string> {
@@ -6772,49 +6770,40 @@ function firstMessagesOf(lanes: Record<LaneId, LaneModel>, read: (card: TaskCard
  * the same lane and already shows it.
  */
 export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilters, firstMessages?: ReadonlyMap<string, string>, home?: string): Record<LaneId, LaneModel> {
+  if (!filters.hideSubtasks && !hasBoardFilters(filters)) return lanes;
   const query = filters.query.trim().toLowerCase();
-  const cardSlotKey = (card: TaskCard) => `${card.subagent ? "sub:" : ""}${taskKey(card)}`;
-  const parentSlotKey = (card: TaskCard, parentId: string) => {
-    const host = hostKeyOf(card);
-    return host === null ? parentId : `${host}\u0000${parentId}`;
-  };
+  const parentSlotKey = (card: TaskCard, parentId: string) => taskKeyOn(parentId, hostKeyOf(card));
   let mapHasScopedSubKeys: boolean | undefined;
   let collidingTaskKeys: Set<string> | undefined;
   const firstMessageFor = (card: TaskCard) => {
     if (!firstMessages) return undefined;
     const exact = firstMessages.get(searchMessageKey(card));
-    if (exact !== undefined) return exact;
-    if (card.subagent) {
-      if (mapHasScopedSubKeys === undefined) {
-        mapHasScopedSubKeys = false;
-        for (const k of firstMessages.keys()) {
-          if (k.includes("\u0000sub\u0000")) {
-            mapHasScopedSubKeys = true;
-            break;
-          }
+    if (exact !== undefined || !card.subagent) return exact;
+    if (mapHasScopedSubKeys === undefined) {
+      mapHasScopedSubKeys = false;
+      for (const k of firstMessages.keys()) {
+        if (k.includes("\u0000sub\u0000")) {
+          mapHasScopedSubKeys = true;
+          break;
         }
       }
-      if (mapHasScopedSubKeys) return undefined;
-      // Compute colliding `taskKey`s globally across `lanes` once (independent of card order!),
-      // so a provider subagent NEVER falls back to a legacy bare key shared with ANY other card.
-      if (collidingTaskKeys === undefined) {
-        const seenTaskKeys = new Set<string>();
-        collidingTaskKeys = new Set<string>();
-        for (const laneId of LANE_ORDER) {
-          for (const entry of lanes[laneId].cards) {
-            const tk = taskKey(entry);
-            if (seenTaskKeys.has(tk)) collidingTaskKeys.add(tk);
-            else seenTaskKeys.add(tk);
-          }
-        }
-      }
-      if (collidingTaskKeys.has(taskKey(card))) return undefined;
     }
-    const byTask = firstMessages.get(taskKey(card));
-    if (byTask !== undefined) return byTask;
-    return hostKeyOf(card) === null ? firstMessages.get(card.id) : undefined;
+    if (mapHasScopedSubKeys) return undefined;
+    // A legacy key can stand for a provider child only if unique across all lanes.
+    if (!collidingTaskKeys) {
+      const seen = new Set<string>();
+      collidingTaskKeys = new Set<string>();
+      for (const laneId of LANE_ORDER) {
+        for (const entry of lanes[laneId].cards) {
+          const key = taskKey(entry);
+          if (seen.has(key)) collidingTaskKeys.add(key);
+          else seen.add(key);
+        }
+      }
+    }
+    const key = taskKey(card);
+    return collidingTaskKeys.has(key) ? undefined : firstMessages.get(key);
   };
-
 
   const filterLabelKeys = (() => {
     const keys = new Set(filters.labels.map(labelKey).filter(Boolean));
@@ -6822,19 +6811,20 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
   })();
   const matches = (card: TaskCard) => {
     return inHostScope(card, filters.hosts) &&
-      matchesTaskSearch(card, query, firstMessageFor(card), home) &&
+      (!query || matchesTaskSearch(card, query, firstMessageFor(card), home)) &&
       (filters.workspaceIds.length === 0 || (card.location.workspaceId !== null && filters.workspaceIds.includes(card.location.workspaceId))) &&
       (filters.providers.length === 0 || filters.providers.includes(card.provider)) &&
       (filterLabelKeys === null || card.labels.some((label) => filterLabelKeys.has(labelKey(label.name))));
   };
-  // Key real agent cards by `taskKey(card)` (a provider subagent cannot be a parent, so it never shadows a real parent agent).
+  const out = {} as Record<LaneId, LaneModel>;
+  if (!filters.hideSubtasks) {
+    for (const id of LANE_ORDER) out[id] = { ...lanes[id], cards: lanes[id].cards.filter(matches) };
+    return out;
+  }
+  // A provider subagent cannot be a parent, so it never shadows a real agent.
   const byHostAndId = new Map<string, TaskCard>();
-  if (filters.hideSubtasks) {
-    for (const id of LANE_ORDER) {
-      for (const card of lanes[id].cards) {
-        if (!card.subagent) byHostAndId.set(taskKey(card), card);
-      }
-    }
+  for (const id of LANE_ORDER) {
+    for (const card of lanes[id].cards) if (!card.subagent) byHostAndId.set(taskKey(card), card);
   }
   const hasChild = (parent: TaskCard, id: string) => parent.children.some((child) => child.id === id);
   // A card's parent on the board: on its own host (an id is unique per daemon only).
@@ -6843,7 +6833,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
   const shown = (card: TaskCard) => {
     if (!matches(card)) return false;
     // A detached card's former parent is history: it is a task of its own.
-    if (!filters.hideSubtasks || card.parent === null || card.parent.detached) return true;
+    if (card.parent === null || card.parent.detached) return true;
     if (card.status !== "running" && card.status !== "needs_input" && card.status !== "failed") return false;
     // A parent left on the board shows it as a row, or its own parent does.
     const parent = parentOnBoard(card, card.parent.id);
@@ -6858,7 +6848,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
   // Archived cards with a detached link, and how many of them name each card as parent.
   const linked = new Map<string, TaskCard>();
   const undecided = new Map<string, number>();
-  if (filters.hideSubtasks) for (const card of lanes.archived.cards) {
+  for (const card of lanes.archived.cards) {
     if (!card.parent?.detached || card.subagent) continue;
     const key = taskKey(card);
     const parentKey = parentSlotKey(card, card.parent.id);
@@ -6877,7 +6867,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
     const parentKey = parentSlotKey(card, parentId);
     const parent = parentOnBoard(card, parentId);
     if (matches(card) && !hosts.has(key) && card.children.length === 0 && parent?.lane === "archived" && shown(parent)) {
-      foldedHistory.add(cardSlotKey(card));
+      foldedHistory.add(key);
       hosts.add(parentKey);
       if (!hasChild(parent, card.id)) {
         const rows = historicalRows.get(parentKey) ?? [];
@@ -6890,8 +6880,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
     const next = linked.get(parentKey);
     if (left === 0 && next) queue.push(next);
   }
-  const keep = (card: TaskCard) => !foldedHistory.has(cardSlotKey(card)) && shown(card);
-  const out = {} as Record<LaneId, LaneModel>;
+  const keep = (card: TaskCard) => (card.subagent || !foldedHistory.has(taskKey(card))) && shown(card);
   for (const id of LANE_ORDER) out[id] = { ...lanes[id], cards: lanes[id].cards.filter(keep).map((card) => {
     if (card.subagent) return card;
     const rows = historicalRows.get(taskKey(card));

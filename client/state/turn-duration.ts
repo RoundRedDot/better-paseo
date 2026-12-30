@@ -48,24 +48,16 @@ export interface TurnMarks {
  */
 const END_SPLIT_MS = 5_000;
 
-/** Whether an ascending list holds a value in (low, high]. */
-function holds(sorted: readonly number[], low: number, high: number): boolean {
+/** Last mark in (low, high]. The same ascending ledger serves every turn in a loaded page. */
+function lastIn(sorted: readonly number[], low: number, high: number): number | null {
   let lo = 0;
   let hi = sorted.length;
   while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (sorted[mid]! <= low) lo = mid + 1; else hi = mid;
+    const mid = lo + ((hi - lo) >>> 1);
+    if (sorted[mid]! <= high) lo = mid + 1; else hi = mid;
   }
-  return lo < sorted.length && sorted[lo]! <= high;
-}
-
-/** The last value of an ascending list in (low, high], if any. */
-function lastIn(sorted: readonly number[], low: number, high: number): number | null {
-  for (let index = sorted.length - 1; index >= 0; index--) {
-    const value = sorted[index]!;
-    if (value <= high) return value > low ? value : null;
-  }
-  return null;
+  const value = sorted[lo - 1];
+  return value !== undefined && value > low ? value : null;
 }
 
 /**
@@ -76,13 +68,12 @@ function lastIn(sorted: readonly number[], low: number, high: number): number | 
  */
 export function startsTurn(previous: Entry, next: Entry, marks?: TurnMarks): boolean {
   if (!continuesTurn(previous, next)) return true;
-  if (previous.turnId !== undefined || next.turnId !== undefined) return previous.turnId === undefined;
-  if (!marks) return false;
+  if (!marks || previous.turnId !== undefined || next.turnId !== undefined) return false;
   const after = Date.parse(previous.timestamp);
   const before = Date.parse(next.timestamp);
   if (!Number.isFinite(after) || !Number.isFinite(before)) return false;
-  if (previous.item.type !== "user_message" && holds(marks.starts, after, before)) return true;
-  return holds(marks.ends, after - 1, before - END_SPLIT_MS);
+  if (previous.item.type !== "user_message" && lastIn(marks.starts, after, before) !== null) return true;
+  return lastIn(marks.ends, after - 1, before - END_SPLIT_MS) !== null;
 }
 
 /** Only the last visual segment of a runtime turn can still be live or own its usage. */

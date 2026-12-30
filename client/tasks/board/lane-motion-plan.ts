@@ -16,20 +16,9 @@
  * - `leave`: a card that left the board, or a phone's lane on screen, fades
  *   where it was.
  */
-import type { LaneId, TaskHost, TaskParentRef } from "../model";
+import { searchMessageKey, type LaneId } from "../model";
 
-export interface MotionCardKey {
-  id: string;
-  host?: TaskHost;
-  subagent?: unknown;
-  parent?: Pick<TaskParentRef, "id"> | null;
-}
-
-export function motionCardKey(card: MotionCardKey): string {
-  const hostId = card.host !== undefined && !card.host.local ? card.host.id : null;
-  const base = hostId === null ? card.id : `${hostId}\u0000${card.id}`;
-  return card.subagent ? `${base}\u0000sub\u0000${card.parent?.id ?? ""}` : base;
-}
+export type MotionCardKey = Parameters<typeof searchMessageKey>[0];
 
 export interface Rect {
   x: number;
@@ -176,7 +165,7 @@ export function laneNeighbours<Lane extends { cards: readonly MotionCardKey[] }>
     cards.forEach((card, index) => {
       const prev = cards[index - 1];
       const next = cards[index + 1];
-      out.set(motionCardKey(card), [prev ? motionCardKey(prev) : null, next ? motionCardKey(next) : null]);
+      out.set(searchMessageKey(card), [prev ? searchMessageKey(prev) : null, next ? searchMessageKey(next) : null]);
     });
   }
   return out;
@@ -229,8 +218,8 @@ export function laneChurn<Lane extends { cards: readonly MotionCardKey[] }>(left
     const before = left[lane].cards;
     const after = right[lane].cards;
     if (sameCards(before, after)) continue;
-    const was = new Set(before.map(motionCardKey));
-    const now = new Set(after.map(motionCardKey));
+    const was = new Set(before.map(searchMessageKey));
+    const now = new Set(after.map(searchMessageKey));
     for (const id of now) if (!was.has(id)) churn++;
     for (const id of was) if (!now.has(id)) churn++;
     if (churn > limit) return churn;
@@ -241,6 +230,6 @@ export function laneChurn<Lane extends { cards: readonly MotionCardKey[] }>(left
 export function sameCards(a: readonly MotionCardKey[], b: readonly MotionCardKey[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
-  for (let index = 0; index < a.length; index++) if (motionCardKey(a[index]!) !== motionCardKey(b[index]!)) return false;
+  for (let index = 0; index < a.length; index++) if (searchMessageKey(a[index]!) !== searchMessageKey(b[index]!)) return false;
   return true;
 }

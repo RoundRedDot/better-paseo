@@ -22,10 +22,11 @@ import {
 } from "../../client/tasks/data";
 import { mergeHostCounts, mergeHosts, type CountHostPart, type HostPart } from "../../client/tasks/data/all-hosts";
 import { holdRevealingTitles } from "../../client/tasks/board/use-board";
+import { laneNeighbours } from "../../client/tasks/board/lane-motion-plan";
 import { SORT_CHOICES, nameCompare, sortCards } from "../../client/tasks/board/sort";
 import { createBlockCache, splitBlocks } from "../../client/components/markdown/blocks";
 import { completedTurnFooters, continuesTurn, replyTurnDuration, startsTurn, type Entry } from "../../client/state/turn-duration";
-import { EMPTY_FILTERS, LANE_ORDER, taskKey, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../../client/tasks/model";
+import { EMPTY_FILTERS, LANE_ORDER, searchMessageKey, taskKey, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../../client/tasks/model";
 import { at, createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -110,6 +111,27 @@ function makeCard(overrides: Partial<TaskCard> & { id: string }): TaskCard {
 }
 
 describe("Invariant 1: Exhaustive finite-state equivalence between classifyAgent and lane-oracle", () => {
+  // 9ee767c2d: clearing attention cannot clear the error of a settled turn.
+  it("retains a settled failure across attention transitions unless a permission intervenes", () => {
+    for (const status of ["idle", "closed"] as const) for (const requiresAttention of [true, false]) {
+      for (const pendingPermissionCount of [0, 1, 200]) for (const lastError of ["quota", "配额", "error\nretry"]) {
+        const result = classifyAgent({ status, requiresAttention, pendingPermissionCount, lastError });
+        expect(result.status).toBe(pendingPermissionCount ? "needs_input" : "failed");
+      }
+    }
+  });
+
+  // 897c4f2d7 and e18923e62: loading history does not start a turn.
+  it.each(["prompt", "settled"] as const)("recognizes a restored agent from %s evidence", evidence => {
+    for (const hasActiveTurn of [true, false]) for (const lastError of ["quota", null]) {
+      const result = classifyAgent({
+        status: "initializing", previouslySettled: evidence === "settled",
+        lastUserMessageAt: evidence === "prompt" ? at(1) : null, hasActiveTurn, lastError,
+      });
+      expect(result.status).toBe(hasActiveTurn ? "running" : lastError ? "failed" : "done");
+    }
+  });
+
   it("agrees across all 2,400 combinations of lifecycle, permissions, attention, lastError, prompt, activeTurn, and previouslySettled", () => {
     const statuses = ["initializing", "idle", "running", "error", "closed"] as const;
     const reasons = [null, undefined, "finished", "error", "permission"] as const;
@@ -166,6 +188,53 @@ describe("Invariant 1: Exhaustive finite-state equivalence between classifyAgent
           }
         }
       }
+    }
+  });
+
+  // 28e164dd4 and 17ec38d79: a daemon wait represents work, except after a failure.
+  it.each(["clean", "read failure"] as const)("applies a waiting count to a %s parent", state => {
+    for (const waitingOn of [undefined, 0, 1, 200]) {
+      const parent = makeCard({ id: "parent", lane: "done", waitingOn, error: state === "clean" ? null : "limit" });
+      const waiting = state === "clean" && !!waitingOn;
+      const result = withActiveSubtasks(parent);
+      expect(result.lane).toBe(waiting ? "running" : "done");
+      expect(!!result.waitingOnSubtasks).toBe(waiting);
+      expect(withActiveSubtasks(result)).toBe(result);
+    }
+  });
+
+  // 1f8fe0aff: only actual running children can move an unread failure.
+  it("promotes a failed parent independently of child order and clears waiting flags on archive", () => {
+    const states = ["running", "needs_input", "done", "failed"] as const;
+    for (const a of states) for (const b of states) for (const waitingOn of [0, 1]) {
+      const parent = makeCard({
+        id: "parent", lane: "review", status: "failed", error: "limit", waitingOn,
+        children: [a, b].map((status, i) => ({ id: String(i), title: "child", status })),
+      });
+      const active = a === "running" || b === "running";
+      const result = withActiveSubtasks(parent);
+      expect(result.lane).toBe(active ? "running" : "review");
+      expect(result.error).toBe(parent.error);
+      expect(!!result.failedWhileWaiting).toBe(active);
+      for (const mode of ["agent", "workspace"] as const) {
+        const archived = withArchived(result, mode);
+        expect(archived.failedWhileWaiting).toBeUndefined();
+        expect(archived.waitingOnSubtasks).toBeUndefined();
+        expect(withActiveSubtasks(archived)).toBe(archived);
+      }
+    }
+  });
+
+  // c785d860e and 9e1befd3c: named accounts keep their identity even when the family arrives later.
+  it.each(["done", "failed"] as const)("attributes recorded errors on a %s card to the right provider family", status => {
+    const card = makeCard({ id: "account", provider: "work", lane: status === "failed" ? "review" : "done",
+      status, error: status === "failed" ? "original" : null });
+    const prompt = Date.parse(card.timing.lastUserMessageAt!);
+    for (const offset of [-1, 0, 1]) for (const claudeInstance of [true, false]) {
+      const result = withTurnError(card, { message: "recorded", endedAt: prompt + offset, claudeInstance });
+      expect(result.provider).toBe("work");
+      expect(result.errorProvider).toBe(offset >= 0 && claudeInstance ? "claude" : undefined);
+      expect(result.error).toBe(offset < 0 || status === "failed" ? card.error : "recorded");
     }
   });
 
@@ -228,6 +297,29 @@ describe("Invariant 2: Multi-host taskKey isolation across filterLanes, summariz
   const ownHost: TaskHost = { id: "host-own", label: "Local", local: true, online: true };
   const remoteA: TaskHost = { id: "host-a", label: "Studio", local: false, online: true };
   const remoteB: TaskHost = { id: "host-b", label: "Mini", local: false, online: true };
+
+  // dba9f30e5: the same child ID may occur under different parents on each host.
+  it("preserves all real and provider cards in every neighbourhood under rotations and reversal", () => {
+    const lanes = emptyLanes();
+    const cards = [ownHost, remoteA, remoteB].flatMap(host =>
+      [null, "team-a", "team-b"].map(parentId => makeCard({
+        id: "shared", host,
+        ...(parentId ? {
+          parent: { id: parentId, title: parentId, missing: false, archived: false },
+          subagent: { subtitle: "Explore", type: "Explore" },
+        } : {}),
+      })),
+    );
+    for (const order of [cards, [...cards].reverse()]) for (let i = 0; i < order.length; i++) {
+      lanes.running.cards = order.slice(i).concat(order.slice(0, i));
+      const neighbours = laneNeighbours(lanes, LANE_ORDER);
+      const keys = lanes.running.cards.map(searchMessageKey);
+      expect(neighbours.size).toBe(cards.length);
+      keys.forEach((key, index) => {
+        expect(neighbours.get(key)).toEqual([keys[index - 1] ?? null, keys[index + 1] ?? null]);
+      });
+    }
+  });
 
   it("never lets a provider subagent on one host shadow a real parent agent with the same id on another host when hiding subtasks", () => {
     const parentOwn = makeCard({
@@ -349,9 +441,33 @@ describe("Invariant 2: Multi-host taskKey isolation across filterLanes, summariz
         firstMessage: (card) => promptMap.get(taskKey(card)),
       };
       const summary = summarizeCountLanes(lanes, true, scope);
+      expect(summary.shown).toEqual(combined);
+      expect(summary.messages).toEqual(filters.query ? promptMap : undefined);
       expect(summary.counts.needsInput).toBe(combined.needs_input.cards.length);
       expect(summary.counts.running).toBe(combined.running.cards.length);
       expect(summary.counts.review).toBe(combined.review.cards.length);
+    }
+  });
+
+  it("preserves unfiltered snapshots and computes hidden tasks against the unscoped hosts", () => {
+    const all = emptyLanes();
+    for (const id of LANE_ORDER) for (const host of [ownHost, remoteA, remoteB]) {
+      all[id].cards.push(makeCard({ id, host, lane: id, title: host.label }));
+    }
+    for (const query of ["", " ", "\n\t"]) {
+      const filters = { ...EMPTY_FILTERS, query };
+      expect(filterLanes(all, filters)).toBe(all);
+      for (const host of [ownHost, remoteA, remoteB]) {
+        const subset = emptyLanes();
+        for (const lane of LANE_ORDER) subset[lane].cards = all[lane].cards.filter(card => card.host === host);
+        const scoped = summarizeCountLanes(subset, true, { filters }, null, all);
+        expect(scoped.shown).toBe(subset);
+        expect(scoped.counts.hidden).toHaveLength(6);
+        expect(scoped.counts.hidden?.every(card => card.host !== host)).toBe(true);
+        const reset = summarizeCountLanes(all, true, { filters }, scoped.counts, all);
+        expect(reset.counts.hidden).toEqual([]);
+        expect(reset.counts.running).toBe(3);
+      }
     }
   });
 
@@ -750,18 +866,63 @@ describe("Invariant 5: Turn boundary consistency and sort comparator strict weak
   }
 
   it("splits reloaded history (turnId undefined) from a subsequent live autonomous turn consistently across startsTurn, continuesTurn, completedTurnFooters, and replyTurnDuration", () => {
-    const entries: Entry[] = [
-      makeEntry("user_message", 1_000, "prompt"),
-      makeEntry("assistant_message", 6_000, "reloaded reply"),
-      makeEntry("assistant_message", 600_000, "live autonomous wake", "live-turn-2"),
+    for (const duration of [1, 5_000, 90_000]) for (const gap of [0, 1, 4_999, 5_000, 594_000]) {
+      const end = 1_000 + duration;
+      const entries = [
+        makeEntry("user_message", 1_000, "prompt"),
+        makeEntry("assistant_message", end, "reloaded reply"),
+        makeEntry("assistant_message", end + gap, "live autonomous wake", "live-turn-2"),
+      ];
+      expect(startsTurn(entries[1]!, entries[2]!)).toBe(true);
+      expect(continuesTurn(entries[1]!, entries[2]!)).toBe(false);
+      expect(completedTurnFooters(entries, false, null)[0]?.durationMs).toBe(duration);
+      expect(replyTurnDuration(entries, end, "reloaded reply")).toBe(duration);
+    }
+  });
+
+  // 404459207: the last recorded start in (previous, first] owns an autonomous reply.
+  it("selects exactly the last eligible start, including tied and out-of-window marks", () => {
+    const entries = [
+      makeEntry("assistant_message", 100, "previous", "a"),
+      makeEntry("assistant_message", 200, "notice", "b"),
+      makeEntry("assistant_message", 300, "answer", "b"),
     ];
+    const domain = [99, 100, 101, 150, 199, 200, 201, 300];
+    for (let mask = 0; mask < 2 ** domain.length; mask++) {
+      const starts = domain.filter((_, i) => mask & (1 << i));
+      const eligible = starts.filter(at => at > 100 && at <= 200);
+      const expected = eligible.length ? Math.max(...eligible) : 200;
+      for (const marks of [starts, starts.flatMap(at => [at, at])]) {
+        const footer = completedTurnFooters(entries, false, null, { marks: { starts: marks, ends: [] } }).at(-1);
+        expect(footer?.startedAt).toBe(expected);
+        expect(footer?.durationMs).toBe(300 - expected);
+      }
+    }
+  });
 
-    expect(startsTurn(entries[1]!, entries[2]!)).toBe(true);
-    expect(continuesTurn(entries[1]!, entries[2]!)).toBe(false);
+  it("splits unprompted history exactly at recorded starts and settled ends", () => {
+    for (const gap of [0, 1, 4999, 5000, 5001, 10000]) {
+      const prev = makeEntry("assistant_message", 100, "previous");
+      const next = makeEntry("assistant_message", 100 + gap, "next");
+      for (const offset of [-1, 0, 1, gap - 5000, gap - 1, gap, gap + 1]) {
+        const mark = 100 + offset;
+        expect(startsTurn(prev, next, { starts: [mark], ends: [] })).toBe(offset > 0 && offset <= gap);
+        expect(startsTurn(prev, next, { starts: [], ends: [mark] })).toBe(offset >= 0 && gap - offset >= 5000);
+      }
+    }
+  });
 
-    const footers = completedTurnFooters(entries, false, null);
-    expect(footers[0]?.durationMs).toBe(5_000);
-    expect(replyTurnDuration(entries, 6_000, "reloaded reply")).toBe(5_000);
+  // d9377e52a: a later change of provider cannot rewrite an earlier reply's provenance.
+  it("retains each completed reply's own provider across switches", () => {
+    for (const first of ["claude", "codex", "cursor"]) for (const second of ["claude", "codex", "cursor"]) {
+      const entries = [
+        { ...makeEntry("user_message", 1, "one"), provider: second },
+        { ...makeEntry("assistant_message", 2, "first"), provider: first },
+        { ...makeEntry("user_message", 3, "two"), provider: first },
+        { ...makeEntry("assistant_message", 4, "second"), provider: second },
+      ];
+      expect(completedTurnFooters(entries, false, null).map(row => row.provider)).toEqual([first, second]);
+    }
   });
 
   it("agrees between completedTurnFooters, replyTurnDuration, and independent prompted + autonomous expected turn models across randomized timelines", () => {

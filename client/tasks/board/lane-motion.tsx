@@ -43,9 +43,9 @@
  */
 import React, { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Animated, Platform, View } from "react-native";
-import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../model";
+import { LANE_ORDER, searchMessageKey, type LaneId, type LaneModel, type TaskCard } from "../model";
 import { MOTION } from "./board-style";
-import { anchorDrift, inView, laneChurn, laneNeighbours, listScroll, motionCardKey, movedCards, planLaneMotion, sameCards, sameOrder, type LaneMove, type MotionCardKey, type MotionFrame, type Neighbours, type Rect } from "./lane-motion-plan";
+import { anchorDrift, inView, laneChurn, laneNeighbours, listScroll, movedCards, planLaneMotion, sameCards, sameOrder, type LaneMove, type MotionCardKey, type MotionFrame, type Neighbours, type Rect } from "./lane-motion-plan";
 
 const COVER = Platform.OS !== "web";
 /** JS-driven: the web's offsets are set from JS in the frame they belong to. */
@@ -514,7 +514,7 @@ export function createLaneMotionStore(flights: boolean): LaneMotionStore {
 /** `next` is `last` with cards added after its last one, and at least one card was before them. */
 export function appended(last: readonly MotionCardKey[], next: readonly MotionCardKey[]): boolean {
   if (last.length === 0 || next.length <= last.length) return false;
-  for (let index = 0; index < last.length; index++) if (motionCardKey(last[index]!) !== motionCardKey(next[index]!)) return false;
+  for (let index = 0; index < last.length; index++) if (searchMessageKey(last[index]!) !== searchMessageKey(next[index]!)) return false;
   return true;
 }
 
@@ -528,7 +528,7 @@ function index(lanes: Record<LaneId, LaneModel>): { laneOf: Map<string, LaneId>;
   const byId = new Map<string, TaskCard>();
   LANE_ORDER.forEach((lane) => {
     for (const card of lanes[lane].cards) {
-      const key = motionCardKey(card);
+      const key = searchMessageKey(card);
       laneOf.set(key, lane);
       byId.set(key, card);
     }

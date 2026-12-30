@@ -9,7 +9,7 @@ import { useRpc } from "../../debug/use-rpc";
 import { SidebarRow, useToast } from "@getpaseo/plugin/client/ui";
 import { effectiveCard, type SidebarCount, type TasksSettings } from "../../../shared/tasks-settings";
 import { StatusIcon, useTaskTokens } from "../cards";
-import { filterLanes, holdTasksHandoff, summarizeCountLanes, useTasks, withSubagentCards, type CountScope, type SidebarCounts } from "../data";
+import { holdTasksHandoff, summarizeCountLanes, useTasks, withSubagentCards, type CountScope, type SidebarCounts } from "../data";
 import { firstPromptsVersion, subscribeFirstPrompts } from "../data/first-prompt";
 import { searchPromptFor } from "../data/search-first-prompts";
 import { subagentFirstPrompts } from "../data/subagent-timeline";
@@ -356,19 +356,8 @@ function OverviewTasksEntry(props: PluginSidebarItemProps & { settings: TasksSet
       historyWindowMs: unscopedTasks.historyWindowMs,
     });
 
-    const messages = new Map<string, string>();
-    if (scope.firstMessage) {
-      for (const lane of Object.values(all)) {
-        for (const card of lane.cards) {
-          const text = scope.firstMessage(card);
-          if (text !== undefined) messages.set(searchMessageKey(card), text);
-        }
-      }
-    }
-
-    const shown = filterLanes(all, scope.filters, messages, scope.home);
-    const hiddenCount = scope.filters.hideSubtasks ? hiddenSubtaskCount(all, shown, scope.filters, messages, scope.home) : 0;
     const summary = summarizeCountLanes(all, ready, scope, previousCountsRef.current, baselineAll);
+    const hiddenCount = scope.filters.hideSubtasks ? hiddenSubtaskCount(all, summary.shown, scope.filters, summary.messages, scope.home) : 0;
     const stableCounts: SidebarCounts =
       previousCountsRef.current === summary.counts &&
       previousCountsRef.current.questions?.length === summary.questions.length &&
@@ -376,7 +365,7 @@ function OverviewTasksEntry(props: PluginSidebarItemProps & { settings: TasksSet
         ? previousCountsRef.current
         : { ...summary.counts, questions: summary.questions };
     return {
-      lanes: shown,
+      lanes: summary.shown,
       hiddenSubtasks: hiddenCount,
       overviewCounts: stableCounts,
     };

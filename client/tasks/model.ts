@@ -396,11 +396,14 @@ export function taskKeyOn(agentId: string, host: string | null): string {
  * is only unique per parent agent).
  */
 export function searchMessageKey(card: { id: string; host?: TaskHost; subagent?: unknown; parent?: { id: string } | null }): string {
-  const base = taskKey(card);
-  if (!card.subagent) return base;
-  return `${base}\u0000sub\u0000${card.parent?.id ?? ""}`;
+  return searchMessageKeyOn(card.id, hostKeyOf(card), card.subagent ? card.parent?.id ?? "" : null);
 }
 
+/** The same card identity when a selection outlives the card object. */
+export function searchMessageKeyOn(id: string, host: string | null, subagentParentId?: string | null): string {
+  const base = taskKeyOn(id, host);
+  return subagentParentId == null ? base : `${base}\u0000sub\u0000${subagentParentId}`;
+}
 
 /** Whether two cards (or a card and a question opened on one) are on the same host: the board's own, or the same other one. */
 export function sameHost(a: { host?: TaskHost }, b: { host?: TaskHost }): boolean {

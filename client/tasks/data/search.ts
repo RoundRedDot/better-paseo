@@ -23,8 +23,15 @@ export function taskSearchText(card: TaskCard): string {
 
 /** `query` is already trimmed and lower-cased, as in `filterLanes`. */
 export function matchesTaskSearch(card: TaskCard, query: string, firstMessage?: string, home?: string): boolean {
-  // Another host's task runs under that machine's home: this one's does not stand for it.
-  const text = `${taskSearchText(card)} ${shortenHome(card.location.cwd, remoteCard(card) ? undefined : home).toLowerCase()}`;
-  const message = firstMessage?.toLowerCase() ?? "";
-  return query.split(/\s+/).filter(Boolean).every((word) => text.includes(word) || message.includes(word));
+  if (!query) return true;
+  const text = taskSearchText(card);
+  let path: string | undefined;
+  let message: string | undefined;
+  for (const word of query.split(/\s+/)) {
+    if (text.includes(word)) continue;
+    // Metadata already includes the raw path. Only this host can have a home alias.
+    if (home && !remoteCard(card) && (path ??= shortenHome(card.location.cwd, home).toLowerCase()).includes(word)) continue;
+    if (!firstMessage || !(message ??= firstMessage.toLowerCase()).includes(word)) return false;
+  }
+  return true;
 }

@@ -50,6 +50,78 @@ const hits = (card = base, query = "sche", prompt?: string, view = visible) => t
 const hidden = (card: TaskCard, query = "sche", prompt?: string, view = visible) =>
   hits(card, query, prompt, view).filter((hit) => !hit.visible);
 
+describe("search properties", () => {
+  // 8c7b4f64d: both spellings find the same path, but a hidden home is never highlighted.
+  it("keeps home aliases and raw paths aligned across visibility changes", () => {
+    for (const home of ["/home/alice", "/Users/dev"]) for (const tail of ["app", "应用", "a/b"]) {
+      const card = { ...base, location: { ...base.location, cwd: home + "/" + tail } };
+      for (const path of [true, false]) for (const query of [home, "~/", tail]) {
+        const hit = taskSearchHits(card, query, { ...visible, path, folder: false }, undefined, "prompt", home)
+          .find(item => item.field === "path");
+        expect(hit?.text).toBe("~/" + tail);
+        expect(hit?.visible).toBe(path && query !== home);
+        expect(hit?.ranges.map(({ start, end }) => hit.text.slice(start, end))).toEqual(query === home ? [] : [query]);
+      }
+    }
+  });
+
+  it("keeps every snippet boundary between complete code points", () => {
+    for (const size of [6, 8, 16, 20, 80]) {
+      for (const n of [size - 1, size, size + 1]) {
+        const text = "😀" + "x".repeat(n) + "hit" + "z".repeat(n) + "😀";
+        for (const preview of [false, true]) {
+          const value = searchSnippet(text, "hit", "prompt", preview);
+          expect(value).toContain("hit");
+          expect(value, JSON.stringify({ n, preview })).not.toMatch(/[\uD800-\uDFFF]/u);
+        }
+      }
+    }
+  });
+
+  it("never splits a surrogate pair when shortening a branch or either breadcrumb", () => {
+    for (let i = 0; i < 16; i++) {
+      const token = "x".repeat(i) + "😀" + "x".repeat(15 - i);
+      for (const value of [
+        searchBranch(token + "hit", "hit", 12),
+        searchBranch("fix/long-" + token + "hit", "hit", 12),
+        searchBreadcrumb(token, token + "hit", "hit", 20),
+        searchBreadcrumb(token + "hit", token, "hit", 24),
+      ]) {
+        expect(value).toContain("hit");
+        expect(value).not.toMatch(/[\uD800-\uDFFF]/u);
+      }
+    }
+  });
+
+  it("maps literal matches back to exactly the matching source code points", () => {
+    const alphabet = ["İ", "i", "😀", "A", "中", ".", "Σ"];
+    for (const a of alphabet) for (const b of alphabet) for (const c of alphabet) {
+      const text = a + b + c;
+      for (const query of ["i", "i\u0307", "\u0307", "😀 .", "a 中 i", "😀 😀"]) {
+        const ranges = searchRanges(text, query);
+        const matched = ranges.map(({ start, end }) => text.slice(start, end)).join("");
+        const expected = [a, b, c].filter(char => query.split(" ").some(word => char.toLowerCase().includes(word))).join("");
+        expect(matched, JSON.stringify({ text, query })).toBe(expected);
+        expect(ranges.every(({ start, end }, i) =>
+          start >= 0 && start < end && end <= text.length && (!i || start > ranges[i - 1]!.end))).toBe(true);
+      }
+    }
+  });
+
+  // 93cbb1e5c: cropping machine values must retain whole tokens.
+  it("keeps machine tokens intact at every preview cut", () => {
+    for (const field of ["path", "id", "branch", "model"] as const) {
+      for (const sep of ["/", "-"]) for (const width of [1, 7, 20, 81, 120]) {
+        const token = "a".repeat(width) + "hit" + "b".repeat(width);
+        const text = "left".repeat(30) + sep + token + sep + "right".repeat(30);
+        const preview = searchSnippet(text, "hit", field, true);
+        expect(preview).toContain(token);
+        expect(preview.replaceAll("…", "").split(/[-/]/).every(part => text.split(sep).includes(part))).toBe(true);
+      }
+    }
+  });
+});
+
 describe("search hit design examples", () => {
   it("reports a matching displayed path without exposing the original home", () => {
     const card = { ...base, location: { ...base.location, cwd: "/Users/dev/work/app" } };
