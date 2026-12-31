@@ -52,10 +52,7 @@ export const linkLabelProps = { dataSet: { bclinklabel: "" } } as const;
 
 const added = new Set<string>();
 
-/**
- * Adds the hover rules for a link colour to the page once (`tokens.link`, not
- * `currentColor`: a code span inside a link has its own grey).
- */
+/** Adds the hover rules for a link colour to the page once. */
 export function ensureLinkHoverStyle(color: string): void {
   // Checked once per colour and copy of this module: links call it as they render.
   if (added.has(color) || typeof document === "undefined" || !document.head) return;

@@ -207,7 +207,7 @@ describe("prose web links", () => {
     const renderer = await render("[提交 `abcdef0`](https://github.com/example/project/commit/abcdef0)", undefined, webContext);
     const label = links(renderer)[0]!.find((node) => String(node.type) === "Text" && node.props.dataSet?.bclinklabel === "");
     const chip = label.find((node) => String(node.type) === "Text" && node.props.dataSet?.pmono === "");
-    expect(flat(chip.props.style).backgroundColor).toBe(webTokens.v2.surface2);
+    expect(flat(chip.props.style)).toMatchObject({ color: webTokens.link, backgroundColor: webTokens.v2.surface2 });
     const rule = linkHoverRule(webTokens.link);
     expect(rule.match(/background-image:/g)).toHaveLength(1);
     expect(rule).toContain("[data-bclinklabel]:has([data-pmono]) { padding-bottom: 3px; }");
