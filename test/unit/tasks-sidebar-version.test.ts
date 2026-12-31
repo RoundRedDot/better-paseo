@@ -21,6 +21,12 @@ it("reads the desktop app version and keeps an unidentified web client on the ol
   expect(invoke).toHaveBeenCalledWith("desktop_get_runtime_info");
 });
 
+it.each(["macos", "linux"])("offers the overview on the %s desktop without an Expo manifest", async (os) => {
+  vi.stubGlobal("__rnMockOS", os);
+  vi.stubGlobal("expo", undefined);
+  expect(await readSidebarSupport()).toBe(true);
+});
+
 it.each(["android", "ios"])("checks the installed %s app manifest", async (os) => {
   vi.stubGlobal("__rnMockOS", os);
   for (const version of ["0.20.99", "0.21.0", "0.21.1"]) {

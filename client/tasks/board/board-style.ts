@@ -6,6 +6,10 @@ import { cubicBezier } from "../../ui/tokens/motion";
 
 export { cubicBezier } from "../../ui/tokens/motion";
 
+export function usesTouchBoardLayout(): boolean {
+  return Platform.OS === "ios" || Platform.OS === "android";
+}
+
 /**
  * The board's own palette, after Linear's board (page #f9f9fa, lanes
  * #f6f6f7 in its light theme): the page is `surface0` and each lane a

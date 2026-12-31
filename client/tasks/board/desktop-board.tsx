@@ -11,7 +11,7 @@ import { LANE_ORDER, LANE_STATUS, hostKeyOf, isHistoryLane, openOnHost, readKey,
 
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
-import { HAIRLINE, MOTION, PANEL_RADIUS, boardPalette } from "./board-style";
+import { HAIRLINE, MOTION, PANEL_RADIUS, boardPalette, usesTouchBoardLayout } from "./board-style";
 import { BoardReleaseNotice } from "./release-notice";
 import { BoardEmptyState } from "./empty-state";
 import { LANE_EMPTY_ICON } from "./strings";
@@ -240,7 +240,7 @@ export function DesktopBoard(props: {
   // or the switch. A click or tap outside, Esc or the switch puts it away;
   // the remembered open state stays the wide board's. Selecting a card
   // also shows a closed sidebar for the moment, as a floating panel.
-  const touch = Platform.OS !== "web";
+  const touch = usesTouchBoardLayout();
   const sidebarMin = touch ? TABLET_SIDEBAR.min : SIDEBAR.min;
   const [preference, setPreferenceState] = useState<SidebarPreference>(readSidebarPreference);
   const setPreference = useCallback((update: (current: SidebarPreference) => SidebarPreference) => {
@@ -1343,11 +1343,13 @@ function SidebarColumn(props: {
     </View>
   );
   if (!props.open && (!mounted || reduced)) return null;
-  const width = Platform.OS !== "web" && dragging ? liveWidth : props.width;
+  const touch = usesTouchBoardLayout();
+  const gutter = touch ? 0 : SIDEBAR.gap;
+  const width = Platform.OS !== "web" && dragging ? (touch ? liveWidth : Animated.add(liveWidth, gutter)) : props.width + gutter;
   const slotWidth = Platform.OS === "web"
     ? reduced ? props.width + SIDEBAR.gap : progress.interpolate({ inputRange: [0, 1], outputRange: [0, props.width + SIDEBAR.gap] })
     : !props.open ? 0 : dragging ? Animated.add(liveWidth, SIDEBAR.gap) : props.width + SIDEBAR.gap;
-  const pad = Platform.OS === "web" ? COLUMN_PAD.web : COLUMN_PAD.native;
+  const pad = touch ? COLUMN_PAD.native : COLUMN_PAD.web;
   const panel = (
     <Animated.View
       ref={panelRef}
@@ -1356,15 +1358,15 @@ function SidebarColumn(props: {
         position: "absolute",
         top: 0,
         bottom: 0,
-        right: Platform.OS === "web" ? 0 : SIDEBAR.gap,
-        width: Platform.OS === "web" ? props.width + SIDEBAR.gap : width,
+        right: touch ? SIDEBAR.gap : 0,
+        width,
         // Cover the board's right edge without moving or widening the cards.
         paddingLeft: pad.left,
         paddingRight: pad.right,
         paddingTop: 4,
         paddingBottom: 12 + (props.bottomInset ?? 0),
         minHeight: 0,
-        ...(Platform.OS === "web" ? sidebarSurface(props.theme.colors.surface0, taskTokens(props.theme).isDark) : { backgroundColor: props.theme.colors.surface0 }),
+        ...(!touch ? sidebarSurface(props.theme.colors.surface0, taskTokens(props.theme).isDark) : { backgroundColor: props.theme.colors.surface0 }),
         zIndex: 1,
         ...(Platform.OS === "web" ? {
           opacity: 1,
@@ -1372,7 +1374,7 @@ function SidebarColumn(props: {
         } : null),
       }}
     >
-      {Platform.OS !== "web" ? <TabletSidebarEdge border={dragging ? props.theme.colors.accent : props.theme.colors.border} surface={props.theme.colors.surface0}
+      {touch ? <TabletSidebarEdge border={dragging ? props.theme.colors.accent : props.theme.colors.border} surface={props.theme.colors.surface0}
         isDark={taskTokens(props.theme).isDark} shadow testID="tasks-sidebar" /> : null}
       {handle}
       {/* A file the details open covers the column edge to edge; the handle stays above it. */}

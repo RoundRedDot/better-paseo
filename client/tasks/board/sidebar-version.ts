@@ -24,6 +24,9 @@ export async function readSidebarSupport(): Promise<boolean> {
     const info = await app.paseoDesktop?.invoke?.("desktop_get_runtime_info");
     return supportsSidebarOverview(info?.appVersion);
   }
+  // GPUI gained client plugin loading after the custom sidebar layout shipped.
+  // Its Expo Constants adapter has no manifest.
+  if (["macos", "linux"].includes(Platform.OS)) return true;
   const manifest = app.expo?.modules?.ExponentConstants?.manifest;
   const config = typeof manifest === "string" ? JSON.parse(manifest) : manifest;
   return supportsSidebarOverview(config?.version, Platform.OS === "ios" ? config?.ios?.buildNumber : undefined);

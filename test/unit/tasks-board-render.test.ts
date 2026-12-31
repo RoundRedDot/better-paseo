@@ -902,6 +902,20 @@ describe("Tasks search coverage and centred toolbar", () => {
     vi.mocked(Animated.Value).mockRestore();
   });
 
+  it.each(["macos", "linux"])("uses the desktop toolbar and floating detail column on %s", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    writeSidebarPreference({ open: false, width: 380 });
+    await act(async () => { renderer = TestRenderer.create(screen(false)); });
+    layOut(1600);
+    expect(hostsById("desktop-toolbar")).toHaveLength(1);
+    expect(hostsById("tablet-view")).toHaveLength(0);
+    const card = cards()[0]!;
+    await act(async () => { card.props.onSelect(card.props.card); });
+    expect(hostsById("sidebar-floating")).toHaveLength(1);
+    expect(hostsById("sidebar-resize")).toHaveLength(1);
+    expect(hostsById("floating-sidebar-resize")).toHaveLength(0);
+  });
+
   it.each([600, 800, 959].flatMap((width) => ([14, 21] as const).filter((base) => width > 600 || base === 14).flatMap((base) => (["en", "zh"] as const).map((language) => ({ width, base, language })))))
   ("keeps $language search inline at $width/UI$base without a repeated search icon", ({ width, base, language }) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";

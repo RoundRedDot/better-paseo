@@ -9,7 +9,7 @@ import { TaskText as Text, HOST_FONT as F, HOST_LINE, TASK_MONO, useTasksFontSca
 import { TagMark, taskTokens } from "../cards";
 import { tipProps } from "../cards/card-hints";
 import { CornerBadge, HoverPressable, RollingTotal, WindowSegments, RoundButton, Segments, SlashMark } from "./board-parts";
-import { HAIRLINE, MOTION } from "./board-style";
+import { HAIRLINE, MOTION, usesTouchBoardLayout } from "./board-style";
 import { FILTER_ICONS, activeChips, clearedParams, emptyGroupsIcon, groupChips, isChipGroup, shownFilterOptions, toggleProject, type ActiveChip, type ChipGroup, type ChipGroupKind, type FilterOptions } from "./filter-options";
 import { iconlessProjects, useRequestProjectIcons } from "./project-icons";
 import { activeFilterCount, canonicalizeLabels, resolveBoardParams, toggleItem, toggleLabelItem } from "./params";
@@ -48,7 +48,7 @@ const TOOLBAR_GAP = 10;
 const DIVIDER_MARGIN = 4;
 
 /** Round and menu buttons share the same height on each platform. */
-const toolbarButtonSize = (scale: number) => taskControlHeight(Platform.OS === "web" ? TASK_TOOLBAR_METRICS.desktop.button : 36, scale);
+const toolbarButtonSize = (scale: number) => taskControlHeight(usesTouchBoardLayout() ? 36 : TASK_TOOLBAR_METRICS.desktop.button, scale);
 const roundButtonSize = (scale: number) => taskControlHeight(Platform.OS === "web" ? 24 : 36, scale);
 const roundIconSize = (scale: number) => Platform.OS === "web" ? taskControlHeight(14, scale) : Math.round(roundButtonSize(scale) / 2);
 const actionIconSize = (scale: number) => Platform.OS === "web" ? taskControlHeight(TASK_TOOLBAR_METRICS.desktop.icon, scale) : roundIconSize(scale);
