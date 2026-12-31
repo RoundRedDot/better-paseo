@@ -821,6 +821,16 @@ For regular tasks on a remote host (excluding sub-agents), write actions require
 
 When a remote host goes offline, task state already verified in the current session may stay visible for read-only viewing.
 
+Owners can use **+ Quick task** (in the toolbar menu when space is tight) to start a new agent
+in a ready workspace. Quick task follows a single host filter. If the board shows several hosts,
+choose one first. Remote starts require host-targeted plugin RPC and Better Paseo on the target.
+The board remembers the workspace, provider and model for that connection when it can verify the
+owner. Always choose a mode if offered. Enter a prompt and select **Start task** or press
+Cmd+Enter (Ctrl+Enter off the Mac). Enter alone adds a line.
+The board submits once. Paseo may finish after reconnecting, so check the board before
+starting another task. Reopen **Quick task** to recover an unconfirmed prompt where available.
+On hosts with accounts, prompts do not survive a full reconnect.
+
 The board groups tasks by state: **waiting** (oldest wait first), **running** (longest first),
 **to review** (finished unread, or failed), **done** (last 7 days by default, 50 at a time) and
 **archived** (archived agents, and those of archived workspaces, in the same window). A parent

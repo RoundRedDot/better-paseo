@@ -36,6 +36,7 @@ function touchSections(sections: MenuSection[]): MenuSection[] {
 
 /** Tablets keep board actions in one row and open compact search below it. */
 export function TabletToolbar(props: {
+  onQuick?: () => void;
   board: BoardController;
   theme: PluginTheme;
   width: number;
@@ -77,6 +78,7 @@ export function TabletToolbar(props: {
   const fieldVisible = searchInToolbar || expandedSearch;
   // Narrow split views cannot fit a centered count between two equally wide slots.
   const centered = props.width >= 2 * minimumActionsWidth + taskControlHeight(120, scale);
+  const quickInMenu = !centered || searching || (searchInToolbar && !inlineSearch);
   const separateFilters = compact || actionWidth === 0 || actionWidth >= 2 * target;
   const menuAnchor = toolbarWidth !== null && actionLayout && viewLayout ? {
     right: toolbarWidth - actionLayout.x - viewLayout.x - viewLayout.width,
@@ -97,6 +99,7 @@ export function TabletToolbar(props: {
     ...sortMenuSections(board.params.sort, strings, (sort) => board.setParams((p) => ({ ...p, sort }))),
   ] : [
     { key: "layout", items: [
+      ...(props.onQuick && quickInMenu ? [{ key: "quick-task", label: strings.quick.title, icon: "Plus", onSelect: () => { close(); props.onQuick?.(); } }] : []),
       ...(!separateFilters ? [{ key: "filters", label: strings.filters, icon: "Filter", onSelect: () => { close(); props.onFilters(); } }] : []),
       { key: "sort", label: strings.sort, icon: "ArrowUpDown", hint: "›", keepOpen: true, onSelect: () => openPage("sort") },
       { key: "width", label: strings.laneWidth.label, icon: "Columns3", submenu: laneWidthMenuSections(board.laneWidth, theme, strings, board.setLaneWidth) },
@@ -161,8 +164,9 @@ export function TabletToolbar(props: {
         <View testID="tablet-toolbar-start" style={{ flex: 1, flexBasis: 0, minWidth: !searching && !searchInToolbar && compact && centered ? minimumActionsWidth : 0, marginLeft: searchInToolbar || (searching && !fieldVisible && narrowSummary) ? 0 : -8, marginRight: searchInToolbar ? 0 : 8, flexDirection: "row", alignItems: "center", gap: 6 }}>
           {searchInToolbar ? search : <>
             {!(searching && !fieldVisible && narrowSummary) ? <ToolbarButton icon="Search" label={strings.searchButton} selected={searchOpen || searching} hideSelectedBackground theme={theme} testID="tablet-search-toggle" onPress={() => { props.filters?.onClose(); setPage(null); setSearchOpen(!searchOpen); }} /> : null}
-            {!fieldVisible ? querySummary : null}
           </>}
+          {props.onQuick && !quickInMenu && <ToolbarButton icon="Plus" label={strings.quick.title} theme={theme} testID="quick-task-open" onPress={props.onQuick} />}
+          {!fieldVisible ? querySummary : null}
         </View>
         {!fieldVisible ? <View accessible pointerEvents="none" accessibilityLabel={strings.total(board.total)} testID="tablet-toolbar-total" style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
           <View testID="tablet-total-slot" style={{ flexShrink: 0, alignItems: "center", justifyContent: "center" }}>

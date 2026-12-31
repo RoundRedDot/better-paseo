@@ -160,6 +160,8 @@ const CARD_MENU_KEYS = new Set(["r", "t", "o", "b", "i", "c", "w", "p", "f", "s"
 /** The desktop board (prototype 01): the bars, then four lanes (five with archived) that scroll sideways when they do not fit, and the details sidebar. */
 export function DesktopBoard(props: {
   screen: PluginScreenProps;
+  quickOpen?: boolean;
+  onQuick?: () => void;
   board: BoardController;
   rootRef: RefObject<View | null>;
   handlers: RefObject<BoardLayoutHandlers | null>;
@@ -595,7 +597,7 @@ export function DesktopBoard(props: {
   // Keys on web: navigation, preview, search and the toolbar's switches. Only
   // while the board is on screen and focus is not somewhere else in the app.
   useEffect(() => {
-    if (Platform.OS !== "web" || typeof document === "undefined" || !board.visible) return;
+    if (Platform.OS !== "web" || typeof document === "undefined" || !board.visible || props.quickOpen) return;
     const chatPanelOpen = () => (rootRef.current as unknown as HTMLElement | null)
       ?.querySelector?.('[data-bcdetailchat] [data-testid="details-layer"]');
     const onKey = (event: KeyboardEvent, ownsActivation = false) => {
@@ -760,7 +762,7 @@ export function DesktopBoard(props: {
       document.removeEventListener("keydown", onCaptureKey, true);
       document.removeEventListener("keydown", onKey);
     };
-  }, [board.visible, rootRef, showCard, keyTarget, navigate]);
+  }, [board.visible, rootRef, showCard, keyTarget, navigate, props.quickOpen]);
 
   const breathing = useBreathing(!tasks.ready && board.visible);
   const reduced = useReducedMotion();
@@ -838,13 +840,14 @@ export function DesktopBoard(props: {
         if (searchRef.current?.isFocused() && String(event.nativeEvent.target) !== String(findNodeHandle(searchRef.current))) searchRef.current.blur();
         return false;
       } : undefined}>
-      {navigationReady ? <BoardNavigationHandlers active={live.visible && !menu && !filtersOpen} move={(key) => {
+      {navigationReady ? <BoardNavigationHandlers active={live.visible && !menu && !filtersOpen && !props.quickOpen} move={(key) => {
         const target = keyTarget();
         if (!target || target.root?.querySelector?.('[data-testid="desktop-more-menu"]')) return false;
         return navigate(key, target);
       }} /> : null}
       {touch ? <TabletToolbar
         board={live}
+        onQuick={props.onQuick}
         theme={theme}
         width={boardWidth}
         laneWidth={layout.laneWidth}
@@ -855,6 +858,8 @@ export function DesktopBoard(props: {
         emptyLanes={emptyLanesSwitch}
       /> : <DesktopToolbar
         board={live}
+        onQuick={props.onQuick}
+        quickOpen={props.quickOpen}
         theme={theme}
         searchRef={searchRef}
         keyHints={boardWidth === 0 || boardWidth >= KEY_HINTS_MIN_WIDTH * Math.max(1, scale)}

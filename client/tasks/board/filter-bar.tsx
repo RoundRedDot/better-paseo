@@ -56,7 +56,7 @@ const laneWidthIconSize = (scale: number) => Math.round(16 * Math.max(1, scale))
 
 export type EmptyLanes = { collapsed: boolean; disabled: boolean; onToggle(): void };
 
-function MoreActions({ board, theme, items, updateAvailable }: { board: BoardController; theme: PluginTheme; items: MenuSection["items"]; updateAvailable: boolean }) {
+function MoreActions({ board, theme, items, updateAvailable, quickOpen }: { board: BoardController; theme: PluginTheme; items: MenuSection["items"]; updateAvailable: boolean; quickOpen?: boolean }) {
   const scale = useTasksFontScale();
   const updateLabel = SETTINGS_STRINGS[useTasksLanguage()].versionBadge;
   const window = useWindowDimensions();
@@ -78,7 +78,7 @@ function MoreActions({ board, theme, items, updateAvailable }: { board: BoardCon
       .catch(() => "failed")
       .finally(() => { if (mounted.current) setBusy(false); });
   }, [busy, refresh]);
-  useEffect(() => board.visible ? bindBoardRefreshShortcut(bounds?.current, press) : undefined, [board.visible, bounds, press]);
+  useEffect(() => board.visible && !quickOpen ? bindBoardRefreshShortcut(bounds?.current, press) : undefined, [board.visible, bounds, press, quickOpen]);
   return (
     <View style={{ zIndex: 20 }}>
     <RoundButton
@@ -114,6 +114,8 @@ export const KEY_HINTS_MIN_WIDTH = 1200;
 export const DesktopToolbar = memo(DesktopToolbarView);
 
 function DesktopToolbarView(props: {
+  onQuick?: () => void;
+  quickOpen?: boolean;
   board: BoardController;
   theme: PluginTheme;
   searchRef: Ref<NativeTextInput>;
@@ -162,6 +164,9 @@ function DesktopToolbarView(props: {
   const toggle = (menuId: FilterMenu) => props.setMenu(props.menu === menuId ? null : menuId);
   const [searchFocused, setSearchFocused] = useState(false);
   const [actionWidth, setActionWidth] = useState(0);
+  const quickInMenu = inlineSearch
+    ? actionWidth < props.laneWidth + 2 * (toolbarButtonSize(scale) + 8) + (chips.length || queryInField ? 8 : 0)
+    : props.searchOpen || actionWidth < 2 * toolbarButtonSize(scale) + 8;
   // Equal side slots keep the total centred; the end slot also measures the search's room.
   const searchWidth = Math.min(props.laneWidth + toolbarButtonSize(scale) + 8, actionWidth - toolbarButtonSize(scale) - 8 - (chips.length ? 8 : 0));
   const searchFits = searchWidth >= 140 * Math.max(1, scale) + toolbarButtonSize(scale) + 8;
@@ -171,6 +176,7 @@ function DesktopToolbarView(props: {
   const actionCount = (props.filters ? 5 : 1) + Number(!!props.sidebar);
   const compactActions = actionWidth > 0 && actionWidth < actionCount * roundButtonSize(scale) + (1 + Number(!!props.sidebar) + 2 * Number(!!props.filters)) * (toolbarButtonSize(scale) - roundButtonSize(scale)) + (actionCount - 1) * TOOLBAR_GAP;
   const moreItems: MenuSection["items"] = [
+    ...(props.onQuick && quickInMenu ? [{ key: "quick-task", label: strings.quick.title, icon: "Plus", onSelect: props.onQuick }] : []),
     ...(compactActions && props.filters ? [
       { key: "archived", label: strings.archivedLane.row, shortcut: "⇧A", checked: board.showArchived, onSelect: () => board.setShowArchived(!board.showArchived) },
     ] : []),
@@ -231,6 +237,8 @@ function DesktopToolbarView(props: {
       {!inlineSearch && searchFits ? <ToolbarSearchReveal visible={props.searchOpen} width={searchWidth}>
         {search}
       </ToolbarSearchReveal> : null}
+      {props.onQuick && !quickInMenu && <RoundButton icon="Plus" quietOutline label={strings.quick.title} theme={theme} onPress={props.onQuick}
+        size={toolbarButtonSize(scale)} iconSize={actionIconSize(scale)} tip={strings.quick.title} testID="quick-task-open" />}
       {chips.length || queryInField ? (
         <View testID="desktop-toolbar-search-summary" style={{ flexDirection: "row", alignItems: "center", minWidth: 0, maxWidth: "100%", flexShrink: 1, gap: 10, overflow: !inlineSearch && searchFits ? "hidden" : undefined }}>
           {chips.map((entry) =>
@@ -312,7 +320,7 @@ function DesktopToolbarView(props: {
         </>
       ) : null}
       </>}
-      <MoreActions board={board} theme={theme} items={moreItems} updateAvailable={updateAvailable && !!openSettings} />
+      <MoreActions board={board} theme={theme} items={moreItems} updateAvailable={updateAvailable && !!openSettings} quickOpen={props.quickOpen} />
       {!compactActions && props.sidebar ? <SidebarSwitch open={props.sidebar.open} sheet={!!props.sidebar.sheet} onToggle={props.sidebar.onToggle} theme={theme} label={props.sidebar.open ? strings.sidebar.hide : strings.sidebar.show} /> : null}
       </View>
     </View>
