@@ -129,14 +129,16 @@ describe("task search fields", () => {
     expect(filterLanes(lanesFor(card), filters)[card.lane].cards).toEqual([]);
   });
 
-  it("lets a matching running child stand alone when the parent's first message does not match", () => {
+  it("shows a first-message match on a child alone only when subtasks are shown", () => {
     const running = { ...card, lane: "running" as const, status: "running" as const };
     const child = { ...running, id: "child", parent: { id: running.id, title: running.title, missing: false, archived: false } };
     // Its card lists the child as a row, as the store builds it.
     const parent = { ...running, children: [{ id: child.id, title: child.title, status: child.status }] };
     const lanes = lanesFor(parent, child);
     const filters = { ...EMPTY_FILTERS, query: "dragonfruit", hideSubtasks: true };
-    expect(filterLanes(lanes, filters, new Map([[child.id, "Dragonfruit"]])).running.cards).toEqual([child]);
+    const childOnly = new Map([[child.id, "Dragonfruit"]]);
+    expect(filterLanes(lanes, filters, childOnly).running.cards).toEqual([]);
+    expect(filterLanes(lanes, { ...filters, hideSubtasks: false }, childOnly).running.cards).toEqual([child]);
     expect(filterLanes(lanes, filters, new Map([[child.id, "Dragonfruit"], [parent.id, "Dragonfruit"]])).running.cards).toEqual([parent]);
   });
 });

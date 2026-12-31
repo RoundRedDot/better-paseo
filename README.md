@@ -897,8 +897,8 @@ until you choose **Manage in Paseo**. Older clients keep the built-in recorder. 
   double-tap an empty lane to collapse it.
 - The bar ends with the done window (24h, 7d, ∞), switches for subtasks, the archived lane and
   groups with no tasks, the sort and the lane width; a pointer resting on a control shows
-  what it does. With subtasks hidden, a subtask folds into its parent's card, but running, waiting
-  and failed ones keep their own card unless the parent's card is in the same lane. Sort by
+  what it does. Turn off **Show subtasks** to hide all separate subtask cards, even when the
+  parent is in another lane or off the board. The parent's subtask list stays intact. Sort by
   workspace, project, branch, folder, title, created, updated, context or duration; the sort covers
   the cards already loaded.
 - Keys on desktop and web: J/K or ↑/↓ within a lane, H/L or ←/→ across lanes, Enter opens the
@@ -1083,7 +1083,7 @@ agent API is required.
 | Sidebar | Sidebar entry count | Waiting · Running · Review | In Classic, show all three counts, Waiting only or none. Hidden by default on native phones. Saved on this device only. |
 | Board | Done lane window | Last 7 days | Last 24 hours, last 7 days or all, for Done and Archived. The board's own window control changes only that board. |
 | Board | Lane width | Default | Narrow (260–280pt), Default (300–340pt) or Wide (340–400pt) on desktop, web and tablets, the same choice as the board's lane width menu; a board too narrow for them scrolls the lanes sideways. Phones show one lane at a time and hide this option. Saved on this device only. |
-| Board | Show subtasks | On | Off, subtasks fold into their parent's card; running, waiting and failed ones keep their own card unless the parent's card is in the same lane. Saved on this device only. |
+| Board | Show subtasks | On | Turning this off hides all separate subtask cards, including provider subagents. Hidden subtasks don't count toward lane or sidebar totals, and their questions don't appear in the sidebar's **View questions**. The parent's subtask list stays intact. Detached tasks outside Archived keep their own cards. Saved on this device only. |
 | Board | Show all | On | The filters and the sidebar list every agent, label, project and workspace in Paseo, with 0 where the board has none, including Done and Archived. Also a switch on the toolbar. Saved on this device only. |
 | Reset | Restore the Tasks defaults | — | Puts the card, board and sidebar options back; the board switch and automatic titles stay. Asks for confirmation. |
 

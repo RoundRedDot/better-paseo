@@ -45,7 +45,7 @@ import { hostLanguage, resetTasksLanguage, resolveTasksLanguage } from "../../cl
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { sampleCards } from "../../client/tasks/sample-cards";
 import { ACTIVE_LANE_ORDER, EMPTY_FILTERS, LANE_ORDER, openOnHost, taskKey, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
-import { filterLanes, type TasksHandle } from "../../client/tasks/data";
+import { filterLanes, withSubagentCards, type TasksHandle } from "../../client/tasks/data";
 
 const defaults = { hideSubtasks: false, doneWindow: "24h" as const };
 
@@ -475,11 +475,14 @@ describe("filter options", () => {
     const child = { ...base, id: "child", parent: { id: "parent", title: "Parent", missing: false, archived: false } };
     const parent = { ...base, id: "parent", parent: null, children: [
       { id: child.id, title: child.title, status: child.status },
-      { id: "provider-child", title: "Provider child", status: base.status, kind: "provider" as const, lane: base.lane, timing: base.timing },
+      { id: "provider-child", title: "Provider child", status: "failed" as const, kind: "provider" as const, lane: "review" as const, timing: base.timing },
     ] };
     for (const lane of LANE_ORDER) tasks.lanes[lane] = { ...tasks.lanes[lane], cards: lane === "running" ? [parent, child] : [] };
     const shown = buildFilterOptions(tasks, { ...EMPTY_PARAMS, hideSubtasks: false });
     const hidden = buildFilterOptions(tasks, { ...EMPTY_PARAMS, hideSubtasks: true });
+    const all = withSubagentCards(tasks.lanes);
+    const filters = { ...EMPTY_FILTERS, hideSubtasks: true };
+    expect(hiddenSubtaskCount(all, filterLanes(all, filters), filters)).toBe(2);
     expect(shown.agents.find((option) => option.id === base.provider)?.count).toBe(3);
     expect(hidden.agents.find((option) => option.id === base.provider)?.count).toBe(1);
     expect(shown.workspaceGroups[0]!.items[0]!.count).toBe(3);

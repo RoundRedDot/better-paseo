@@ -1868,13 +1868,16 @@ describe("mergeHostCounts", () => {
 
   it("sums active lane counts across hosts and tags cards with their host", () => {
     const { own, remote } = twoHosts();
-    const counts = mergeHostCounts([countPart(OWN, own), countPart(STUDIO, remote)], emptyScope());
+    const parts = [countPart(OWN, own), countPart(STUDIO, remote)];
+    const counts = mergeHostCounts(parts, emptyScope({ hideSubtasks: false }));
     const active = [...own, ...remote];
     expect(counts.ready).toBe(true);
     expect(counts.needsInput).toBe(active.filter((card) => card.lane === "needs_input").length);
     expect(counts.running).toBe(active.filter((card) => card.lane === "running").length);
     expect(counts.review).toBe(active.filter((card) => card.lane === "review").length);
     expect(counts.hidden).toEqual([]);
+    // The local running child has no parent on the board. Only the remote root counts.
+    expect(mergeHostCounts(parts, emptyScope())).toMatchObject({ running: 1, hidden: [] });
   });
 
   it("deduplicates shared agent ids in host precedence order (own wins unless own is excluded)", () => {
@@ -2022,7 +2025,7 @@ describe("mergeHostCounts", () => {
     expect(counts.hidden?.map((card) => card.id)).toEqual(["b-only"]);
   });
 
-  it("counts running provider subagents of a done parent even when that parent is not in knownIds", () => {
+  it("counts provider subagents of an off-board parent only when subtasks are shown", () => {
     const base = sampleCards(NOW).find((card) => card.lane === "running")!;
     const doneParent: TaskCard = {
       ...base,
@@ -2038,11 +2041,9 @@ describe("mergeHostCounts", () => {
         timing: base.timing,
       }],
     };
-    const counts = mergeHostCounts(
-      [countPart(OWN, [], { knownIds: new Set(), providerParents: [doneParent] }), countPart(STUDIO, [])],
-      emptyScope(),
-    );
-    expect(counts.running).toBe(1);
+    const parts = [countPart(OWN, [], { knownIds: new Set(), providerParents: [doneParent] }), countPart(STUDIO, [])];
+    expect(mergeHostCounts(parts, emptyScope({ hideSubtasks: false })).running).toBe(1);
+    expect(mergeHostCounts(parts, emptyScope())).toMatchObject({ running: 0, hidden: [] });
   });
 });
 
