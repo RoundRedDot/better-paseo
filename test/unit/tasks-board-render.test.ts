@@ -11885,7 +11885,17 @@ describe("the host filter on the desktop bar", () => {
       layOut(1600);
       await act(async () => { await vi.advanceTimersByTimeAsync(50); });
       const button = renderer!.root.find(node => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === BOARD_STRINGS.en.markFilteredRead);
-      expect(hostsById("lane-header-review")[0]!.props.disabled).toBeFalsy();
+      const header = hostsById("lane-header-review")[0]!;
+      expect(header.props.disabled).toBeFalsy();
+      const collapse = header.find(node => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === BOARD_STRINGS.en.collapse);
+      for (const control of [button, collapse]) {
+        act(() => control.props.onHoverIn());
+        const face = StyleSheet.flatten(control.props.style);
+        expect(face.borderRadius).toBe(face.width / 2);
+        expect(face.backgroundColor).not.toBe("transparent");
+        act(() => control.props.onHoverOut());
+        expect(StyleSheet.flatten(control.props.style).backgroundColor).toBe("transparent");
+      }
       await act(async () => { button.props.onPress(); button.props.onPress(); });
       expect(sent.mock.calls).toEqual([[["sample-unread"]]]);
     } finally {

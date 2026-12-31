@@ -17,7 +17,7 @@ import { BoardEmptyState } from "./empty-state";
 import { LANE_EMPTY_ICON } from "./strings";
 import { LANE_SCROLLBAR_WIDTH, laneScrollProps, useLaneScrollbar } from "./lane-scrollbar";
 import { followPointer, ResizeLine, resizeHandleProps, setResizing, useResizeLine } from "../../ui/resize-line";
-import { liftStyle, surfaceLift } from "../cards/surface-lift";
+import { surfaceLift } from "../cards/surface-lift";
 import { BoardNoticeBanner, CardCell, HoverPressable, LaneFilterHint, LoadMoreRow, NewCardsDot, NewCardsPill, RaiseCell, RaisableCell, RaisedCellKey, RollingCount, SkeletonCard, VerticalLabel, laneHue, useBreathing, useFreshIds, useTap } from "./board-parts";
 import { CollapsedArrivalMarker, createCollapsedArrivals, useCollapsedArrivals, type CollapsedArrivals } from "./collapsed-arrivals";
 import { pillDirection, useSeenCards, useTrackNewCards, useUnseenCards } from "./new-cards";
@@ -84,6 +84,11 @@ const Separator = () => <View style={{ height: 12 }} />;
  */
 /** The sidebar column's side insets: its resize handle at the left, room for the scroll bar at the right. */
 const COLUMN_PAD = { web: { left: 12, right: 16 }, native: { left: 14, right: 14 - SIDEBAR.gap } } as const;
+const laneHeaderButtonStyle = () => ({
+  width: 24, height: 24, borderRadius: 12,
+  alignItems: "center" as const, justifyContent: "center" as const,
+  backgroundColor: "transparent",
+});
 const LANE_PAD = Platform.OS === "web" ? { paddingLeft: 8, paddingRight: 4 } : { paddingHorizontal: 8 };
 const SKELETON_PAD = Platform.OS === "web" ? { paddingLeft: 8, paddingRight: 4 + LANE_SCROLLBAR_WIDTH } : { paddingHorizontal: 8 };
 
@@ -1957,15 +1962,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
             onPress={markReadTap.tap(() => {
               for (const card of readableCards) cardActions(card, callbacks).onRead?.(card);
             })}
-            style={(hovered, pressed) => ({
-              width: 24,
-              height: 24,
-              borderRadius: 6,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: "transparent",
-              ...liftStyle(() => taskTokens(theme), surfaceLift(hovered, pressed)),
-            })}
+            style={laneHeaderButtonStyle}
           >
             <Icon name="CheckCheck" size={14} color={colors.foregroundMuted} />
           </HoverPressable>
@@ -1976,15 +1973,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
           {...tipProps(strings.collapseTip)}
           {...collapseTap.pressIn}
           onPress={collapseTap.tap(props.onToggle)}
-          style={(hovered, pressed) => ({
-            width: 24,
-            height: 24,
-            borderRadius: 6,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: "transparent",
-            ...liftStyle(() => taskTokens(theme), surfaceLift(hovered, pressed)),
-          })}
+          style={laneHeaderButtonStyle}
         >
           <Icon name="FoldHorizontal" size={14} color={colors.foregroundMuted} />
         </HoverPressable>
