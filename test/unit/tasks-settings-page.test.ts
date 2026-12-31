@@ -756,12 +756,45 @@ describe("Tasks half of the settings page", () => {
     expect(api.save).not.toHaveBeenCalled();
   });
 
+  it("saves validated Linear settings on the host without changing device preferences", async () => {
+    const api = makeSettings();
+    const r = panel();
+    await act(async () => deviceTasksStore().update({ showArchived: true, laneWidth: "wide", sidebarCount: "none" }));
+    const before = deviceTasksStore().snapshot().values;
+    const toggle = () => byLabel(r, "Show Linear issue badges");
+    const refresh = () => {
+      api.values = lastSaved(api);
+      act(() => r.update(React.createElement(TasksSettingsPanel, { look: look(), theme: theme as never, side: false })));
+    };
+    expect(toggle().props.accessibilityState.checked).toBe(false);
+    await act(async () => toggle().props.onPress());
+    expect(lastSaved(api).linear).toEqual({ enabled: true, organization: "", teamKeys: "" });
+    refresh();
+    const change = (label: string, text: string) => act(async () => byLabel(r, label).props.onChangeText(text));
+    await change("Linear workspace slug", "https://linear.app/demo");
+    const save = () => button(r, "Save Linear settings");
+    expect(save().props.disabled).toBe(true);
+    await change("Linear workspace slug", "Demo");
+    await change("Linear team keys", "ops, *");
+    expect(save().props.disabled).toBe(true);
+    await change("Linear team keys", "eng, web");
+    expect(save().props.disabled).toBe(false);
+    await act(async () => save().props.onPress());
+    expect(lastSaved(api).linear).toEqual({ enabled: true, organization: "demo", teamKeys: "ENG, WEB" });
+    expect(lastSaved(api).board).toEqual(DEFAULT_TASKS_SETTINGS.board);
+    expect(lastSaved(api).sidebar).toEqual(DEFAULT_TASKS_SETTINGS.sidebar);
+    refresh();
+    await act(async () => toggle().props.onPress());
+    expect(lastSaved(api).linear).toEqual({ enabled: false, organization: "demo", teamKeys: "ENG, WEB" });
+    expect(deviceTasksStore().snapshot().values).toEqual(before);
+  });
+
   it("reset asks first, then keeps the board on", async () => {
-    const api = makeSettings({ values: { ...applyDensity(DEFAULT_TASKS_SETTINGS, "full"), enabled: true } });
+    const api = makeSettings({ values: { ...applyDensity(DEFAULT_TASKS_SETTINGS, "full"), enabled: true, linear: { enabled: true, organization: "demo", teamKeys: "ENG" } } });
     const r = panel();
     await act(async () => button(r, "Reset · Restore the Tasks defaults").props.onPress());
     expect(api.save).not.toHaveBeenCalled();
-    expect(textOf(r.root)).toContain("This restores card, board and sidebar options to their defaults.");
+    expect(textOf(r.root)).toContain("This restores card, board, sidebar and Linear settings to their defaults.");
     await act(async () => button(r, "Confirm · Restore the Tasks defaults").props.onPress());
     expect(api.reset).not.toHaveBeenCalled();
     expect(lastSaved(api)).toEqual({ ...STOCK_SETTINGS, board: { ...STOCK_SETTINGS.board, showArchived: false }, enabled: true });

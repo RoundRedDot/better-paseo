@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef } from "react";
+import { LinearProvider } from "../cards/linear-provider";
 import { Platform, Pressable, Text, View } from "react-native";
 import { TasksTypography, HOST_FONT as F, HOST_LINE } from "../typography";
 import { usePaseo, type PluginScreenProps } from "@getpaseo/plugin/client";
@@ -80,7 +81,11 @@ function BoardReader(props: PluginScreenProps) {
   if (!device.ready) return <BoardBlank {...props} />;
   if (!settings) return <BoardBlank {...props} />;
   if (!settings.enabled) return <BoardOff {...props} />;
-  return <BoardContent {...props} />;
+  return (
+    <LinearProvider hostId={props.host.id} settings={settings.linear}>
+      <BoardContent {...props} />
+    </LinearProvider>
+  );
 }
 
 function BoardBlank(props: PluginScreenProps) {

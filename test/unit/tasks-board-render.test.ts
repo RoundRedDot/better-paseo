@@ -580,6 +580,30 @@ afterEach(() => {
   resetTasksEnabled();
 });
 
+it.each([true, false])("updates Linear links on memoized cards when host settings change (compact: %s)", async (compact) => {
+  const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;
+  const { lanes, byId } = handle;
+  const input = byId.get("sample-input")!;
+  const issue = { id: "ENG-7", organization: "demo" };
+  const linked = { ...input, location: { ...input.location, linearIssues: [issue] } };
+  handle.lanes = { ...lanes, needs_input: { ...lanes.needs_input, cards: [linked] } };
+  handle.byId = new Map(byId).set(input.id, linked);
+  try {
+    await act(async () => { renderer = TestRenderer.create(screen(compact)); });
+    if (!compact) layOut(1600);
+    expect(hostsById("pill-linear")).toHaveLength(0);
+    host.settings = { ...DEFAULT_TASKS_SETTINGS, linear: { enabled: true, organization: "", teamKeys: "" } };
+    await act(async () => renderer!.update(screen(compact)));
+    expect(hostsById("pill-linear").map(textOf)).toEqual(["ENG-7"]);
+    host.settings = DEFAULT_TASKS_SETTINGS;
+    await act(async () => renderer!.update(screen(compact)));
+    expect(hostsById("pill-linear")).toHaveLength(0);
+  } finally {
+    handle.lanes = lanes;
+    handle.byId = byId;
+  }
+});
+
 describe("plan subscription", () => {
   it("enables the todo subscription from plan independently of subtasks", () => {
     const todo = vi.spyOn(todoSummary, "useTodoSummary").mockReturnValue(null);

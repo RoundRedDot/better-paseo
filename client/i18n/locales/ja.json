@@ -676,6 +676,7 @@
     "revealParent": "親タスクを表示",
     "revealParentCard": "親タスクカードを表示",
     "openParent": "親タスクを開く",
+    "openLinear": "Linear で開く",
     "openParentTab": "親タスクのタブで開く",
     "subagentLabel": "セッション内",
     "subagent": "このタスクのセッション内サブタスク（独自タブなし）",
@@ -918,6 +919,16 @@
       "custom": "カスタム"
     },
     "cardTitle": "カード",
+    "linear": {
+      "enabled": "Linear の課題バッジを表示",
+      "hint": "このホストのワークスペースにある課題リンクを使います。バッジを押したときだけ Linear が開きます。",
+      "workspace": "Linear ワークスペースのスラッグ",
+      "workspaceHint": "任意。linear.app/ の後の部分を入力すると、そのワークスペースのリンクだけを表示します。",
+      "teams": "Linear チームキー",
+      "teamsHint": "任意。キーは半角カンマで区切ります。両方の欄を入力すると、ブランチ名と PR タイトルも照合します。",
+      "invalid": "URL ではなくスラッグを入力してください。チームキーの例：ENG, WEB。",
+      "save": "Linear 設定を保存"
+    },
     "fieldsTitle": "表示項目",
     "fieldPreviewTitle": "カードプレビュー",
     "fieldPreviewHint": "上のスイッチに連動します。カプセルをクリックすると一覧を表示します",
@@ -1021,8 +1032,8 @@
     },
     "resetTitle": "リセット",
     "reset": "タスク設定をデフォルトに戻す",
-    "resetHint": "カード・ボード・サイドバーのオプションを初期値に戻します。ボードの有効化と自動タイトル設定は維持されます。",
-    "resetConfirmHint": "カード・ボード・サイドバーのオプションをデフォルト値に戻します。",
+    "resetHint": "カード・ボード・サイドバー・Linear の設定を初期値に戻します。ボードの有効化と自動タイトル設定は維持されます。",
+    "resetConfirmHint": "カード・ボード・サイドバー・Linear の設定を初期値に戻します。",
     "resetCancel": "キャンセル",
     "resetKeep": "現在の設定を維持",
     "resetInvalidHint": "デフォルトに戻すと使用できない設定データが置き換わります。"

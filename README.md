@@ -1085,7 +1085,8 @@ agent API is required.
 | Board | Lane width | Default | Narrow (260–280pt), Default (300–340pt) or Wide (340–400pt) on desktop, web and tablets, the same choice as the board's lane width menu; a board too narrow for them scrolls the lanes sideways. Phones show one lane at a time and hide this option. Saved on this device only. |
 | Board | Show subtasks | On | Off, subtasks fold into their parent's card; running, waiting and failed ones keep their own card unless the parent's card is in the same lane. Saved on this device only. |
 | Board | Show all | On | The filters and the sidebar list every agent, label, project and workspace in Paseo, with 0 where the board has none, including Done and Archived. Also a switch on the toolbar. Saved on this device only. |
-| Reset | Restore the Tasks defaults | — | Puts the card, board and sidebar options back; the board switch and automatic titles stay. Asks for confirmation. |
+| Linear | Show Linear issue badges | Off | On this host only, link to the issue in workspace metadata. Optional workspace slug and team keys filter links. Set both (e.g. `example-team` and `ENG, WEB`) to also match a single issue key in a branch or PR title when metadata is absent. Only pressing the badge opens Linear. No token or background requests. |
+| Reset | Restore the Tasks defaults | — | Resets card, board, sidebar and Linear settings; the board switch and automatic titles stay. Asks for confirmation. |
 
 The Cards and Board groups each have their own reset (the Cards one also restores title lines and
 minimal phone cards), and so do Automatic titles and Translation.

@@ -38,6 +38,8 @@ const hovers = vi.hoisted(() => new Map<string, { enter(): void; leave(): void }
 /** The right-click handlers the cards bind, by the bound element's testID. */
 const contextMenus = vi.hoisted(() => new Map<string, (point: { x: number; y: number }, target: unknown) => void>());
 const copies = vi.hoisted(() => [] as string[]);
+const links = vi.hoisted(() => ({ openLink: vi.fn() }));
+vi.mock("../../client/components/open-link", () => links);
 const openDetailsLayer = vi.hoisted(() => vi.fn(() => () => {}));
 const optionExpansion = vi.hoisted(() => ({
   clipped: false,
@@ -88,6 +90,7 @@ import { asExitPlan } from "./helpers/plan-request";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { CARD_PRESETS } from "../../shared/tasks-settings";
 import { previewSampleCards as sampleCards } from "../../client/tasks/sample-cards";
+import { LinearProvider } from "../../client/tasks/cards/linear-provider";
 import type { PermissionButton } from "../../client/tasks/actions";
 import { permissionButtons } from "../../client/tasks/actions";
 import { formatFooterStamp } from "../../client/ui/time";
@@ -184,6 +187,49 @@ async function render(element: React.ReactElement) {
   });
   return renderer;
 }
+
+it.each([false, true])("isolates web Linear pointer and keyboard activation (compact: %s)", async (compact) => {
+  const onSelect = vi.fn();
+  const onOpen = vi.fn();
+  const card = props("sample-running").card;
+  const child = React.createElement(TaskCardView, props(card.id, {
+    card: { ...card, location: { ...card.location, linearIssues: [{ id: "ENG-7", organization: "demo" }] } },
+    hostId: "own", compact, onSelect, onOpen,
+  }));
+  links.openLink.mockClear();
+  const tree = await render(React.createElement(LinearProvider, {
+    hostId: "own", settings: { enabled: true, organization: "", teamKeys: "" }, children: child,
+  }));
+  const pill = tree.root.find((node) => typeof node.type === "string" && node.props.testID === "pill-linear");
+  expect(nestedButtons(tree.root)).toEqual([]);
+  expect(pill.props).toMatchObject({ role: "link", tabIndex: 0 });
+  expect(pill.props.onStartShouldSetResponder()).toBe(true);
+  expect(pill.props.accessibilityLabel).toContain("ENG-7");
+  const target = { closest: (selector: string) => selector.includes("pill-linear") ? pill : null };
+  await act(async () => contextMenus.get(`task-card-${card.id}`)!({ x: 40, y: 60 }, target));
+  expect(tree.root.findAll((node) => node.props.testID === "task-card-menu")).toHaveLength(0);
+  expect(links.openLink).not.toHaveBeenCalled();
+  const event = () => ({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
+  const click = event();
+  pill.props.onClick(click);
+  expect(click.stopPropagation).toHaveBeenCalledOnce();
+  expect(links.openLink).toHaveBeenCalledExactlyOnceWith("https://linear.app/demo/issue/ENG-7");
+  for (const key of ["Enter", " "]) {
+    links.openLink.mockClear();
+    const down = { ...event(), key };
+    pill.props.onKeyDown(down);
+    expect(down.stopPropagation).toHaveBeenCalledOnce();
+    expect(down.preventDefault).toHaveBeenCalledOnce();
+    pill.props.onKeyDown({ ...event(), key, repeat: true });
+    const up = { ...event(), key };
+    pill.props.onKeyUp(up);
+    expect(up.stopPropagation).toHaveBeenCalledOnce();
+    expect(links.openLink).toHaveBeenCalledExactlyOnceWith("https://linear.app/demo/issue/ENG-7");
+  }
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(onOpen).not.toHaveBeenCalled();
+  act(() => tree.unmount());
+});
 
 it("lifts the sidebar overview like a task card while its controls hover independently", async () => {
   const { card, borderStrong } = taskTokens(THEME);
@@ -1250,11 +1296,12 @@ describe("TaskCardView details", () => {
     );
     const surface = (id: string) => renderer.root.find((node) => typeof node.type === "string" && node.props.testID === `task-card-${id}`);
     /** A click with the system's count, on a card or on something else (the details panel). */
-    const click = (id: string | null, detail: number) => {
+    const click = (id: string | null, detail: number, target?: unknown) => {
       let stopped = false;
-      const event = { detail, preventDefault() {}, stopPropagation: () => void (stopped = true) } as unknown as MouseEvent;
+      const event = { detail, target, preventDefault() {}, stopPropagation: () => void (stopped = true) } as unknown as MouseEvent;
       for (const listener of listeners) listener(event);
       if (!stopped && id) surface(id).props.onPress({ nativeEvent: event });
+      return stopped;
     };
     const chosen = () => onSelect.mock.calls.map(([card]) => card.id);
 
@@ -1283,6 +1330,11 @@ describe("TaskCardView details", () => {
     click("sample-running", 2);
     surface("sample-child-1").props.onPress({ nativeEvent: { detail: 0 } });
     click(null, 2);
+    expect(onOpen).not.toHaveBeenCalled();
+
+    // The second click belongs to the Linear link, not the previously armed card.
+    click("sample-running", 1);
+    expect(click(null, 2, { closest: (selector: string) => selector.includes("pill-linear") ? {} : null })).toBe(false);
     expect(onOpen).not.toHaveBeenCalled();
 
     // Another host's card opens on its host, even once a live update took it off the board between the clicks.

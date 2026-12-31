@@ -12,6 +12,7 @@ import { buildFilterOptions, shownFilterOptions } from "../../client/tasks/board
 import { EMPTY_PARAMS, toggleLabelItem } from "../../client/tasks/board/params";
 import { EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskChild } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
+import { linearBadge, linearConfig } from "../../client/tasks/linear";
 import { fallbackLabelColor } from "../../client/tasks/label-colors";
 import { permissionButtons, respondToPermission } from "../../client/tasks/actions";
 import { cardStart, cardTimer, formatEnded } from "../../client/tasks/cards/card-time";
@@ -2590,6 +2591,49 @@ describe("Tasks data store", () => {
     } finally {
       active.unmount();
       history.unmount();
+    }
+  });
+
+  it("does not infer a Linear issue from placement after the workspace with invalid metadata disappears", async () => {
+    const agent = activeAgent("fallback", { status: "running", workspaceId: "ws" });
+    const placement = makePlacement(agent);
+    placement.checkout.currentBranch = "feature/eng-7";
+    const fake = createFakePaseo({
+      agents: [agent], placements: { fallback: placement },
+      workspaces: [{ ...workspace(), metadata: { issues: [{ url: "invalid" }] } }],
+    });
+    const mounted = await mountTasks(fake, "all", true, true);
+    const config = linearConfig("own", { enabled: true, organization: "demo", teamKeys: "ENG" });
+    const location = () => mounted.current.byId.get("fallback")!.location;
+    try {
+      expect(location().linearIssues).toBeNull();
+      await act(async () => fake.removeWorkspace("ws"));
+      expect(location().branch).toBe("feature/eng-7");
+      expect(linearBadge(location(), undefined, "own", config)).toBeNull();
+      await act(async () => fake.upsertWorkspace({ ...workspace(), gitRuntime: null }));
+      expect(linearBadge(location(), undefined, "own", config)?.id).toBe("ENG-7");
+    } finally {
+      mounted.unmount();
+    }
+  });
+
+  it("refreshes Linear metadata without keeping raw URLs or losing invalid-link evidence", async () => {
+    const source = workspace();
+    const fake = createFakePaseo({ agents: [activeAgent("in-ws", { status: "running" })], workspaces: [source] });
+    const mounted = await mountTasks(fake, "24h");
+    const issues = () => mounted.current.byId.get("in-ws")!.location.linearIssues;
+    try {
+      const options = mounted.current.workspaces;
+      const metadata = { issues: [{ url: "https://linear.app/demo/issue/ENG-7/title?ref=test" }] };
+      await act(async () => fake.upsertWorkspace({ ...source, metadata }));
+      expect(issues()).toEqual([{ id: "ENG-7", organization: "demo" }]);
+      await act(async () => fake.upsertWorkspace({ ...source, metadata: { issues: [{ url: "http://linear.app/demo/issue/ENG-7" }] } }));
+      expect(issues()).toBeNull();
+      await act(async () => fake.upsertWorkspace(source));
+      expect(issues()).toBeUndefined();
+      expect(mounted.current.workspaces).toBe(options);
+    } finally {
+      mounted.unmount();
     }
   });
 

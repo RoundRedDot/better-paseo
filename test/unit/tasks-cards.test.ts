@@ -103,6 +103,7 @@ import { asExitPlan, exitPlanPermission } from "./helpers/plan-request";
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { CARD_PRESETS, type CardSettings, type DensityPreset } from "../../shared/tasks-settings";
 import { previewSampleCards, sampleCards } from "../../client/tasks/sample-cards";
+import { LinearProvider } from "../../client/tasks/cards/linear-provider";
 import type { TaskCard, TaskChild, TaskHost } from "../../client/tasks/model";
 import type { PermissionButton, StopPhase } from "../../client/tasks/actions";
 import {
@@ -989,6 +990,36 @@ describe("StatusIcon", () => {
 });
 
 describe("TaskCardView rows", () => {
+  it.each([true, false])("opens a Linear issue only on a native badge press (compact: %s)", async (compact) => {
+    const base = sample("sample-running");
+    const card = { ...base, location: { ...base.location, branch: "feature/eng-7-test", pullRequest: null } };
+    const onSelect = vi.fn();
+    const onOpen = vi.fn();
+    const child = cardElement(card, { hostId: "own", compact, fields: fields("minimal"), onSelect, onOpen });
+    const view = (enabled: boolean) => React.createElement(LinearProvider, {
+      hostId: "own", settings: { enabled, organization: "demo", teamKeys: "ENG" }, children: child,
+    });
+    opened.openLink.mockClear();
+    const tree = await render(view(false));
+    expect(pills(tree.root).map(([id]) => id)).not.toContain("pill-linear");
+    await act(async () => tree.update(view(true)));
+    const pill = hostByTestId(tree.root, "pill-linear");
+    expect(texts(pill)).toEqual(["ENG-7"]);
+    expect(pill.props.accessibilityRole).toBe("link");
+    const hold = { stopPropagation: vi.fn() };
+    await act(async () => pill.props.onLongPress(hold));
+    expect(hold.stopPropagation).toHaveBeenCalledOnce();
+    expect(pill.props.delayLongPress).toBe(450);
+    expect(tree.root.findAll((node) => node.props.testID === "task-card-menu")).toHaveLength(0);
+    expect(opened.openLink).not.toHaveBeenCalled();
+    const stopPropagation = vi.fn();
+    await act(async () => pill.props.onPress({ stopPropagation }));
+    expect(stopPropagation).toHaveBeenCalledOnce();
+    expect(opened.openLink).toHaveBeenCalledExactlyOnceWith("https://linear.app/demo/issue/ENG-7");
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("shows a read-only plan without claiming progress", async () => {
     const todo = { source: "plan" as const, completed: 0, total: 2, items: [{ text: "First", completed: false }, { text: "Second", completed: false }] };
     const tree = await render(cardElement(sample("sample-running"), { todo, animated: false }));

@@ -19,6 +19,7 @@ import type {
   PaseoWorkspaceListResult,
 } from "@getpaseo/client";
 import { doneWindowMs, type DoneWindow } from "../../../shared/tasks-settings";
+import { workspaceLinearIssues } from "../linear";
 import type { LastTurn } from "../../../shared/turn-usage-rpc";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { ParentOrigin, ProviderSubagent, tasksSyncRpc } from "../../../shared/tasks-rpc";
@@ -948,6 +949,7 @@ function hiddenListChanged(previous: TaskCard, card: TaskCard): boolean {
     || previous.subagent?.subtitle !== card.subagent?.subtitle || previous.subagent?.type !== card.subagent?.type
     || was.projectName !== location.projectName || was.workspaceName !== location.workspaceName || was.workspaceTitle !== location.workspaceTitle
     || was.branch !== location.branch || was.folder !== location.folder
+    || was.pullRequest?.title !== location.pullRequest?.title || !deepEqual(was.linearIssues, location.linearIssues)
     || previous.error !== card.error || previous.errorProvider !== card.errorProvider || previous.children.length !== card.children.length
     || previous.labels.length !== card.labels.length
     || previous.labels.some((label, index) => label.name !== card.labels[index]?.name || label.color !== card.labels[index]?.color);
@@ -1342,6 +1344,7 @@ function buildBaseCard(
       workspaceTitle,
       workspaceKind: workspace?.workspaceKind ?? null,
       branch,
+      linearIssues: agent.workspaceId && !workspace ? null : workspaceLinearIssues(workspace?.metadata?.issues),
       git: hasGitState
         ? {
             dirty: workspace?.gitRuntime?.isDirty ?? null,

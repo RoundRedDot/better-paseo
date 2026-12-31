@@ -18,10 +18,29 @@ describe("tasks settings", () => {
       enabled: true,
       density: "standard",
       card: { ...CARD_PRESETS.standard.fields, labelLimit: "2" },
+      linear: { enabled: false, organization: "", teamKeys: "" },
       mobile: { compactCards: false },
       board: { doneWindow: "7d", hideSubtasks: false, laneWidth: "default", showArchived: true, showEmptyGroups: true, autoCollapseEmptyLanes: false },
       sidebar: { count: "all" },
     });
+  });
+
+  it("requires explicit Linear opt-in and rejects the whole option on invalid filters", () => {
+    expect(tasksSettingsSchema.parse({ linear: { enabled: true } }).linear).toEqual({ enabled: true, organization: "", teamKeys: "" });
+    const linear = { enabled: true, organization: " Example-Team ", teamKeys: "eng, B2 eng" };
+    const saved = tasksSettingsSchema.parse({ linear });
+    expect(saved.linear).toEqual({ enabled: true, organization: "example-team", teamKeys: "ENG, B2" });
+    expect(tasksSettingsSchema.parse(saved)).toEqual(saved);
+    expect(applyDensity(saved, "minimal").linear).toEqual(saved.linear);
+    for (const bad of [
+      { organization: "example", teamKeys: "ENG" }, { ...linear, enabled: "yes" },
+      { ...linear, organization: "https://linear.app/example" }, { ...linear, organization: "a/../b" },
+      { ...linear, teamKeys: ["ENG"] }, { ...linear, teamKeys: "ENG, bad-key" },
+      { ...linear, teamKeys: "," }, { ...linear, teamKeys: "1abc" }, { ...linear, teamKeys: "ß" },
+      { ...linear, teamKeys: Array.from({ length: 60 }, (_, i) => `A${i}`).join(",") },
+    ]) {
+      expect(tasksSettingsSchema.parse({ linear: bad }).linear).toEqual(DEFAULT_TASKS_SETTINGS.linear);
+    }
   });
 
   it.each(["minimal", "standard", "full"] as const)("migrates old %s without changing its density", async (density) => {

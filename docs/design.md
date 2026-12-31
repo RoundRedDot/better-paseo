@@ -662,6 +662,9 @@ control row is rounded at 6. An icon in a pill or row is the size of the Lucide 
 
 All heights grow with the host's interface text size through `taskControlHeight`.
 
+The optional Linear link uses the neutral card pill with an `ExternalLink` icon and the issue key.
+It follows the PR pill on both layouts and takes its own press and keyboard focus.
+
 ### Timeline level pill
 
 The composer pill and its popover are registered in `client/timeline-level-control.ts`;

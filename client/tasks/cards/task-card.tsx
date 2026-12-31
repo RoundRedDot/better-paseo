@@ -11,6 +11,9 @@ import { useHover } from "../../ui/use-hover";
 import { hoverFill } from "../hover-fill";
 import { liftedButtonOutline, liftStyle, scaleStyle, surfaceLift, type SurfaceLift } from "./surface-lift";
 import { useCopy } from "../../ui/use-copy";
+import { openLink } from "../../components/open-link";
+import { linearBadge } from "../linear";
+import { LinearContext } from "./linear-provider";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { remotePlural, remoteText } from "../../i18n/overlay";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
@@ -228,7 +231,7 @@ function armDoubleClick(id: string, open: (agentId: string) => void) {
       const armed = armedOpen;
       armedOpen = null;
       // `detail` counts the clicks at the system's double-click speed.
-      if (!armed || event.detail !== 2) return;
+      if (!armed || event.detail !== 2 || (event.target as Element | null)?.closest?.('[data-testid="pill-linear"]')) return;
       event.preventDefault();
       event.stopPropagation();
       armed.open(armed.id);
@@ -798,7 +801,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   useLayoutEffect(
     () =>
       bindContextMenu(rootRef.current, (point, target, shortcut) => {
-        if ((target as Element | null)?.closest?.('[data-testid="task-card-menu"]')) return;
+        if ((target as Element | null)?.closest?.('[data-testid="task-card-menu"], [data-testid="pill-linear"]')) return;
         setMenu({ at: shortcut ? { ...point, shortcut } : point, key: menuKey(latest.current.card) });
       }),
     [],
@@ -1391,6 +1394,14 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         accessibilityLabel={pr.number !== null ? `#${pr.number} ${pr.title}` : pr.title}
         hint={hint("pr", () => pair(strings.hint.pr, pr.number !== null ? `#${pr.number} ${pr.title}` : pr.title))}
       />,
+    );
+  }
+  const linear = linearBadge(location, card.host, props.hostId, React.useContext(LinearContext));
+  if (linear) {
+    const label = `${strings.openLinear}: ${linear.id}`;
+    pills.push(
+      <LinearPill key="linear" {...pill} icon="ExternalLink" label={linear.id} tabular
+        url={linear.url} accessibilityLabel={label} hint={hint("linear", () => label)} />,
     );
   }
   if (fields.plan && props.todo && props.todo.total > 0) {
@@ -2238,6 +2249,54 @@ function CopyPill(props: PillProps & { copy: NonNullable<PillProps["copy"]> }) {
     >
       <PillContent {...props} />
     </Pressable>
+  );
+}
+
+/** Own Enter and Space directly instead of also triggering RN Web's parent PressResponder. */
+function LinearPill(props: PillProps & { url: string }) {
+  const [focusVisible, setFocusVisible] = useState(false);
+  const base = pillStyle(props.tokens, props.compact, null, undefined, useTasksFontScale());
+  const common = { testID: "pill-linear", accessibilityLabel: props.accessibilityLabel, ...hintProps(props.hint) };
+  const content = <PillContent {...props} color={props.tokens.foreground} />;
+  if (!WEB) {
+    return (
+      <Pressable {...common} accessibilityRole="link" hitSlop={3}
+        style={({ pressed }) => [base, pressed && { opacity: 0.6 }]}
+        delayLongPress={LONG_PRESS_MS}
+        onLongPress={(event) => event.stopPropagation()}
+        onPress={(event) => { event.stopPropagation(); openLink(props.url); }}>
+        {content}
+      </Pressable>
+    );
+  }
+  const web = {
+    onClick(event: React.MouseEvent) {
+      event.preventDefault();
+      event.stopPropagation();
+      openLink(props.url);
+    },
+    onKeyDown(event: React.KeyboardEvent) {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) openLink(props.url);
+    },
+    onKeyUp(event: React.KeyboardEvent) {
+      if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+    },
+  };
+  return (
+    <View {...common} {...web} role="link" tabIndex={0} onStartShouldSetResponder={() => true}
+      onFocus={(event) => {
+        const target = event.target as unknown as { matches?: (selector: string) => boolean };
+        setFocusVisible(!target?.matches || target.matches(":focus-visible"));
+      }}
+      onBlur={() => setFocusVisible(false)}
+      style={[base, { cursor: "pointer" }, focusVisible ? {
+        outlineStyle: "solid", outlineWidth: 1, outlineColor: props.tokens.foregroundMuted, outlineOffset: 2,
+      } as ViewStyle : null]}>
+      {content}
+    </View>
   );
 }
 

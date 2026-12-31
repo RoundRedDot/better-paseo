@@ -149,6 +149,20 @@ const cardSchema = z
   })
   .catch({ ...STANDARD_CARD });
 
+export const LINEAR_SLUG = /^[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/;
+const teamKey = /^[a-zA-Z][a-zA-Z0-9]{0,9}$/;
+
+/** Never drop a malformed filter: doing so would broaden the allowed destinations. */
+export const linearSettingsSchema = z.strictObject({
+  enabled: z.boolean(),
+  organization: z.string().trim().max(63).refine((value) => !value || LINEAR_SLUG.test(value)).toLowerCase().default(""),
+  teamKeys: z.string().trim().max(256)
+    .transform((value) => value ? value.split(/[ ,]+/) : [])
+    .refine((keys) => keys.every((key) => teamKey.test(key)))
+    .transform((keys) => [...new Set(keys.map((key) => key.toUpperCase()))].join(", "))
+    .pipe(z.string().max(256)).default(""),
+});
+
 /** Keys follow the spec: `card.provider`, `board.doneWindow`, `mobile.compactCards`, `sidebar.count`. */
 export const tasksSettingsSchema = z.object({
   /**
@@ -159,6 +173,7 @@ export const tasksSettingsSchema = z.object({
   /** The density the card switches were last set from; `custom` after a hand edit. */
   density: z.enum(DENSITIES).catch("standard"),
   card: cardSchema,
+  linear: linearSettingsSchema.catch({ enabled: false, organization: "", teamKeys: "" }),
   mobile: z.object({ compactCards: flag(false) }).catch({ compactCards: false }),
   board: z
     .object({
