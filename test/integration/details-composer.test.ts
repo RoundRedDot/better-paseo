@@ -79,6 +79,27 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the file details panel besi
     }
   });
 
+  it("keeps an outside-workspace file visible while composing a reply until unpinned", async () => {
+    const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1550, height: 880 });
+    try {
+      await page.goto(`${web.url}/h/${serverId}/agent/${id}`);
+      await allowPlugin(page, 20_000);
+      await page.getByText("Guide", { exact: true }).last().click();
+      const panel = page.getByTestId("details-side");
+      const draft = page.getByRole("textbox", { name: "Message agent..." }).first();
+      await panel.getByRole("button", { name: "Pin panel", exact: true }).click();
+      await draft.click();
+      await page.keyboard.type("Compare the totals");
+      await panel.getByRole("button", { name: "Unpin panel", exact: true }).click();
+      await draft.click();
+      await panel.waitFor({ state: "hidden" });
+      expect(await draft.inputValue()).toBe("Compare the totals");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
   it.each([true, false])("keeps the draft and controls beside a resized preview (outline %s)", async (enabled) => {
     const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1550, height: 880 });
     try {

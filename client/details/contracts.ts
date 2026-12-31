@@ -96,6 +96,8 @@ export interface DetailsState {
   lingerId: string | null;
   /** Opened at the side on request ("open in panel"): on desktop it reserves timeline space like work details. */
   docked?: boolean;
+  /** Ignore outside clicks for this open side panel, including across host handovers. */
+  pinned?: boolean;
   /** The views a link inside the panel opened over, oldest first: Back and Escape return to the last. */
   back?: readonly DetailsFrame[];
   /** The view Back just returned to, with the scroll and wrap it was left at. */
@@ -134,6 +136,7 @@ export interface DetailsApi {
   step(agentId: string, direction: -1 | 1): void;
   setDetent(agentId: string, detent: Detent): void;
   setFullscreen(agentId: string, on: boolean): void;
+  togglePin(agentId: string): void;
   setForm(agentId: string, form: DetailsForm): void;
 }
 
@@ -184,6 +187,7 @@ export interface DetailsShellValue {
   back?(): void;
   /** Drawer / floating: fit to full and back, offered for every block. Side: normal to wide and back. */
   toggleFullscreen?(): void;
+  pin?: { pinned: boolean; toggle(): void };
   /** Spread on the header: vertical drag moves the drawer, horizontal swipe steps (touch only). */
   headerHandlers?: Record<string, unknown>;
   /** Details text zoom, set by native pinch or desktop toolbar controls. */

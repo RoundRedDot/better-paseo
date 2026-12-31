@@ -53,7 +53,8 @@ function updateState(agentId: string, next: DetailsState, nextLingerUntil: numbe
   const previousUntil = store.lingerUntil;
   if (
     previous.openId === next.openId && previous.form === next.form && previous.detent === next.detent &&
-    previous.fullscreen === next.fullscreen && previous.lingerId === next.lingerId && previous.independent === next.independent && previous.docked === next.docked &&
+    previous.fullscreen === next.fullscreen && previous.pinned === next.pinned &&
+    previous.lingerId === next.lingerId && previous.independent === next.independent && previous.docked === next.docked &&
     previous.back === next.back && previous.restored === next.restored && previousUntil === nextLingerUntil
   ) return;
 
@@ -187,6 +188,7 @@ export const detailsApi: DetailsApi = {
       docked,
       detent: options?.detent ?? (previous.openId === null ? "fit" : previous.detent),
       fullscreen: previous.openId === null ? false : previous.fullscreen,
+      pinned: previous.openId !== null && previous.pinned === true,
       lingerId,
       back,
       restored: null,
@@ -251,6 +253,11 @@ export const detailsApi: DetailsApi = {
   setFullscreen(agentId, on) {
     const store = storeFor(agentId);
     updateState(agentId, { ...store.state, fullscreen: on }, store.lingerUntil);
+  },
+
+  togglePin(agentId) {
+    const store = storeFor(agentId);
+    updateState(agentId, { ...store.state, pinned: !store.state.pinned }, store.lingerUntil);
   },
 
   setForm(agentId, form: DetailsForm) {
