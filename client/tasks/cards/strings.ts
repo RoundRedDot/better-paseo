@@ -83,6 +83,7 @@ const en = {
   revealParentCard: "Show parent task card",
   /** Beside Open on a subtask's card: the parent task's tab. */
   openParent: "Open parent",
+  openLinear: "Open in Linear",
   /** A provider subagent's row: it has no card or tab, so it opens its parent's. */
   openParentTab: "Open in the parent's tab",
   subagentLabel: "In session",
@@ -355,6 +356,7 @@ const zh: CardStrings = {
   revealParent: "定位到父任务",
   revealParentCard: "显示父任务卡片",
   openParent: "打开父任务",
+  openLinear: "在 Linear 中打开",
   openParentTab: "在父任务的 tab 中打开",
   subagentLabel: "会话内",
   subagent: "本任务会话里的子任务，没有自己的 tab",

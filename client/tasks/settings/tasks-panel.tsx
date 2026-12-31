@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import {
@@ -11,6 +11,7 @@ import {
   SIDEBAR_COUNTS,
   applyDensity,
   effectiveCard,
+  linearSettingsSchema,
   setCardSetting,
   type CardField,
   type Density,
@@ -284,6 +285,41 @@ function ModuleResetRow({ module, strings, look, onRestore }: {
     <ResetRow look={look} title={strings.moduleReset(module)} description={strings.moduleResetHint}
       confirmDescription={strings.moduleResetConfirmHint} onReset={onRestore}
     />
+  );
+}
+
+function LinearSettings({ values, words, look, saving, commit }: {
+  values: TasksSettings; words: TasksSettingsStrings["linear"]; look: PageLook; saving: boolean; commit: TasksForm["commit"];
+}) {
+  const { tokens } = look;
+  const [draft, setDraft] = useState(values.linear);
+  const parsed = linearSettingsSchema.safeParse(draft);
+  const unchanged = parsed.success && parsed.data.organization === values.linear.organization && parsed.data.teamKeys === values.linear.teamKeys;
+  const input = (field: "organization" | "teamKeys", label: string, placeholder: string) => (
+    <TextInput accessibilityLabel={label} value={draft[field]} editable={!saving}
+      autoCapitalize="none" autoCorrect={false} placeholder={placeholder} placeholderTextColor={tokens.foregroundSubtle}
+      onChangeText={(text) => setDraft((current) => ({ ...current, [field]: text }))}
+      style={[styles.linearInput, settingsTextStyle(tokens, -1), {
+        color: tokens.foreground, borderColor: tokens.v2.border, backgroundColor: tokens.v2.surface0, fontFamily: tokens.fontMono,
+      }]} />
+  );
+  return (
+    <Section title="Linear" look={look}>
+      <SettingRow first title={words.enabled} description={words.hint} look={look}
+        control={<Toggle value={values.linear.enabled} label={words.enabled} look={look} disabled={saving}
+          onChange={(enabled) => void commit({ ...values, linear: { ...values.linear, enabled } })} />} />
+      {values.linear.enabled ? <>
+        <SettingRow title={words.workspace} description={words.workspaceHint} look={look}
+          below={input("organization", words.workspace, "example-team")} />
+        <SettingRow title={words.teams} description={words.teamsHint} look={look}
+          below={input("teamKeys", words.teams, "ENG, WEB")} />
+        <RowBlock look={look}>
+          {!parsed.success ? <Note text={words.invalid} look={look} danger /> : null}
+          <PlainButton label={words.save} look={look} disabled={!parsed.success || unchanged || saving}
+            onPress={() => { if (parsed.success) void commit({ ...values, linear: parsed.data }); }} />
+        </RowBlock>
+      </> : null}
+    </Section>
   );
 }
 
@@ -587,6 +623,8 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
       />
     </Section>
   );
+  const linear = <LinearSettings key={JSON.stringify([hostId, values.linear])} look={look} words={strings.linear}
+    values={values} saving={settings.saving} commit={commit} />;
   const reset = <ResetRows strings={strings} look={look} hint={strings.resetHint} onRestore={() => form.restoreDefaults()} />;
 
   return (
@@ -597,11 +635,12 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
       {side ? (
         <View style={styles.columns}>
           <View style={styles.column}>{cards}{board}</View>
-          <View style={styles.column}><TitleGenerationSettings look={look} />{reset}</View>
+          <View style={styles.column}>{linear}<TitleGenerationSettings look={look} />{reset}</View>
         </View>
       ) : (
         <>
           {cards}
+          {linear}
           <TitleGenerationSettings look={look} />
           {board}
           {reset}
@@ -612,6 +651,7 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
 }
 
 const styles = StyleSheet.create({
+  linearInput: { borderWidth: 1, borderRadius: radiusV2.block, paddingHorizontal: space.md, paddingVertical: space.sm, marginTop: space.sm },
   panel: { gap: space.xl },
   section: { gap: space.sm },
   columns: { flexDirection: "row", alignItems: "flex-start", gap: space.xl },

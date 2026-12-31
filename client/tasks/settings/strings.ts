@@ -37,6 +37,10 @@ export interface TasksSettingsStrings {
   densityHint: string;
   densities: Record<Density, string>;
   cardTitle: string;
+  linear: {
+    enabled: string; hint: string; workspace: string; workspaceHint: string;
+    teams: string; teamsHint: string; invalid: string; save: string;
+  };
   fieldsTitle: string;
   fieldPreviewTitle: string;
   fieldPreviewHint: string;
@@ -118,6 +122,16 @@ const en: TasksSettingsStrings = {
     densityHint: "Presets set card fields and the label limit.",
     densities: { minimal: "Minimal", standard: "Standard", full: "Full", custom: "Custom" },
     cardTitle: "Cards",
+    linear: {
+      enabled: "Show Linear issue badges",
+      hint: "Use workspace issue links on this host. Linear opens only when you press a badge.",
+      workspace: "Linear workspace slug",
+      workspaceHint: "Optional. Enter the part after linear.app/ to limit links to one workspace.",
+      teams: "Linear team keys",
+      teamsHint: "Optional. Separate keys with commas. Set both fields to also match branches and PR titles.",
+      invalid: "Use a workspace slug, not a URL, and team keys like ENG, WEB.",
+      save: "Save Linear settings",
+    },
     fieldsTitle: "Fields",
     fieldPreviewTitle: "Card preview",
     fieldPreviewHint: "Follows the switches above; click the capsule for the list",
@@ -177,8 +191,8 @@ const en: TasksSettingsStrings = {
     sidebarCounts: { all: "Waiting · Running · Review", "input-only": "Waiting only", none: "Hidden" },
     resetTitle: "Reset",
     reset: "Restore the Tasks defaults",
-    resetHint: "Restore card, board and sidebar options. The board switch and automatic titles are unchanged.",
-    resetConfirmHint: "This restores card, board and sidebar options to their defaults.",
+    resetHint: "Restore card, board, sidebar and Linear settings. The board switch and automatic titles are unchanged.",
+    resetConfirmHint: "This restores card, board, sidebar and Linear settings to their defaults.",
     resetCancel: "Cancel",
     resetKeep: "Keep the current options",
     resetInvalidHint: "Restoring the defaults replaces the unusable record.",
@@ -214,6 +228,16 @@ const zh: TasksSettingsStrings = {
     densityHint: "预设卡片字段和标签数量。",
     densities: { minimal: "精简", standard: "标准", full: "完整", custom: "自定义" },
     cardTitle: "卡片",
+    linear: {
+      enabled: "显示 Linear 议题徽标",
+      hint: "使用当前主机工作区中的议题链接。只有点按徽标才会打开 Linear。",
+      workspace: "Linear 工作区标识",
+      workspaceHint: "可选。填写 linear.app/ 后的标识，只显示该工作区的链接。",
+      teams: "Linear 团队代号",
+      teamsHint: "可选。多个代号用英文逗号分隔。两项都填写后，也会匹配分支名和 PR 标题。",
+      invalid: "请填写工作区标识而非网址，团队代号示例：ENG, WEB。",
+      save: "保存 Linear 设置",
+    },
     fieldsTitle: "显示字段",
     fieldPreviewTitle: "卡片预览",
     fieldPreviewHint: "随上面的开关变化；点胶囊查看清单",
@@ -273,8 +297,8 @@ const zh: TasksSettingsStrings = {
     sidebarCounts: { all: "待输入 · 运行中 · 待查看", "input-only": "只显示待输入", none: "不显示" },
     resetTitle: "恢复",
     reset: "恢复任务看板默认设置",
-    resetHint: "恢复卡片、看板和侧栏选项；看板开关和自动标题设置不变。",
-    resetConfirmHint: "这会把卡片、看板和侧栏选项恢复为默认值。",
+    resetHint: "恢复卡片、看板、侧栏和 Linear 设置；看板开关和自动标题设置不变。",
+    resetConfirmHint: "这会把卡片、看板、侧栏和 Linear 设置恢复为默认值。",
     resetCancel: "取消",
     resetKeep: "保留当前选项",
     resetInvalidHint: "恢复默认设置会替换无法使用的记录。",

@@ -74,6 +74,8 @@ export interface TaskLocation {
   workspaceTitle: string | null;
   workspaceKind: WorkspaceKind | null;
   branch: string | null;
+  /** Absent: no issue metadata. Null: invalid or unavailable metadata, so don't infer a link. */
+  linearIssues?: readonly { organization: string; id: string }[] | null;
   /** Null when the workspace reports no git state. */
   git: { dirty: boolean | null; ahead: number | null; behind: number | null } | null;
   /** Last segment of `cwd`; null when equal to the project, workspace or branch name. */

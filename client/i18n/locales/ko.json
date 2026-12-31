@@ -675,6 +675,7 @@
     "revealParent": "상위 작업 표시",
     "revealParentCard": "상위 작업 카드 표시",
     "openParent": "상위 작업 열기",
+    "openLinear": "Linear에서 열기",
     "openParentTab": "상위 작업 탭에서 열기",
     "subagentLabel": "세션 내",
     "subagent": "이 작업 세션 내부의 하위 작업으로, 별도 탭이 없습니다",
@@ -917,6 +918,16 @@
       "custom": "사용자 지정"
     },
     "cardTitle": "카드",
+    "linear": {
+      "enabled": "Linear 이슈 배지 표시",
+      "hint": "이 호스트의 워크스페이스에 있는 이슈 링크를 사용합니다. 배지를 눌러야 Linear가 열립니다.",
+      "workspace": "Linear 워크스페이스 슬러그",
+      "workspaceHint": "선택 사항입니다. linear.app/ 뒤의 부분을 입력하면 해당 워크스페이스의 링크만 표시합니다.",
+      "teams": "Linear 팀 키",
+      "teamsHint": "선택 사항입니다. 여러 키는 쉼표로 구분하세요. 두 필드를 모두 입력하면 브랜치 이름과 PR 제목도 확인합니다.",
+      "invalid": "URL 대신 슬러그를 입력하세요. 팀 키 예시: ENG, WEB.",
+      "save": "Linear 설정 저장"
+    },
     "fieldsTitle": "표시 필드",
     "fieldPreviewTitle": "카드 미리보기",
     "fieldPreviewHint": "위 스위치에 따라 변경됩니다. 캡슐을 클릭하면 목록을 볼 수 있습니다",
@@ -1020,8 +1031,8 @@
     },
     "resetTitle": "초기화",
     "reset": "작업 기본 설정 복원",
-    "resetHint": "카드, 보드 및 사이드바 옵션을 복원합니다. 보드 활성화 스위치와 자동 제목 설정은 유지됩니다.",
-    "resetConfirmHint": "카드, 보드 및 사이드바 옵션을 기본값으로 되돌립니다.",
+    "resetHint": "카드, 보드, 사이드바 및 Linear 설정을 복원합니다. 보드 활성화 스위치와 자동 제목 설정은 유지됩니다.",
+    "resetConfirmHint": "카드, 보드, 사이드바 및 Linear 설정을 기본값으로 되돌립니다.",
     "resetCancel": "취소",
     "resetKeep": "현재 옵션 유지",
     "resetInvalidHint": "기본값을 복원하면 사용할 수 없는 설정 기록을 덮어씁니다."

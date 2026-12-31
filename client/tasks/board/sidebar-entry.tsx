@@ -1,4 +1,5 @@
 import { pluginRoot } from "../../components/focus-ring";
+import { LinearProvider } from "../cards/linear-provider";
 import { useHomeDirectory } from "../../state/home-directory";
 import React, { useCallback, useInsertionEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
@@ -69,7 +70,11 @@ export function TasksSidebarEntry(props: PluginSidebarItemProps & { placeholder?
   const label = BOARD_STRINGS[language].name;
   const countMode = settings.sidebar.count;
   if (!overview && countMode === "none") return <TasksRow {...props} label={label} />;
-  return <ActiveSidebarEntry {...props} label={label} settings={settings} overview={overview} mode={countMode === "none" ? "all" : countMode} />;
+  return (
+    <LinearProvider hostId={props.host.id} settings={settings.linear}>
+      <ActiveSidebarEntry {...props} label={label} settings={settings} overview={overview} mode={countMode === "none" ? "all" : countMode} />
+    </LinearProvider>
+  );
 }
 
 /**

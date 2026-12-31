@@ -675,6 +675,7 @@
     "revealParent": "定位到父任務",
     "revealParentCard": "顯示父任務卡片",
     "openParent": "開啟父任務",
+    "openLinear": "在 Linear 中開啟",
     "openParentTab": "在父任務的分頁中開啟",
     "subagentLabel": "對話內",
     "subagent": "本任務對話裡的子任務，沒有自己的分頁",
@@ -917,6 +918,16 @@
       "custom": "自訂"
     },
     "cardTitle": "卡片",
+    "linear": {
+      "enabled": "顯示 Linear 議題徽章",
+      "hint": "使用目前主機工作區中的議題連結。只有點按徽章才會開啟 Linear。",
+      "workspace": "Linear 工作區識別碼",
+      "workspaceHint": "選填。輸入 linear.app/ 後的識別碼，只顯示該工作區的連結。",
+      "teams": "Linear 團隊代號",
+      "teamsHint": "選填。多個代號以半形逗號分隔。填寫兩個欄位後，也會比對分支名稱和 PR 標題。",
+      "invalid": "請填寫工作區識別碼而非網址，團隊代號範例：ENG, WEB。",
+      "save": "儲存 Linear 設定"
+    },
     "fieldsTitle": "顯示欄位",
     "fieldPreviewTitle": "卡片預覽",
     "fieldPreviewHint": "隨上方開關變化；點膠囊檢視清單",
@@ -1020,8 +1031,8 @@
     },
     "resetTitle": "恢復",
     "reset": "還原任務看板預設設定",
-    "resetHint": "還原卡片、看板和側邊欄選項；看板開關和自動標題設定不變。",
-    "resetConfirmHint": "這會把卡片、看板和側邊欄選項還原為預設值。",
+    "resetHint": "還原卡片、看板、側邊欄和 Linear 設定；看板開關和自動標題設定不變。",
+    "resetConfirmHint": "這會把卡片、看板、側邊欄和 Linear 設定還原為預設值。",
     "resetCancel": "取消",
     "resetKeep": "保留目前選項",
     "resetInvalidHint": "還原預設設定會替換無法使用的記錄。"
