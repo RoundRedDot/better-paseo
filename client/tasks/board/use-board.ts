@@ -126,6 +126,7 @@ export interface BoardController {
   total: number;
   fields: CardSettings;
   titleLines: CardTitleLineCount;
+  chatFirst: boolean;
   /** Shared by virtualised cards and their lane-motion copies. Keyed by `taskKey`: a task is its id on its host. */
   expandedTodo: ReadonlySet<string>;
   setTodoExpanded(key: string, expanded: boolean): void;
@@ -1035,6 +1036,7 @@ export function useBoard(
     total,
     fields,
     titleLines,
+    chatFirst: device.values?.chatFirst === true,
     expandedTodo,
     setTodoExpanded,
     expandedSubtasks,

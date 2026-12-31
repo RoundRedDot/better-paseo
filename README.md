@@ -914,7 +914,9 @@ until you choose **Manage in Paseo**. Older clients keep the built-in recorder. 
 
 ### Card details
 
-A click or tap on a card opens it in the details. With no card chosen, the sidebar shows the lanes'
+A click or tap shows the task summary by default. Turn on **Tasks board → Board → Open cards in full conversation**
+to go straight to the conversation when available. Keyboard previews still show the summary.
+With no card chosen, the sidebar shows the lanes'
 counts after the filters, with the filters summed up beside the total, and groups the board by
 agent, label, project and workspace with their counts; a click on a group filters by it.
 
@@ -1083,6 +1085,7 @@ agent API is required.
 | Sidebar | Sidebar entry count | Waiting · Running · Review | In Classic, show all three counts, Waiting only or none. Hidden by default on native phones. Saved on this device only. |
 | Board | Done lane window | Last 7 days | Last 24 hours, last 7 days or all, for Done and Archived. The board's own window control changes only that board. |
 | Board | Lane width | Default | Narrow (260–280pt), Default (300–340pt) or Wide (340–400pt) on desktop, web and tablets, the same choice as the board's lane width menu; a board too narrow for them scrolls the lanes sideways. Phones show one lane at a time and hide this option. Saved on this device only. |
+| Board | Open cards in full conversation | Off | Click or tap a card to open its conversation on the board. This can mark the task as read. Saved on this device only. |
 | Board | Show subtasks | On | Off, subtasks fold into their parent's card; running, waiting and failed ones keep their own card unless the parent's card is in the same lane. Saved on this device only. |
 | Board | Show all | On | The filters and the sidebar list every agent, label, project and workspace in Paseo, with 0 where the board has none, including Done and Archived. Also a switch on the toolbar. Saved on this device only. |
 | Reset | Restore the Tasks defaults | — | Puts the card, board and sidebar options back; the board switch and automatic titles stay. Asks for confirmation. |

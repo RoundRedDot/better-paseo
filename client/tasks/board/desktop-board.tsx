@@ -27,7 +27,7 @@ import { SWITCH_MS } from "../../ui/switch-track";
 import { LANES, boardKeyReducer, clampFocus, boardLaneLayout, type BoardFocus, type LaneShape } from "./navigation";
 import { BoardNavigationHandlers, hostOwnsNavigation, isBoardMoveKey, useBoardNavigationReady } from "./navigation-shortcuts";
 import { menuChrome } from "../../ui/menu/menu-model";
-import { DetailsSidebar } from "./details-sidebar";
+import { cardChatRequest, DetailsSidebar, useDetailChat } from "./details-sidebar";
 import { selectedCard, selectionReady, useSelectionGone } from "./selected-card";
 import { SidebarFileBleed } from "../../details/file-preview";
 import { BoardTips, tipProps } from "../cards/card-hints";
@@ -492,12 +492,13 @@ export function DesktopBoard(props: {
     (card: TaskCard, preview = false, parent?: string) => {
       if (!preview) setFocus(null);
       const subParent = card.subagent ? card.parent?.id ?? "" : null;
-      dispatch({ type: "click", id: card.id, host: hostKeyOf(card), parent, subagentParentId: subParent });
-      const now = latest.current;
+      const now = onScreen.current;
+      const chatRequest = preview ? undefined : cardChatRequest(now.live, card);
+      dispatch({ type: "click", id: card.id, host: hostKeyOf(card), parent, subagentParentId: subParent, chatRequest });
       if (!now.open) setShown("card");
       if (!now.narrow && now.preferred) return;
       if (sheetModeRef.current) {
-        if (touch && !now.open) setDetent("full");
+        if (chatRequest || (touch && !now.open)) setDetent("full");
         // The sheet covers the lanes' lower part: the card's list brings it to the top, above the sheet.
         const location = findCard(now.board.lanes, card.id, hostKeyOf(card), subParent);
         if (location) setTimeout(() => scrollTo(location.lane, location.index, 0.05), 80);
@@ -567,7 +568,16 @@ export function DesktopBoard(props: {
     setFocus(result.focus);
     if (now.open && now.selection.id && result.focus && result.effect === null && ["j", "k", "h", "l", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(key)) {
       const card = now.board.lanes[result.focus.lane].cards[result.focus.index];
-      if (card) dispatch({ type: "click", id: card.id, host: hostKeyOf(card), subagentParentId: card.subagent ? card.parent?.id ?? "" : null });
+      if (card) {
+        const host = hostKeyOf(card);
+        const subagentParentId = card.subagent ? card.parent?.id ?? "" : null;
+        // Tab focus can differ from the selection, even when movement clamps at a lane boundary.
+        const sameSelection =
+          now.selection.id === card.id &&
+          (now.selection.host ?? null) === host &&
+          (now.selection.subagentParentId ?? null) === subagentParentId;
+        dispatch({ type: "click", id: card.id, host, subagentParentId, chatRequest: sameSelection ? now.selection.chatRequest : undefined });
+      }
     }
     if (result.effect === "search") {
       if (now.boardWidth < 960 * Math.max(1, scale)) setSearchOpen(true);
@@ -795,6 +805,9 @@ export function DesktopBoard(props: {
     dispatch({ type: "clear" });
     setShown(null);
   }, []);
+  // Keep the tabbed summary through jumps and Back, which consume the direct chat request.
+  const tabs = !inSheet || touch || live.chatFirst;
+  const chat = useDetailChat(live, tabs ? selectedCard(live, selection) : undefined, selection.chatRequest, open);
   const sidebar = (
     <DetailsSidebar
       board={board}
@@ -806,7 +819,8 @@ export function DesktopBoard(props: {
       touch={touch}
       stats={!(inSheet && selection.id !== null)}
       scrollAll={inSheet}
-      tabs={!inSheet || touch}
+      tabs={tabs}
+      chat={chat}
       sheetToggle={inSheet ? sheetToggle : undefined}
       onSheetClose={inSheet ? closeSheet : undefined}
     />

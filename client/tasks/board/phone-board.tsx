@@ -54,7 +54,7 @@ import { PhoneSearch } from "./phone-search";
 import { defaultLane, laneAfter, swallowsTap, swipeStep, tabsOverflow, type TabBox } from "./navigation";
 import { useSidebarLane } from "./sidebar-lane";
 import { activeFilterCount, rememberLane, rememberedLane, rememberPhoneLaneOffset, rememberedPhoneLaneOffset, rememberPhoneTabsOffset, rememberedPhoneTabsOffset, resolveBoardParams } from "./params";
-import { sameDetailsBoard, useDetailChat, useDetailReads, useParentTitle } from "./details-sidebar";
+import { cardChatRequest, sameDetailsBoard, useDetailChat, useDetailReads, useParentTitle } from "./details-sidebar";
 import { LANE_EMPTY_ICON, sortLabel } from "./strings";
 import { sortsLoadedOnly } from "./sort";
 import { findCard, type BoardController, type BoardLayoutHandlers } from "./use-board";
@@ -305,6 +305,7 @@ export function PhoneBoard(props: {
             type: "click",
             id: card.id,
             host: hostKeyOf(card),
+            chatRequest: cardChatRequest(boardNow.current, card),
             subagentParentId: card.subagent ? card.parent?.id ?? "" : null,
           }),
           scrollBack: [],
@@ -393,7 +394,7 @@ export function PhoneBoard(props: {
   const selection = sheet?.kind === "details" ? sheet.selection : NO_SELECTION;
   // The task chosen, on its host: another host's same-id card is not it.
   const detailsCard = selectedCard(board, selection);
-  const chat = useDetailChat(board, detailsCard, true);
+  const chat = useDetailChat(board, detailsCard, selection.chatRequest);
   const back = selection.back[selection.back.length - 1];
   const backId = back?.id;
   const backCard = back ? board.cardOn(back.id, back.host ?? null, back.subagentParentId ?? null) : undefined;

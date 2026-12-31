@@ -2729,6 +2729,179 @@ describe("Tasks board, desktop", () => {
     expect(chatTarget({ ...card, subagent: { subtitle: null } }, "local")).toBeUndefined();
   });
 
+  it.each([["web", 1600], ["web", 900], ["web", 600], ["ios", 600], ["android", 390], ["ios", 390]] as const)(
+    "opens the conversation on a card press only after opt-in (%s, %i)", async (os, width) => {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+      finishSidebarCloseImmediately();
+      const phone = width === 390;
+      await act(async () => { renderer = TestRenderer.create(screen(phone)); });
+      layOut(width);
+      await act(async () => deviceTasksStore().update({ chatFirst: true }));
+      const select = () => {
+        const row = cards().find((node) => node.props.card.id === "sample-running")!;
+        return act(async () => row.props.onSelect(row.props.card));
+      };
+      await select();
+      expect(hostsById("detail-chat")[0]?.props).toMatchObject({ hostId: "host-1", agentId: "sample-running" });
+      await act(async () => hostsById("detail-chat-back")[0]!.props.onPress());
+      await act(async () => renderer!.update(screen(phone)));
+      expect(hostsById("detail-chat")).toHaveLength(0);
+      expect(hostsById("detail-tab-messages")[0]!.props.accessibilityState.selected).toBe(true);
+      await select();
+      expect(hostsById("detail-chat")).toHaveLength(1);
+      if (width <= 600) {
+        await act(async () => hostsById("detail-chat-close")[0]!.props.onPress());
+        expect(hostsById("detail-chat")).toHaveLength(0);
+      }
+      expect(openAgent).not.toHaveBeenCalled();
+    },
+  );
+
+  it("opens narrow web chat at full height and keeps the composer in the visible sheet after shrinking", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const timings = holdTimings();
+    try {
+      await act(async () => { renderer = TestRenderer.create(screen(false)); });
+      layOut(600, 900);
+      await act(async () => deviceTasksStore().update({ chatFirst: true }));
+      const select = () => {
+        const row = cards().find((node) => node.props.card.id === "sample-running")!;
+        return act(async () => row.props.onSelect(row.props.card));
+      };
+      const chatRoom = () => hostsById("sheet-scroll-room").find((room) =>
+        room.findAll((node) => typeof node.type === "string" && node.props.testID === "detail-chat").length > 0);
+      await select();
+      mountFrames();
+      timings.finish(timings.slide().at(-1)!);
+      expect(liveNumber(timings.sheetValue())).toBe(0);
+      expect(chatRoom()?.props.style.marginBottom).toBe(0);
+      act(() => hostsById("board-sheet-handle")[0]!.props.onPress());
+      timings.finish(timings.sheet().at(-1)!);
+      // Full height is 892; half shows 522 of it.
+      expect(liveNumber(timings.sheetValue())).toBe(370);
+      expect(chatRoom()?.props.style.marginBottom).toBe(370);
+      await select();
+      expect(liveNumber(timings.sheetValue())).toBe(0);
+      expect(chatRoom()?.props.style.marginBottom).toBe(0);
+    } finally {
+      timings.restore();
+    }
+  });
+
+  it.each(["ios", "web"])("keeps subtask jumps and Back in the tabbed summary after chat on %s", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const phone = os === "ios";
+    await act(async () => { renderer = TestRenderer.create(screen(phone)); });
+    if (!phone) layOut(600, 900);
+    await act(async () => deviceTasksStore().update({ chatFirst: true }));
+    if (phone) await act(async () => pressable("Running 2").props.onPress());
+    const row = cards().find((node) => node.props.card.id === "sample-running")!;
+    await act(async () => row.props.onSelect(row.props.card));
+    await act(async () => hostsById("detail-chat-back")[0]!.props.onPress());
+    await act(async () => hostsById("detail-tab-info")[0]!.props.onPress());
+    await act(async () => hostsById("detail-subtask-sample-child-1")[0]!.props.onPress());
+    expect(hostsById("detail-chat")).toHaveLength(0);
+    expect(hostsById("detail-tab-messages")[0]?.props.accessibilityState.selected).toBe(true);
+    await act(async () => hostsById("detail-back")[0]!.props.onPress());
+    expect(hostsById("detail-chat")).toHaveLength(0);
+    expect(hostsById("detail-tab-info")[0]!.props.accessibilityState.selected).toBe(true);
+    if (!phone) return;
+    await act(async () => pressable("Next task").props.onPress());
+    expect(hostsById("detail-chat")).toHaveLength(0);
+    expect(hostsById("detail-tab-messages")[0]!.props.accessibilityState.selected).toBe(true);
+  });
+
+  it.each([
+    { chatFirst: false, scenario: "selects the first card when movement clamps there" },
+    { chatFirst: true, scenario: "keeps chat when movement returns to the selected first card" },
+  ])("ArrowUp from a different Tab focus $scenario", async ({ chatFirst }) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const browser = renderFocusBoard();
+    try {
+      await act(async () => deviceTasksStore().update({ chatFirst }));
+      const [first, second] = cards().filter((node) => node.props.card.lane === "running");
+      const selected = chatFirst ? first! : second!;
+      const focused = chatFirst ? second! : first!;
+      await act(async () => selected.props.onSelect(selected.props.card));
+      if (chatFirst) expect(hostsById("detail-chat")[0]?.props.agentId).toBe(first!.props.card.id);
+      else expect(textOf(hostsById("detail-title")[0]!)).toBe(second!.props.card.title);
+      browser.focus(focused.props.card.id);
+      browser.key("ArrowUp");
+      expect(cards().find((node) => node.props.focused)!.props.card.id).toBe(first!.props.card.id);
+      if (chatFirst) expect(hostsById("detail-chat")[0]?.props.agentId).toBe(first!.props.card.id);
+      else expect(textOf(hostsById("detail-title")[0]!)).toBe(first!.props.card.title);
+    } finally {
+      act(() => renderer?.unmount());
+      renderer = undefined;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps keyboard preview in the summary and does not replay a click when reopening the sidebar", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    finishSidebarCloseImmediately();
+    const browser = renderFocusBoard();
+    try {
+      await act(async () => deviceTasksStore().update({ chatFirst: true }));
+      browser.key("j");
+      browser.key(" ");
+      browser.key("l");
+      browser.key("k");
+      expect(hostsById("detail-chat")).toHaveLength(0);
+      expect(hostsById("detail-title")).toHaveLength(1);
+      const row = cards().find((node) => node.props.focused)!;
+      browser.key("Enter");
+      expect(openAgent).toHaveBeenCalledExactlyOnceWith({ agentId: row.props.card.id });
+      await act(async () => row.props.onSelect(row.props.card));
+      expect(hostsById("detail-chat")).toHaveLength(1);
+      browser.key("k");
+      expect(hostsById("detail-chat")[0]?.props.agentId).toBe(row.props.card.id);
+      toggleSidebarControl();
+      toggleSidebarControl();
+      expect(hostsById("detail-chat")).toHaveLength(0);
+      expect(hostsById("detail-title")).toHaveLength(1);
+    } finally {
+      act(() => renderer?.unmount());
+      renderer = undefined;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("drops the conversation when its host goes offline and never transfers it to a same-id card", async () => {
+    const handle = (data as unknown as { __handle: { byId: Map<string, TaskCard> } }).__handle;
+    const saved = handle.byId;
+    const base = saved.get("sample-running")!;
+    const remote = { ...base, host: { id: "studio", label: "Studio", local: false, online: true } };
+    const show = async (card: TaskCard) => {
+      handle.byId = new Map(saved).set(base.id, card);
+      await act(async () => renderer!.update(screen(false)));
+    };
+    try {
+      await act(async () => { renderer = TestRenderer.create(screen(false)); });
+      layOut(1600);
+      await act(async () => deviceTasksStore().update({ chatFirst: true }));
+      const select = cards().find((node) => node.props.card.id === base.id)!.props.onSelect;
+      await show(remote);
+      await act(async () => select(remote));
+      expect(hostsById("detail-chat")[0]?.props.hostId).toBe("studio");
+      await show({ ...remote, host: { ...remote.host, online: false } });
+      expect(hostsById("detail-chat")).toHaveLength(0);
+      expect(hostsById("detail-title")).toHaveLength(1);
+      await show(remote);
+      expect(hostsById("detail-chat")).toHaveLength(0);
+      await act(async () => select(remote));
+      expect(hostsById("detail-chat")[0]?.props.hostId).toBe("studio");
+      await show(base);
+      expect(hostsById("detail-chat")).toHaveLength(0);
+      await act(async () => select(base));
+      expect(hostsById("detail-chat")[0]?.props.hostId).toBe("host-1");
+      await act(async () => renderer!.update(React.cloneElement(screen(false), { host: { id: "host-2", label: "Other" } })));
+      expect(hostsById("detail-chat")).toHaveLength(0);
+    } finally {
+      handle.byId = saved;
+    }
+  });
+
   it.each(["ios", "android"].flatMap((os) => [false, true].map((reply) => ({ os, reply }))))("suspends summary reads and restores the preview on $os (reply=$reply)", async ({ os, reply }) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     const changes = new Set<(state: string) => void>();

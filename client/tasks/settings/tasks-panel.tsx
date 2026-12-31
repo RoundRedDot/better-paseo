@@ -554,6 +554,12 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
         />
       )}
       <SettingRow
+        title={strings.chatFirst}
+        description={strings.chatFirstHint}
+        control={<Toggle value={form.chatFirst} onChange={(next) => void form.setChatFirst(next)} label={strings.chatFirst} look={look} />}
+        look={look}
+      />
+      <SettingRow
         title={strings.showSubtasks}
         description={<SettingsTips items={strings.showSubtasksTips} look={look} />}
         control={

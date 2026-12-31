@@ -9,6 +9,20 @@ function disk(initial: string | null = null) {
 }
 
 describe("device Tasks preferences", () => {
+  it.each([undefined, false, "true", 1, null])("requires an explicit chat opt-in in existing records (%j)", async (chatFirst) => {
+    const storage = disk(JSON.stringify({ ...defaults, laneWidth: "wide", chatFirst }));
+    const store = createDeviceTasksStore(storage);
+    store.load(defaults);
+    expect(store.snapshot().values).toMatchObject({ chatFirst: false, laneWidth: "wide" });
+    expect(storage.write).not.toHaveBeenCalled();
+    await store.update({ chatFirst: true });
+    const restarted = createDeviceTasksStore(storage);
+    restarted.load(defaults);
+    expect(restarted.snapshot().values).toMatchObject({ chatFirst: true, laneWidth: "wide" });
+    restarted.receive(JSON.stringify({ ...defaults, laneWidth: "wide", chatFirst: false }));
+    expect(restarted.snapshot().values?.chatFirst).toBe(false);
+  });
+
   it("keeps the legacy count readable when the sidebar overview is enabled", async () => {
     const storage = disk(JSON.stringify({ ...defaults, sidebarCount: "input-only" }));
     const store = createDeviceTasksStore(storage);
