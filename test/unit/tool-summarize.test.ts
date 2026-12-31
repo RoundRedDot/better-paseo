@@ -350,3 +350,40 @@ describe("summary helpers", () => {
     expect(hostOf("not a url")).toBe("not a url");
   });
 });
+
+describe("rows titled by a tool's own description", () => {
+  it("titles a Bash row with its description and keeps the command in the view", () => {
+    const view = classifyTool({
+      name: "Bash",
+      status: "completed",
+      callId: "c1",
+      error: null,
+      detail: { type: "shell", command: "grep -rn relay /w/src | head -30", output: "", exitCode: 0 },
+      description: "在源码里查找 relay 的旧记录",
+    });
+    expect(view.description).toBe("在源码里查找 relay 的旧记录");
+    expect(view.command).toBe("grep -rn relay /w/src | head -30");
+    expect(summarizeTool(view)).toMatchObject({ verb: "Bash", target: "在源码里查找 relay 的旧记录", meta: ["exit 0"] });
+  });
+
+  it("reads a description the provider carried in the input", () => {
+    const view = classifyTool(call("bash", { type: "unknown", input: { command: "npm test", description: "运行单元测试" }, output: "" }));
+    expect(summarizeTool(view)).toMatchObject({ verb: "Bash", target: "运行单元测试" });
+  });
+
+  it("falls back to the command when no description is known", () => {
+    const view = classifyTool(call("Bash", { type: "shell", command: "npm test", output: "" }));
+    expect(summarizeTool(view)).toMatchObject({ verb: "Bash", target: "npm test" });
+  });
+
+  it("keeps the first line of a multi-line description", () => {
+    const view = classifyTool(call("Bash", { type: "shell", command: "make", output: "" }, { description: "编译项目\n并检查构建产物" }));
+    expect(summarizeTool(view).target).toBe("编译项目 …");
+  });
+
+  it("titles a git row with its description rather than the parsed operation", () => {
+    const view = classifyTool(call("Bash", { type: "shell", command: 'git commit -m "Fix"', output: "" }, { description: "提交修复" }));
+    expect(view.tool).toBe("git");
+    expect(summarizeTool(view)).toMatchObject({ verb: "Git", target: "提交修复" });
+  });
+});

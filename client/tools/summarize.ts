@@ -342,9 +342,12 @@ function summarizeKind(view: ToolCallView): ToolSummary {
       }
       pushDuration(meta, view);
       const verb = view.tool === "bash" || (view.name ?? "").toLowerCase() === "bash" ? "Bash" : "Shell";
+      // The model's own one-line description leads the row when there is one;
+      // the command stays in the opened body.
+      const description = firstLine(view.description);
       return {
         verb,
-        target: clip(firstLine(command) ?? view.title.replace(/^\$\s*/, ""), TARGET_MAX),
+        target: clip(description ?? firstLine(command) ?? view.title.replace(/^\$\s*/, ""), TARGET_MAX),
         meta,
         metaPath: view.shell?.cwd ?? view.cwd,
         tone: danger ? "danger" : "default",
@@ -360,9 +363,10 @@ function summarizeKind(view: ToolCallView): ToolSummary {
         danger = true;
       }
       pushDuration(meta, view);
+      const description = firstLine(view.description);
       return {
         verb: "Git",
-        target: clip(command ? describeGitCommand(command) : view.title.replace(/^\$\s*/, ""), TARGET_MAX),
+        target: clip(description ?? (command ? describeGitCommand(command) : view.title.replace(/^\$\s*/, "")), TARGET_MAX),
         meta,
         metaPath: view.cwd,
         tone: danger ? "danger" : "default",

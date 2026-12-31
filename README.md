@@ -276,9 +276,11 @@ Some other providers' calls are matched by name too:
 - **Codex:** Paseo's supervisor notices (`agent_finished`, `agent_needs_permission`,
   `agent_closed`, `heartbeat` and the rest) draw as the same agent status card Claude and
   Antigravity get, at every [Agent steps](#agent-steps) level.
-- **Claude and Paseo:** Claude's `Monitor` reads as its description; Paseo's schedule and workspace
-  tools get rows with counts, and Paseo answers a provider wraps (Claude's `{ output }`,
-  Antigravity's summary lines) are still read.
+- **Claude and Paseo:** Claude's `Bash` rows read as the model's one-line `description` of the
+  command, taken from the session file; the command stays in the opened body and in what is
+  copied. Claude's `Monitor` reads as its description; Paseo's schedule and workspace tools get
+  rows with counts, and Paseo answers a provider wraps (Claude's `{ output }`, Antigravity's
+  summary lines) are still read.
 
 **Tools left to other plugins** in the settings takes tool names or MCP server names, separated by
 commas; those calls are left to Paseo or another plugin's renderer, as are the known Bots cards.

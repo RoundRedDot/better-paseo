@@ -6,7 +6,7 @@ import "./helpers/quiet-renderer";
 const rpc = vi.hoisted(() => vi.fn(async () => ({ codex: false })));
 vi.mock("@getpaseo/plugin/client", () => ({ usePaseo: () => ({}), useRpc: () => rpc }));
 import { createProviderFamilyStore, useCodexProvider } from "../../client/state/provider-family";
-import { providerIsCodex } from "../../server/provider-family";
+import { providerIsClaude, providerIsCodex, providerFamilies } from "../../server/provider-family";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -24,9 +24,32 @@ describe("provider family", () => {
     expect(get).toHaveBeenCalledTimes(3);
   });
 
+  it("reports the claude family too, including custom providers that extend it", async () => {
+    const get = vi.fn(async () => ({ config: { providers: {
+      "my-codex": { extends: "codex" },
+      "my-claude": { extends: "claude" },
+    } } }));
+    const paseo = { config: { get } } as unknown as Parameters<typeof providerFamilies>[1];
+    expect(await providerFamilies("my-claude", paseo)).toEqual({ codex: false, claude: true });
+    expect(await providerFamilies("my-codex", paseo)).toEqual({ codex: true, claude: false });
+    expect(await providerFamilies("claude", paseo)).toEqual({ codex: false, claude: true });
+    expect(await providerIsClaude("my-claude", paseo)).toBe(true);
+    expect(await providerIsClaude("my-codex", paseo)).toBe(false);
+    expect(await providerIsClaude("unknown", paseo)).toBe(false);
+    expect(get).toHaveBeenCalledTimes(5);
+  });
+
   it("converts configuration errors without exposing their contents", async () => {
     const paseo = { config: { get: vi.fn().mockRejectedValue(new Error("secret-value")) } } as unknown as Parameters<typeof providerIsCodex>[1];
     await expect(providerIsCodex("custom", paseo)).rejects.toThrow("Provider family lookup failed");
+  });
+
+  it("keeps the claude family flag alongside codex", async () => {
+    const store = createProviderFamilyStore();
+    const read = vi.fn(async () => ({ codex: false, claude: true }));
+    await store.load("my-claude", read);
+    expect(store.get("my-claude")).toBe(false);
+    expect(store.getClaude("my-claude")).toBe(true);
   });
 
   it("shares in-flight reads and notifies subscribers once", async () => {

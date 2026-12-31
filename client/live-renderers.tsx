@@ -19,6 +19,7 @@ import { TaskList, TaskListPanel, useTaskListPanel } from "./components/task-lis
 import { TaskActivityRow } from "./components/task-activity-row";
 import { HOST_ITEM_GAP, deriveTodoActivities, todoTaskStatus, useLatestTodoItems, useMatchingTodo, useTodoTimeline, type EmptyGapTakeBack, type TodoTask } from "./state/todo-timeline";
 import { grokTodoItems } from "./tools/activity";
+import { isShellToolName, useToolDescription } from "./tools/tool-descriptions";
 import { UserMessage } from "./components/user-message";
 import { itemRootFont } from "./components/host-font-escape";
 import { pluginRoot } from "./components/focus-ring";
@@ -214,7 +215,12 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
   const grokTodos = useMemo(() => data.status === "completed" ? grokTodoItems(data.detail ?? {}) : null, [data.detail, data.status]);
   const duplicateTodo = useMatchingTodo(agentId, timestamp.getTime(), grokTodos);
 
-  const view = useMemo(() => classifyTool(data), [data]);
+  // Claude's Bash `description`, when the session file holds one; the row
+  // shows the command until it arrives.
+  const shell = isShellToolName(data.name);
+  const description = useToolDescription(shell ? agentId : undefined, shell ? data.callId : undefined,
+    { live: shell && data.status === "running" });
+  const view = useMemo(() => classifyTool(description ? { ...data, description } : data), [data, description]);
   // The host rewrites a call's timestamp as its result arrives, but keeps
   // its timeline slot. Ordering by that update time can move the gap from
   // this row onto the call below it while the turn is still streaming.
