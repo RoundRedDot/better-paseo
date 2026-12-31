@@ -1,4 +1,4 @@
-import { ownsBoard, canWriteBoard, collaboratorSettings } from "./access";
+import { ownsBoard, canWriteBoard, collaboratorSettings, boardArchiveOwner } from "./access";
 import { performanceLog } from "../../debug/metrics";
 import { useHomeDirectory } from "../../state/home-directory";
 import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
@@ -519,7 +519,18 @@ export function useBoard(
   ownTasks.current = ownAvailability.tasks;
   const verifyUnarchive = useCallback((agentId: string) => ownTasks.current.refreshParent(agentId), []);
   const unarchive = useUnarchiveControl({ available: stop.available, verify: verifyUnarchive, toast });
-  const archive = useArchiveControl({ paseo: boardApi, toast });
+  const archive = useArchiveControl({
+    paseo: boardApi, toast,
+    workspace: device.ready && !device.error && device.values?.askArchiveWorkspace === true &&
+      visible && !ownHidden && allHosts.ownOnline && ownAvailability.tasks.ready && !ownAvailability.tasks.error
+      ? {
+          local: paseo, serverId: hostId,
+          workspaceId: (id) => {
+            const card = ownAvailability.tasks.byId.get(id);
+            return card && !card.subagent && !card.archived && !remoteCard(card) ? card.location.workspaceId : null;
+          },
+        } : undefined,
+  });
   const titleUpdates = useTitleUpdateControl(paseo);
   // Follow automatic titles while their source tasks are running.
   const titleSettings = useSettings(TITLE_GENERATION_SETTINGS);
@@ -834,6 +845,14 @@ export function useBoard(
   const questionDialog = useMemo(() => questionDialogStore(questionScope).fork(), [questionScope]);
   // The daemon of the card pressed, taken when it was pressed, from the board on screen (`pressedTaskApi`).
   const pressedOwner = useCallback((agentId: string, via: TaskHost | undefined) => pressedTaskApi(acting.current.paseo, acting.current.availability.tasks, agentId, via), []);
+  const pressArchive = useCallback((agentId: string, scope?: "self" | "tree", via?: TaskHost) => {
+    if (!canWriteBoard(via)) return;
+    const owner = pressedOwner(agentId, via);
+    if (!owner) return;
+    const access = !via || (via.local && via.online && via.id === latest.current.props.host.id) ? boardArchiveOwner() : null;
+    const stillOn = () => pressStillOnBoard(acting.current.availability.tasks, agentId, via);
+    write(agentId, "archive", () => latest.current.archive.press(agentId, scope, owner, stillOn, access ?? null), via);
+  }, [pressedOwner, write]);
   const submitQuestions = useCallback(async (state: QuestionDialogState) => {
     const current = acting.current;
     const host = hostKeyOf(state);
@@ -929,11 +948,7 @@ export function useBoard(
       onSubagentArchive: !ownsBoard() ? undefined : (card) => { if (!remoteCard(card) && card.subagent) latest.current.subagentArchive.archive(card); },
       onSubagentUnarchive: !ownsBoard() ? undefined : (card) => { if (!remoteCard(card) && card.subagent) latest.current.subagentArchive.unarchive(card); },
       onUnarchive: writes && (unarchiveAvailable || hostFilterShown) ? pressUnarchive : undefined,
-      onArchive: !writes ? undefined : (agentId, scope, via) => {
-        if (!canWriteBoard(via)) return;
-        const owner = pressedOwner(agentId, via);
-        if (owner) write(agentId, "archive", () => latest.current.archive.press(agentId, scope, owner, () => pressStillOnBoard(acting.current.availability.tasks, agentId, via)), via);
-      },
+      onArchive: writes ? pressArchive : undefined,
       onPermission: !writes ? undefined : (card, button) => {
         if (!canWriteBoard(card.host)) return;
         if (button.kind === "question") {
@@ -961,7 +976,7 @@ export function useBoard(
       onFilter: (card, by) => setParams((current) => filterToCard(current, card, latest.current.tasks.workspaces, by)),
       filterState: (card) => cardFilterState(paramsRef.current, card, latest.current.tasks.workspaces),
     }),
-    [writes, hasNavigation, stopAvailable, readAvailable, pressRead, pressUnread, unarchiveAvailable, hostFilterShown, pressUnarchive, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
+    [writes, hasNavigation, stopAvailable, readAvailable, pressRead, pressUnread, unarchiveAvailable, hostFilterShown, pressUnarchive, pressArchive, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
   );
 
   const guardedRead = useMemo(() => ({
@@ -991,11 +1006,8 @@ export function useBoard(
       const owner = remoteCard({ host }) ? cardApi(acting.current.paseo, { id: agentId, host }) : cardApi(acting.current.paseo, undefined);
       return archive.pending(agentId, owner) || checkingWrites.has(writeKey("archive", agentId, host));
     },
-    press: (agentId: string, via?: TaskHost) => {
-      const owner = pressedOwner(agentId, via);
-      if (owner) write(agentId, "archive", () => archive.press(agentId, undefined, owner, () => pressStillOnBoard(acting.current.availability.tasks, agentId, via)), via);
-    },
-  }), [archive, write, checkingWrites]);
+    press: (agentId: string, via?: TaskHost) => pressArchive(agentId, undefined, via),
+  }), [archive, pressArchive, checkingWrites]);
 
   const board = {
     hostId,

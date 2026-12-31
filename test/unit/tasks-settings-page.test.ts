@@ -337,6 +337,10 @@ describe("Tasks half of the settings page", () => {
     expect(textOf(content[1]!)).toContain("Sidebar style");
     expect(content[2]!.findAll((node) => typeof node.type === "string" && node.props.testID === "tasks-preview-card")).toHaveLength(1);
     expect(byLabel(r, "Show the archived lane").props["aria-checked"]).toBe(false);
+    const prompt = "Ask to archive empty workspaces";
+    expect(byLabel(r, prompt).props["aria-checked"]).toBe(false);
+    await act(async () => byLabel(r, prompt).props.onPress());
+    expect(deviceTasksStore().snapshot().values?.askArchiveWorkspace).toBe(true);
     await act(async () => byLabel(r, "Show the archived lane").props.onPress());
     expect(api.save).not.toHaveBeenCalled();
     expect(deviceTasksStore().snapshot().values?.showArchived).toBe(true);

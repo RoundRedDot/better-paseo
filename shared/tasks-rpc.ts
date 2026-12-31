@@ -17,8 +17,27 @@ export const tasksAccessRpc = defineRpc({
   input: z.object({}),
   output: z.discriminatedUnion("status", [
     z.object({ status: z.literal("invalid") }),
-    z.object({ status: z.literal("ready"), access: z.enum(["owner", "write", "read"]), scoped: z.boolean(), values: tasksSettingsSchema }),
+    z.object({ status: z.literal("ready"), access: z.enum(["owner", "write", "read"]), scoped: z.boolean(), values: tasksSettingsSchema, archiveOwner: z.string().optional() }),
   ]),
+});
+
+// Stricter than board management. Paseo classifies human accounts with
+// access.manage as owners. Never infer permissions on a legacy host.
+export const archivePermissions = ["daemon.manage", "access.manage", "workspace.read", "workspace.write", "workspace.manage"] as const;
+export const archiveAccount = z.object({
+  id: z.string().min(1).refine((id) => id.trim() === id),
+  service: z.literal(false),
+  permissions: z.array(z.string()).refine((permissions) => archivePermissions.every((permission) => permissions.includes(permission))),
+});
+export const archiveInspection = z.object({
+  serverId: z.string().min(1), workspaceId: z.string().regex(/^wks_[a-zA-Z0-9_-]{1,128}$/),
+  owner: z.string().regex(/^[a-f0-9]{64}$/), accountId: z.string().min(1),
+});
+export type ArchiveInspection = z.infer<typeof archiveInspection>;
+export const tasksInspectWorkspaceArchiveRpc = defineRpc({
+  name: "tasks.inspect-workspace-archive",
+  input: archiveInspection,
+  output: z.strictObject({ status: z.enum(["clear", "blocked"]) }),
 });
 
 const errorDismissalSchema = z.object({ agentId: z.string(), error: z.string(), dismissedAt: z.number() });

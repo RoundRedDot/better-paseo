@@ -27,6 +27,7 @@ interface SeedAgent {
   capabilities?: { supportsStreaming?: boolean } | null;
 }
 
+type ArchiveFilter = { workspaceId: string; includeBackground: true; includeArchived: boolean };
 type SeedFilter = { includeBackground: true; labels: Record<string, string> };
 
 /** The part of the daemon's own client the seed uses. */
@@ -44,6 +45,10 @@ export interface SeedDaemon {
 
 /** The daemon's own client as the board's server uses it: the seed, metadata updates and attention. */
 export interface HostDaemon extends SeedDaemon {
+  fetchAgents(options: { page: { limit: number; cursor?: string }; filter?: SeedFilter | ArchiveFilter }): ReturnType<SeedDaemon["fetchAgents"]>;
+  getLastServerInfoMessage?(): { serverId: string; features?: { workspaceArchiveWarnings?: boolean; backgroundAgents?: boolean; backgroundWorkspaces?: boolean; projectlessWorkspaces?: boolean } } | null;
+  inspectWorkspaceArchive?(workspaceIds: string[]): Promise<unknown>;
+  fetchAgentHistory?(options: { filter: ArchiveFilter; page: { limit: 1 } }): Promise<unknown>;
   deleteAgent?(agentId: string): Promise<void>;
   updateAgent(agentId: string, updates: { name: string }): Promise<void>;
   inspectWorkspaceRecovery?(workspaceId: string): Promise<{ kind: "recoverable"; action: "unarchive" | "restore" } | { kind: "unavailable"; message: string }>;
@@ -219,7 +224,7 @@ async function openHostClient(clientId: string, forWorkspaceApi = false) {
     if (instance?.ownerEndpoint) {
       const { createHostClient } = await load("@getpaseo/client/node");
       return createHostClient(instance.ownerEndpoint, {
-        ...config, capabilities: { projectless_workspaces: true, workspace_archive_warnings: true },
+        ...config, capabilities: { projectless_workspaces: true, workspace_archive_warnings: true, background_agents: true },
       });
     }
     if (forWorkspaceApi) return null;
