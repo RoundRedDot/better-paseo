@@ -14,7 +14,8 @@
  */
 import { createFlag, type Flag } from "../ui/flag";
 import { timelineActionFill, timelineActionRadius, useTimelineActionVisibility } from "../ui/timeline-actions";
-import { SHEET_EDGE } from "../ui/tokens/sheet";
+import { HEADER_BUTTONS } from "../details/chrome/details-header";
+import { SHEET_EDGE, sheetIconRowInset } from "../ui/tokens/sheet";
 import { TOOLBAR_METRICS, TOOLBAR_TOOLTIP_MS, ToolbarButton, TooltipBubble } from "../ui/toolbar-button";
 import { timelineCardSurface } from "../ui/timeline-card";
 import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -484,7 +485,7 @@ function WorkDetails({ agentId, at, workKey, calls, intent, text, tokens, compac
   const [under] = useState(createFlag);
   const scrollToTop = useRef<(() => void) | null>(null);
   return <>
-    <HoverPreviewHeader tokens={tokens} detailsInset={desktopSide ? WORK_SIDE_INSET : undefined} />
+    <HoverPreviewHeader tokens={tokens} detailsInsets={desktopSide ? WORK_CHROME_INSETS : undefined} />
     {calls.length ? <FilterBar filterKey={filterKey} kinds={kinds} total={calls.length} text={text} tokens={tokens} compact={compact}
       desktopSide={desktopSide} under={under} scrollToTop={scrollToTop} /> : null}
     <HoverPreviewBody fullBleed rightInset={WORK_DETAILS_SCROLLBAR_INSET} stickySteps onScrolledChange={under.set} scrollToTopRef={scrollToTop}>
@@ -575,6 +576,7 @@ const INTENT_WEB_TRANSLATE_SIZE = 24;
 const WORK_DETAILS_SCROLLBAR_INSET = space.xs;
 const INTENT_TRANSLATE_ROOM = TOOLBAR_METRICS.icon + space.sm - WORK_DETAILS_SCROLLBAR_INSET;
 const WORK_SIDE_INSET = space.lg;
+const WORK_CHROME_INSETS = { left: WORK_SIDE_INSET, right: sheetIconRowInset(HEADER_BUTTONS.pointer) };
 const WORK_SIDE_CELL_INSETS = { left: WORK_SIDE_INSET, right: WORK_SIDE_INSET - WORK_DETAILS_SCROLLBAR_INSET };
 
 /**

@@ -681,7 +681,7 @@ export function HoverPreviewHeader(props: HoverPreviewHeaderProps) {
 interface HoverPreviewHeaderProps {
   tokens: ExtendedThemeTokens;
   /** Horizontal content inset for this block's details chrome. */
-  detailsInset?: number;
+  detailsInsets?: { left: number; right: number };
   /** A glyph name or the content's own icon, beside its name or size in the centre. */
   icon?: ReactNode;
   /** The current tool's type: the icon's hover label and title when the centre is free. */
@@ -806,7 +806,7 @@ function HoverPanelHeader({ tokens, icon, iconLabel, left, translate, center: ce
  * then the copies, the translate button and full screen. What the bar drew under itself stays under
  * the toolbar.
  */
-function DetailsPreviewHeader({ tokens, icon, iconLabel, left, translate, center, meta, streaming = false, textSize = true, children, shell, detailsInset }: HoverPreviewHeaderProps & {
+function DetailsPreviewHeader({ tokens, icon, iconLabel, left, translate, center, meta, streaming = false, textSize = true, children, shell, detailsInsets }: HoverPreviewHeaderProps & {
   shell: DetailsShellValue;
 }) {
   const actions = useContext(PreviewActionsContext);
@@ -817,8 +817,8 @@ function DetailsPreviewHeader({ tokens, icon, iconLabel, left, translate, center
   return (
     <View testID="details-chrome" style={[styles.detailsChrome, { backgroundColor: tokens.surface0 }]}>
       <DetailsHeader shell={shell} tokens={tokens} icon={icon} titleText={iconLabel}
-        title={facts === center ? undefined : center} meta={facts} streaming={streaming} horizontalInset={detailsInset} />
-      <DetailsToolbar shell={shell} tokens={tokens} wrap={detailsWrap(actions, shell.entry.kind)} left={left} translate={translate} horizontalInset={detailsInset} shadow={scrolled} textSize={textSize}>
+        title={facts === center ? undefined : center} meta={facts} streaming={streaming} horizontalInsets={detailsInsets} />
+      <DetailsToolbar shell={shell} tokens={tokens} wrap={detailsWrap(actions, shell.entry.kind)} left={left} translate={translate} horizontalInsets={detailsInsets} shadow={scrolled} textSize={textSize}>
         {toolbar}
       </DetailsToolbar>
       {rest}

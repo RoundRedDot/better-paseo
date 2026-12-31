@@ -268,7 +268,8 @@ describe("turn work card", () => {
       <PreviewChromeContext.Provider value="details">{block.render()}</PreviewChromeContext.Provider>
     </DetailsShellContext.Provider>); });
     const toolbar = panel.root.findByProps({ testID: "details-toolbar" });
-    expect(StyleSheet.flatten(toolbar.props.style)).toMatchObject({ paddingHorizontal: form === "drawer" ? 7 : 12 });
+    const toolbarInset = form === "drawer" ? 7 : 12;
+    expect(StyleSheet.flatten(toolbar.props.style)).toMatchObject({ paddingLeft: toolbarInset, paddingRight: toolbarInset });
     const toolbarStart = panel.root.findByProps({ testID: "details-toolbar-start" });
     expect(StyleSheet.flatten(toolbarStart.props.style).gap).toBe(form === "drawer" ? 0 : 4);
     const title = panel.root.findByProps({ testID: "details-header-title" });
@@ -328,8 +329,8 @@ describe("turn work card", () => {
       <PreviewChromeContext.Provider value="details">{block.render()}</PreviewChromeContext.Provider>
     </DetailsShellContext.Provider>); });
     const host = (id: string) => panel.root.findAll((node) => typeof node.type === "string" && node.props.testID === id)[0]!;
-    expect(StyleSheet.flatten(host("details-header").props.style)).toMatchObject({ paddingLeft: 16, paddingRight: 16 });
-    expect(StyleSheet.flatten(host("details-toolbar").props.style)).toMatchObject({ paddingHorizontal: 16 });
+    expect(StyleSheet.flatten(host("details-header").props.style)).toMatchObject({ paddingLeft: 16, paddingRight: 10 });
+    expect(StyleSheet.flatten(host("details-toolbar").props.style)).toMatchObject({ paddingLeft: 16, paddingRight: 10 });
     expect(StyleSheet.flatten(host("work-filter").props.contentContainerStyle)).toMatchObject({ paddingHorizontal: 16 });
     const right = StyleSheet.flatten(host("hover-preview-body").props.style).paddingRight;
     expect(right).toBe(4);

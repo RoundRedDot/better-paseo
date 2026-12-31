@@ -30,7 +30,7 @@ export const HEADER_BUTTONS: Readonly<Record<"touch" | "pointer", ToolbarMetrics
 const ICON_TILE = 20;
 const TILE_ICON = 16;
 
-export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, streaming = false, horizontalInset }: {
+export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, streaming = false, horizontalInsets }: {
   shell: DetailsShellValue;
   tokens: ExtendedThemeTokens;
   /** The content's own icon, drawn when the block names none. */
@@ -42,7 +42,7 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
   /** Facts appended to the subtitle, such as a picture's size. */
   meta?: ReactNode;
   streaming?: boolean;
-  horizontalInset?: number;
+  horizontalInsets?: { left: number; right: number };
 }) {
   const { entry, pointer } = shell;
   const { language } = useEnhancerPreferences();
@@ -57,9 +57,9 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
   // The phone drawer: its icon and ‹ › × on the sheet's content line, the subtitle under the title when both exist.
   const drawer = shell.form === "drawer";
   const stacked = drawer && hasTitle && hasSubtitle;
-  const inset = horizontalInset === undefined && drawer
+  const inset = horizontalInsets ?? (drawer
     ? { left: SHEET_EDGE - (ICON_TILE - TILE_ICON) / 2, right: sheetIconRowInset(metrics) }
-    : { left: horizontalInset ?? space.sm, right: horizontalInset ?? space.sm };
+    : { left: space.sm, right: space.sm });
   const tabletSide = shell.form === "side" && (Platform.OS === "ios" && Platform.isPad
     || Platform.OS !== "web" && Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter);
   const pathType = zoomTokens(tokens, 0).typography.mono;

@@ -105,7 +105,7 @@ export interface DetailsWrap {
   toggle(): void;
 }
 
-export function DetailsToolbar({ shell, tokens, wrap, left, translate, children, horizontalInset, shadow = false, textSize = true }: {
+export function DetailsToolbar({ shell, tokens, wrap, left, translate, children, horizontalInsets, shadow = false, textSize = true }: {
   shell: DetailsShellValue;
   /** The text size controls; off for content they do not size (a rendered HTML page). */
   textSize?: boolean;
@@ -118,7 +118,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
   children?: ReactNode;
   /** The content's translate button, just right of its copies. */
   translate?: ReactNode;
-  horizontalInset?: number;
+  horizontalInsets?: { left: number; right: number };
   /** The body has scrolled under the bar: it casts its edge over it. */
   shadow?: boolean;
 }) {
@@ -144,8 +144,10 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
   const unit = metrics.button + gap;
   const fullscreenWidth = fullscreen ? metrics.button + gap : 0;
   // In the drawer the first and last icons, not their buttons, sit on the sheet's content line.
-  const inset = horizontalInset ?? (drawer ? sheetIconRowInset(metrics) : PADDING);
-  const insets = 2 * inset;
+  const inset = drawer ? sheetIconRowInset(metrics) : PADDING;
+  const paddingLeft = horizontalInsets?.left ?? inset;
+  const paddingRight = horizontalInsets?.right ?? inset;
+  const insets = paddingLeft + paddingRight;
   // Pages publish their own percentage on every platform.
   const page = !textSize;
   const controls = useBodyZoomControls(page || Platform.OS !== "web" ? shell.zoomControls : undefined);
@@ -172,7 +174,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
         testID="details-toolbar"
         onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
         style={[styles.toolbar, { minHeight: desktopSide ? 36 : DETAILS_TOOLBAR[shell.pointer ? "pointer" : "touch"],
-          paddingHorizontal: inset, borderBottomColor: desktopSide ? tokens.border : tokens.v2.borderSubtle },
+          paddingLeft, paddingRight, borderBottomColor: desktopSide ? tokens.border : tokens.v2.borderSubtle },
           shadow && { boxShadow: scrollEdgeShadow(tokens.isDark) }]}
       >
 

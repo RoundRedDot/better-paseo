@@ -581,7 +581,7 @@ describe("copy overflow", () => {
     screen.height = 640;
     const root = mount(details(rowPreview(callout(bash)), shell({ form: "drawer" })));
     // 36 buttons around 18 icons: 7 + 9 puts the first and last icons 16 in, on the body's line.
-    expect(StyleSheet.flatten(byId(root, "details-toolbar").props.style)).toMatchObject({ paddingHorizontal: 7 });
+    expect(StyleSheet.flatten(byId(root, "details-toolbar").props.style)).toMatchObject({ paddingLeft: 7, paddingRight: 7 });
     expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({ paddingLeft: 14, paddingRight: 7 });
     // Two compact lines in the drawer: the title (weight 500) over the status and place.
     const title = byId(root, "details-header-title");
