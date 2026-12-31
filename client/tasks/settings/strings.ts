@@ -55,6 +55,8 @@ export interface TasksSettingsStrings {
   compactCards: string;
   compactCardsHint: string;
   boardTitle: string;
+  chatFirst: string;
+  chatFirstHint: string;
   doneWindow: string;
   doneWindows: Record<DoneWindow, string>;
   showSubtasks: string;
@@ -153,6 +155,8 @@ const en: TasksSettingsStrings = {
     compactCards: "Use minimal cards on phones",
     compactCardsHint: "Phones draw the Minimal card whatever the density above.",
     boardTitle: "Board",
+    chatFirst: "Open cards in full conversation",
+    chatFirstHint: "Click or tap a card to open the full conversation instead of the summary. This may mark the task as read. Saved on this device only.",
     doneWindow: "Done lane window",
     doneWindows: { "24h": "Last 24 hours", "7d": "Last 7 days", all: "All" },
     showSubtasks: "Show subtasks",
@@ -249,6 +253,8 @@ const zh: TasksSettingsStrings = {
     compactCards: "手机上使用精简卡片",
     compactCardsHint: "手机上无论上面选哪种密度，都按精简卡片显示。",
     boardTitle: "看板",
+    chatFirst: "点击卡片直接打开完整对话",
+    chatFirstHint: "点击卡片时跳过摘要，直接查看完整对话。任务可能会被标为已读。仅保存在当前设备。",
     doneWindow: "已完成默认时间窗口",
     doneWindows: { "24h": "近 24 小时", "7d": "近 7 天", all: "全部" },
     showSubtasks: "显示子任务",

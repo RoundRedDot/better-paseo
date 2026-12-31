@@ -3,10 +3,11 @@ import { DEFAULT_OPEN_TASKS_SHORTCUT, validTasksShortcut } from "./shortcut-mode
 
 export const DEVICE_BOARD_FIELDS = ["hideSubtasks", "showArchived", "showEmptyGroups", "autoCollapseEmptyLanes", "laneWidth"] as const;
 export const CARD_TITLE_LINE_COUNTS = ["1", "2", "3", "4", "all"] as const;
-const DEVICE_PREFERENCE_FIELDS = [...DEVICE_BOARD_FIELDS, "titleLines", "openShortcut", "sidebarCount", "sidebarOverview"] as const;
+const DEVICE_PREFERENCE_FIELDS = [...DEVICE_BOARD_FIELDS, "chatFirst", "titleLines", "openShortcut", "sidebarCount", "sidebarOverview"] as const;
 export type CardTitleLineCount = (typeof CARD_TITLE_LINE_COUNTS)[number];
 export const DEFAULT_CARD_TITLE_LINES: CardTitleLineCount = "2";
 export type DeviceBoardPreferences = Pick<TasksSettings["board"], (typeof DEVICE_BOARD_FIELDS)[number]> & {
+  chatFirst: boolean;
   titleLines: CardTitleLineCount;
   openShortcut: string | null;
   /** Separate so older bundles still accept the entire record. */
@@ -30,6 +31,7 @@ export function deviceBoardPreferences(board: TasksSettings["board"], sidebarCou
     autoCollapseEmptyLanes: board.autoCollapseEmptyLanes,
     showEmptyGroups: board.showEmptyGroups,
     laneWidth: board.laneWidth,
+    chatFirst: false,
     titleLines: DEFAULT_CARD_TITLE_LINES,
     openShortcut: DEFAULT_OPEN_TASKS_SHORTCUT,
     ...(sidebarCount !== null ? { sidebarCount } : null),
@@ -58,6 +60,7 @@ function decode(raw: string): DeviceBoardPreferences {
     autoCollapseEmptyLanes: value.autoCollapseEmptyLanes ?? false,
     showEmptyGroups: value.showEmptyGroups,
     laneWidth: value.laneWidth!,
+    chatFirst: value.chatFirst === true,
     titleLines: value.titleLines ?? DEFAULT_CARD_TITLE_LINES,
     openShortcut: value.openShortcut === undefined ? DEFAULT_OPEN_TASKS_SHORTCUT : value.openShortcut,
     ...(value.sidebarOverview !== undefined ? { sidebarOverview: value.sidebarOverview } : null),

@@ -22,7 +22,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
 });
 vi.mock("../../client/tasks/board/filter-bar", async (importOriginal) => ({ ...await importOriginal<object>(), DesktopToolbar: () => null, DesktopFilterBar: () => null }));
 vi.mock("../../client/tasks/board/tablet-toolbar", () => ({ TabletToolbar: () => null }));
-vi.mock("../../client/tasks/board/details-sidebar", () => ({ DetailsSidebar: () => null }));
+vi.mock("../../client/tasks/board/details-sidebar", async (importOriginal) => ({ ...await importOriginal<object>(), DetailsSidebar: () => null }));
 vi.mock("../../client/tasks/cards/card-hints", () => ({ BoardTips: () => null, tipProps: () => ({}) }));
 
 import { DesktopBoard } from "../../client/tasks/board/desktop-board";

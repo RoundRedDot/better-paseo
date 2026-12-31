@@ -324,6 +324,20 @@ describe("Tasks settings entry", () => {
 });
 
 describe("Tasks half of the settings page", () => {
+  it.each([false, true])("opts into conversations on this device and resets with Board (compact=%s)", async (compact) => {
+    const api = makeSettings();
+    const r = panel(compact);
+    const toggle = () => byLabel(r, "Open cards in full conversation");
+    expect(toggle().props["aria-checked"]).toBe(false);
+    await act(async () => toggle().props.onPress());
+    expect(toggle().props["aria-checked"]).toBe(true);
+    expect(deviceTasksStore().snapshot().values?.chatFirst).toBe(true);
+    expect(api.save).not.toHaveBeenCalled();
+    await act(async () => button(r, "Reset · Reset Board settings").props.onPress());
+    await act(async () => button(r, "Confirm · Reset Board settings").props.onPress());
+    expect(toggle().props["aria-checked"]).toBe(false);
+  });
+
   it.each([false, true])("places sidebar settings before preview and archive control with enable (compact=%s)", async (compact) => {
     const api = makeSettings();
     const r = panel(compact);

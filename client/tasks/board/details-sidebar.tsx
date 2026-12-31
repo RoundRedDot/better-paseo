@@ -62,6 +62,7 @@ export interface DetailsSidebarProps {
   /** Scroll the whole column as one whatever its height (a bottom sheet: its handle, not the header, is what stays). */
   scrollAll?: boolean;
   tabs?: boolean;
+  chat?: ReturnType<typeof useDetailChat>;
   sheetToggle?: { full: boolean; label: string; onPress(): void };
   onSheetClose?(): void;
   testID?: string;
@@ -183,6 +184,7 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
           scrollBody={!short && !columns && !tabs}
           columns={columns}
           tabs={tabs}
+          chat={props.chat}
           tab={selection.tab}
           scrollHeader={tabs && (props.touch || layout.short || props.scrollAll === true)}
         />
@@ -264,6 +266,7 @@ interface SidebarDetailsProps {
   scrollBody: boolean;
   columns: boolean;
   tabs: boolean;
+  chat?: ReturnType<typeof useDetailChat>;
   tab: SidebarSelection["tab"];
   scrollHeader: boolean;
 }
@@ -279,17 +282,35 @@ const SidebarDetails = memo(SidebarDetailsView, (last: SidebarDetailsProps, next
   return keys.length === Object.keys(last).length && keys.every((key) => (key === "board" ? sameDetailsBoard(last.board, next.board) : last[key] === next[key]));
 });
 
-export function useDetailChat(board: BoardController, card: TaskCard | undefined, tabs: boolean) {
-  const host = tabs && card ? chatTarget(card, board.hostId) : undefined;
-  const target = host && card ? searchMessageKey(card) : null;
-  const [selected, select] = useState<string | null>(null);
-  // A hidden board releases the embed, but only a different or unavailable task clears the choice.
-  if (selected !== null && selected !== target) select(null);
+// A local task has no host in its card key. Include the actual chat host too.
+function chatKey(host: string, card: TaskCard) {
+  return `${host}\u0000${searchMessageKey(card)}`;
+}
+
+export function cardChatRequest(board: BoardController, card: TaskCard) {
+  const host = board.chatFirst && board.visible && chatTarget(card, board.hostId);
+  return host ? { target: chatKey(host, card) } : undefined;
+}
+
+/** Owned by the layout, not a sidebar that can remount during resize. */
+export function useDetailChat(board: BoardController, card: TaskCard | undefined, request: SidebarSelection["chatRequest"], open = true) {
+  const host = card && chatTarget(card, board.hostId);
+  const target = host && card ? chatKey(host, card) : null;
+  const [choice, choose] = useState({ request, open, selected: open && request?.target === target ? target : null });
+  // Consume the press even if the task disappeared. Back, reconnects and
+  // reopening the panel must never turn an old press into a new chat.
+  if (request !== choice.request) {
+    choose({ request, open, selected: open && request?.target === target ? target : null });
+  } else if (choice.open !== open || (choice.selected !== null && choice.selected !== target)) {
+    // Keep chat on the outgoing frame instead of starting summary reads during slide-out.
+    choose({ request, open, selected: !open && choice.selected === target ? target : null });
+  }
+  const preview = choice.selected !== null && choice.selected === target;
   return useMemo(() => ({
     host: board.visible ? host : undefined,
-    preview: selected !== null && selected === target,
-    setPreview: (open: boolean) => select(open ? target : null),
-  }), [board.visible, host, selected, target]);
+    preview,
+    setPreview: (show: boolean) => choose({ request, open, selected: show ? target : null }),
+  }), [board.visible, host, preview, request, open, target]);
 }
 
 function SidebarDetailsView(props: SidebarDetailsProps) {
@@ -309,8 +330,8 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
       : outsideHistoryWindow
         ? { icon: "Clock", text: board.strings.archivedLane.outsideWindow, action: { label: board.strings.archivedLane.showAllHistory, onPress: () => board.setParams((params) => ({ ...params, doneWindow: "all" })) } }
         : { icon: "EyeOff", text: strings.hidden, action: { label: board.strings.clearFilters, onPress: () => board.setParams((params) => ({ ...clearedParams(params), hideSubtasks: false })) } };
-  const chat = useDetailChat(board, card, props.tabs);
-  const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card, chat.preview);
+  const chat = props.chat;
+  const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card, chat?.preview);
   return (<>
     <PreferenceSyncSlot />
     <TaskDetailCards

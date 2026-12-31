@@ -506,7 +506,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
   if (props.tabs) {
     const chat = props.chat?.preview && chatHost ? (
       <DetailChat theme={props.theme} card={card} hostId={chatHost} tokens={tokens} zh={props.language === "zh"} phone={!!props.compact}
-        onClose={props.compact ? props.onClose : tabletSheet ? props.onSheetClose : undefined}
+        onClose={props.compact ? props.onClose : props.onSheetClose}
         onBack={() => props.chat?.setPreview(false)} onOpen={props.onOpen} />
     ) : null;
     const sidebarChat = !props.compact && chat;
@@ -633,7 +633,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
           </>
         )}
         </SummaryBody>
-        {sidebarChat}
+        {sidebarChat ? <SheetScrollRoom>{sidebarChat}</SheetScrollRoom> : null}
         {props.actions !== false && !sidebarChat && !questionInHeader ? (
           <SheetFoot card={tabletSheet ? undefined : { background: tokens.card.background, border: tokens.card.border, radius: DETAIL_CARD.radius }}>
             <View testID="detail-action-bar-frame" style={{ paddingBottom: tabletSheet && Platform.OS === "android" ? 6 : 10 }}>

@@ -983,6 +983,8 @@
       }
     ],
     "autoCollapseEmptyLanes": "自動收合空欄",
+    "chatFirst": "點選卡片直接開啟完整對話",
+    "chatFirstHint": "點選卡片時略過摘要，直接查看完整對話。任務可能會標示為已讀。僅儲存在目前裝置。",
     "autoCollapseHint": "有任務時自動展開。手動展開後，若 5 秒內仍為空則再次收合。僅儲存在目前裝置。",
     "showArchived": "顯示已封存欄",
     "showArchivedHint": "在已完成之後顯示封存任務，時間範圍與已完成相同。僅儲存在目前裝置。",
