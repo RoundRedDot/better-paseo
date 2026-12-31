@@ -43,6 +43,10 @@ it.skipIf(!paseoBin() || !webHostAvailable())("opens release details from Tasks 
     await page.getByTestId("release-action").click();
     await page.getByTestId("release-reader").waitFor({ timeout: 8000 });
     expect(await notice.count()).toBe(0);
+    const panel = page.getByTestId("release-reader");
+    expect(await panel.boundingBox()).toMatchObject({ x: 200, y: 70, width: 1040, height: 760 });
+    const heading = await page.getByTestId("release-window-title").boundingBox();
+    expect(Math.abs(heading!.x + heading!.width / 2 - 720)).toBeLessThan(1);
     const contents = page.getByTestId("release-contents");
     const secondHeading = page.getByRole("heading", { name: "More updates" });
     const originalY = (await secondHeading.boundingBox())!.y;
@@ -69,7 +73,12 @@ it.skipIf(!paseoBin() || !webHostAvailable())("opens release details from Tasks 
     await page.getByTestId("release-zoom").waitFor();
     const title = await page.getByTestId("release-window-title").boundingBox();
     const close = await page.getByTestId("release-close").boundingBox();
-    expect(title!.x).toBeGreaterThanOrEqual(78);
+    expect(Math.abs(title!.x + title!.width / 2 - 195)).toBeLessThan(1);
+    const narrowPanel = (await panel.boundingBox())!;
+    expect(narrowPanel.x).toBeGreaterThan(0);
+    expect(narrowPanel.y).toBeGreaterThanOrEqual(40);
+    expect(narrowPanel.width + narrowPanel.x * 2).toBe(390);
+    expect(title!.x).toBeGreaterThan(narrowPanel.x);
     expect(title!.x + title!.width).toBeLessThanOrEqual(close!.x);
     expect(await contents.count()).toBe(0);
     await page.getByTestId("release-close").click();
