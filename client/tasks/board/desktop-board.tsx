@@ -183,7 +183,7 @@ export function DesktopBoard(props: {
   useLaneScrollbar(theme);
   useResizeLine(theme.colors.foreground);
 
-  const { collapsedState, setCollapsed, deadlines } = useLaneCollapse(board);
+  const { collapsedState, setCollapsed, deadlines, finishWaiting } = useLaneCollapse(board);
   // A folded archived lane stays remembered while the lane is off, but takes no room.
   const collapsed = useMemo(() => collapsedState.filter((id) => laneOrder.includes(id)), [collapsedState, laneOrder]);
   const shapes = useMemo<LaneShape[]>(
@@ -774,6 +774,15 @@ export function DesktopBoard(props: {
   const selectedLane = selection.id === null ? null : findCard(shownLanes, selection.id, selection.host ?? null, selection.subagentParentId ?? null)?.lane;
   // Filters, sort and search are the user's: lanes that change with them take their new order at once.
   const motion = useLaneMotion(shownLanes, { enabled: board.visible && tasks.ready && !reduced, scope: board.scope, flights: true, churnLimit: LANE_CHURN_LIMIT });
+  // useLaneMotion has now measured and started this commit's flights.
+  useLayoutEffect(() => {
+    if (!finishWaiting) return;
+    const check = () => {
+      if (!motion.ghosts().length) finishWaiting();
+    };
+    check();
+    return motion.subscribe(check);
+  }, [motion, finishWaiting, shownLanes]);
   useTrackNewCards(board.hostId, shownLanes, tasks.ready);
   const [arrivals] = useState(createCollapsedArrivals);
   useEffect(() => {

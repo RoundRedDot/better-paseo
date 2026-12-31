@@ -185,6 +185,7 @@ export function createLaneMotionStore(flights: boolean): LaneMotionStore {
   const slides = new Map<string, Slide>();
   const arrivals = new Set<string>();
   const listeners = new Set<() => void>();
+  const landedCopies = new WeakSet<Ghost>();
   let ghostList: readonly Ghost[] = [];
   let coveredLanes: ReadonlySet<LaneId> = NO_LANES;
   let coverTimer: ReturnType<typeof setTimeout> | null = null;
@@ -481,7 +482,8 @@ export function createLaneMotionStore(flights: boolean): LaneMotionStore {
       if (COVER) {
         // The last copy home lifts the cover; a copy that faded out simply goes.
         const rest = ghostList.filter((item) => item !== ghost);
-        const moving = rest.some((item) => Number.isFinite(item.start) && now() < item.start + item.duration + 50);
+        landedCopies.add(ghost);
+        const moving = rest.some((item) => !landedCopies.has(item));
         if (moving) {
           if (ghost.fade === "out") setGhosts(rest);
         } else uncover();

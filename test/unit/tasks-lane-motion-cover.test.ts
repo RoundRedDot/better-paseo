@@ -52,7 +52,11 @@ describe("native lane motion (cover)", () => {
     expect(ghosts.get("a")).toMatchObject({ from: { y: 40 }, to: { y: 120 }, fade: "none" });
     expect(ghosts.get("b")).toMatchObject({ from: { y: 160 }, to: { y: 240 }, fade: "none" });
     expect(ghosts.get("c")).toMatchObject({ from: { y: 280 }, fade: "out" });
-    store.settle();
+    store.finish("a");
+    store.finish("c");
+    expect(store.covered().has("running")).toBe(true);
+    store.finish("b");
+    expect(store.covered().size).toBe(0);
   });
 
   it("leaves the cards where they are when the list has room to keep its offset", async () => {

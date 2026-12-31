@@ -56,7 +56,7 @@ describe("updated card arrival", () => {
     expect(b).not.toHaveBeenCalled();
     if (os === "web") done.forEach((callback) => callback({ finished: true }));
     else {
-      vi.advanceTimersByTime(350);
+      store.finish("b");
       store.finish("a");
     }
     expect(a).toHaveBeenCalledTimes(1);
@@ -74,7 +74,7 @@ describe("updated card arrival", () => {
     boxes.a.x = 350;
     store.play(before, next);
     expect(a).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(350);
+    if (os === "ios") store.finish("b");
     store.finish("a");
     expect(a).toHaveBeenCalledTimes(1);
     expect(b).not.toHaveBeenCalled();

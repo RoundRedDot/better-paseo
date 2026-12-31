@@ -2219,6 +2219,47 @@ describe("Tasks board, desktop", () => {
     }
   });
 
+  it.each([false, true])("keeps an emptied lane open until both cards land (refilled=%s)", async (refilled) => {
+    const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;
+    const original = handle.lanes;
+    const first = original.done.cards[0]!;
+    const second = { ...first, id: "second-flight" };
+    const departing = [first, second];
+    const box = { left: 0, top: 0, width: 300, height: 300 };
+    const node = {
+      ownerDocument: { defaultView: {} }, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      getBoundingClientRect: () => box, getScrollableNode: () => node,
+    };
+    try {
+      handle.lanes = { ...original, done: { ...original.done, cards: departing } };
+      act(() => { renderer = TestRenderer.create(screen(false), { createNodeMock: () => node }); });
+      layOut(1600);
+      await act(async () => { hostsById("auto-collapse-empty-lanes")[0]!.props.onPress(); });
+      handle.lanes = {
+        ...original, done: { ...original.done, cards: [] },
+        review: { ...original.review, cards: [...original.review.cards, ...departing.map((card) => ({ ...card, lane: "review" as const }))] },
+      };
+      await act(async () => renderer!.update(screen(false)));
+      const motion: ReturnType<typeof createLaneMotionStore> = renderer!.root.findByType(LaneMotionLayer).props.store;
+      const flights = motion.ghosts().filter((ghost) => departing.some((card) => card.id === ghost.card.id));
+      expect(flights).toHaveLength(2);
+      const expanded = () => hostsById("lane-header-done").length;
+      expect(expanded()).toBe(1);
+      act(() => motion.finish(flights[0]!.key));
+      act(() => { vi.advanceTimersByTime(32); });
+      expect(expanded()).toBe(1);
+      if (refilled) {
+        handle.lanes = { ...handle.lanes, done: { ...original.done, cards: [{ ...first, id: "new-arrival" }] } };
+        await act(async () => renderer!.update(screen(false)));
+      }
+      act(() => motion.finish(flights[1]!.key));
+      act(() => { vi.advanceTimersByTime(32); });
+      expect(expanded()).toBe(refilled ? 1 : 0);
+    } finally {
+      handle.lanes = original;
+    }
+  });
+
   it("waits for settled counts, keeps independent deadlines and reopens on a live arrival", async () => {
     const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;
     const original = handle.lanes;

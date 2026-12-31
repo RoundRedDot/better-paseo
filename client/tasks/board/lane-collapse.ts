@@ -8,16 +8,18 @@ type Observation = Partial<Record<LaneId, "empty" | "occupied" | "loading">>;
 type State = {
   manual: LaneId[];
   empty: LaneId[];
+  waiting: LaneId[];
   until: Partial<Record<LaneId, number>>;
   observation: Observation;
 };
 type Action =
   | { type: "observe"; observation: Observation }
   | { type: "edit"; update: (current: LaneId[]) => LaneId[]; now: number }
+  | { type: "landed" }
   | { type: "expire"; now: number };
 
 function folded(state: State) {
-  return [...state.manual, ...state.empty.filter((id) => !state.until[id] && !state.manual.includes(id))];
+  return [...state.manual, ...state.empty.filter((id) => !state.waiting.includes(id) && !state.until[id] && !state.manual.includes(id))];
 }
 
 function reduce(state: State, action: Action): State {
@@ -33,8 +35,11 @@ function reduce(state: State, action: Action): State {
       else delete until[id];
       if (count === "occupied" && wasEmpty && manual.includes(id)) manual = manual.filter((lane) => lane !== id);
     });
-    return { observation: action.observation, manual, empty, until };
+    // Keep the source list mounted for the commit that measures the card's destination.
+    const waiting = empty.filter((id) => state.waiting.includes(id) || (!state.empty.includes(id) && state.observation[id] !== undefined));
+    return { observation: action.observation, manual, empty, waiting, until };
   }
+  if (action.type === "landed") return { ...state, waiting: [] };
   if (action.type === "expire") {
     for (const id of state.empty) {
       if (state.observation[id] === "empty" && until[id] !== undefined && until[id] <= action.now) delete until[id];
@@ -76,7 +81,7 @@ export function useLaneCollapse(board: BoardController) {
     observation[id] = loading || searching ? "loading" : "empty";
   }
   const [state, dispatch] = useReducer(reduce, hostId, (host): State => ({
-    manual: rememberedCollapsed(host), empty: [], until: {}, observation: {},
+    manual: rememberedCollapsed(host), empty: [], waiting: [], until: {}, observation: {},
   }));
   if (LANE_ORDER.some((id) => observation[id] !== state.observation[id])) dispatch({ type: "observe", observation });
   useLayoutEffect(() => {
@@ -93,5 +98,6 @@ export function useLaneCollapse(board: BoardController) {
     dispatch({ type: "edit", update, now: Date.now() });
   }, []);
   const collapsedState = useMemo(() => folded(state), [state]);
-  return { collapsedState, setCollapsed, deadlines: state.until };
+  const finishWaiting = useCallback(() => dispatch({ type: "landed" }), []);
+  return { collapsedState, setCollapsed, deadlines: state.until, finishWaiting: state.waiting.length ? finishWaiting : null };
 }
