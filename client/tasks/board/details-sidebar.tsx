@@ -373,6 +373,7 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
     stop: canStop && board.stop.phase(taskKey(card)) !== "stopping" ? (withChildren) => callbacks.onStop?.(card, { withChildren, dialog: true }) : undefined,
     children: canStop && card.stoppable ? children : 0,
     childrenOnly: !card.stoppable,
+    readChildren: callbacks.onRead && callbacks.readableChild ? { resolve: callbacks.readableChild, press: callbacks.onRead } : undefined,
     read: !canStop && card.readable && callbacks.onRead && !board.read.pending(readKey(card)) && !(card.subagent && board.subagentArchive.pending(readKey(card))) ? () => callbacks.onRead?.(card) : undefined,
     unread: card.lane === "done" && !card.archived && callbacks.onUnread && !board.unread?.pending(readKey(card)) && !(card.subagent && board.subagentArchive.pending(readKey(card))) ? () => callbacks.onUnread?.(card) : undefined,
     unarchive: card.subagent

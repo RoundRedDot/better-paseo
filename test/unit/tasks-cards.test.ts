@@ -6317,6 +6317,24 @@ describe("TaskCardView long-press menu", () => {
     expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-menu")).toHaveLength(0);
   });
 
+  it.each([false, true])("reads the remaining eligible children of a collapsed card (compact=%s)", async compact => {
+    const parent = sample("sample-running");
+    const ids = ["first", "second", "already-read", "read-elsewhere"];
+    const card = { ...parent, children: ids.map(id => ({ ...parent.children[0]!, id })) };
+    const unread = new Map(ids.filter(id => id !== "already-read").map(id => [id, { ...sample("sample-done"), id }]));
+    const onRead = vi.fn((child: TaskCard) => { unread.delete(child.id); });
+    const tree = await render(cardElement(card, {
+      compact, subtasksExpanded: false, onRead, readableChild: (_, row) => unread.get(row.id),
+    }));
+    const open = () => hostByTestId(tree.root, `task-card-${card.id}`).props.onLongPress({ nativeEvent: { pageX: 140, pageY: 280 } });
+    await act(async () => open());
+    unread.delete("read-elsewhere");
+    await choose(tree.root, "将子任务标为已读");
+    expect(onRead.mock.calls.map(([child]) => child.id)).toEqual(["first", "second"]);
+    await act(async () => open());
+    expect(rows(tree.root).map(row => row.props.accessibilityLabel)).not.toContain("将子任务标为已读");
+  });
+
   it.each([false, true])("copies from the menu and dismisses its surface (compact=%s)", async (compact) => {
     clipboard.copyText.mockClear();
     const tree = await render(cardElement(sample("sample-running"), { compact }));

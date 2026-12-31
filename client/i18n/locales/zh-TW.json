@@ -640,6 +640,7 @@
     "archiveOnly": "僅封存目前卡片",
     "archiveWithChildren": "同時封存所有子任務",
     "stopWithChildren": "連同子任務一起停止",
+    "markChildrenRead": "將子任務標為已讀",
     "markRead": "標為已讀",
     "markUnread": "保持未讀",
     "copySessionId": "複製對話 ID",

@@ -11784,6 +11784,49 @@ describe("the host filter on the desktop bar", () => {
     expect(textOf(menuOption("Studio"))).toBe("Studio1");
   });
 
+  it.each([false, true])("routes a parent's readable children by kind on the board (phone=%s)", async phone => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = phone ? "android" : "web";
+    const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;
+    const base = handle.byId.get("sample-running")!;
+    const agent = { ...handle.byId.get("sample-child-1")!, lane: "review" as const, status: "unread" as const, readable: true };
+    const row = { ...base.children[0]!, lane: agent.lane, status: agent.status, timing: agent.timing };
+    const provider = { ...row, kind: "provider" as const };
+    const parent = { ...base, children: [row, provider, base.children[2]!] };
+    const byId = new Map(handle.byId).set(agent.id, agent).set(parent.id, parent);
+    const lanes = { ...handle.lanes, running: { ...handle.lanes.running,
+      cards: handle.lanes.running.cards.filter(card => card.id !== agent.id).map(card => card.id === parent.id ? parent : card) },
+      review: { ...handle.lanes.review, cards: [...handle.lanes.review.cards, agent] } };
+    const tasks = vi.spyOn(data, "useTasks").mockReturnValue({ ...handle, byId, lanes });
+    const sent = vi.fn();
+    host.rpc = async (name, input) => {
+      if (name === "tasks.capabilities") return { stop: true, read: true };
+      if (name === "tasks.availability") return { entries: (input as { agentIds: string[] }).agentIds.map(agentId => ({ agentId, availability: { issue: null, blocked: {} } })) };
+      if (name === "tasks.read" || name === "tasks.read-subagent") sent(name, input);
+      return { ok: true, error: null };
+    };
+    try {
+      await act(async () => { renderer = TestRenderer.create(screen(phone)); });
+      layOut(phone ? 390 : 1600);
+      await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+      const props = cards().find(node => node.props.card.id === parent.id)!.props;
+      const resolve = props.readableChild;
+      expect(resolve(parent, provider)?.subagent).toBeTruthy();
+      expect(resolve(parent, { ...provider, timing: { ...agent.timing, updatedAt: "2000-01-01T00:00:00Z" } })).toBeUndefined();
+      expect(resolve(parent, parent.children[2]!)).toBeUndefined();
+      await act(async () => {
+        for (const childRow of [row, provider, row, provider]) {
+          const child = resolve(parent, childRow);
+          if (child) props.onRead(child);
+        }
+      });
+      expect(sent).toHaveBeenCalledTimes(2);
+      expect(sent).toHaveBeenCalledWith("tasks.read", expect.objectContaining({ agentIds: [agent.id] }));
+      expect(sent).toHaveBeenCalledWith("tasks.read-subagent", { parentAgentId: parent.id, id: agent.id, updatedAt: agent.timing.updatedAt });
+    } finally {
+      tasks.mockRestore();
+    }
+  });
+
   it("blocks conflicting child writes while checking whether its parent can be marked read", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;

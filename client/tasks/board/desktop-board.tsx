@@ -148,7 +148,7 @@ function onScrollbar(target: unknown, pageX: number, pageY: number): boolean {
  * or selected card with no menu open. Enter stays the board's Open; H/J/K/L
  * move, so no card row takes them.
  */
-const CARD_MENU_KEYS = new Set(["r", "t", "o", "b", "i", "c", "w", "p", "f", "s", "u", "n", "a"]);
+const CARD_MENU_KEYS = new Set(["r", "t", "o", "b", "i", "c", "w", "p", "f", "s", "u", "m", "n", "a"]);
 
 /** The desktop board (prototype 01): the bars, then four lanes (five with archived) that scroll sideways when they do not fit, and the details sidebar. */
 export function DesktopBoard(props: {

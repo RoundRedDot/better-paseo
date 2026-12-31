@@ -100,6 +100,7 @@ export interface CardCallbacks {
   onCancelStop?(agentId: string): void;
   /** Mark read, if the card is readable and the server reaches the daemon. */
   onRead?(card: TaskCard): void;
+  readableChild?(parent: TaskCard, child: TaskChild): TaskCard | undefined;
   onRemoteRead?(card: TaskCard): void;
   onRemoteUnread?(card: TaskCard): void;
   /** Mark unread, for a done card: it moves to review. */
@@ -2015,6 +2016,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             children: parentStop ? activeChildren : 0,
             childrenOnly,
             stopAllLeading: <StopTreeGlyph tokens={tokens} color={tokens.danger} />,
+            readChildren: props.onRead && props.readableChild ? { resolve: props.readableChild, press: props.onRead } : undefined,
             read: canRead && !readPending ? () => props.onRead?.(card) : undefined,
             unread: canUnread && !unreadPending ? () => props.onUnread?.(card) : undefined,
             unarchive: canUnarchive && remoteUnarchiveBlock === null && !unarchivePending ? () => card.subagent ? props.onSubagentUnarchive?.(card) : pressOnHost(card.id, card, props.onUnarchive) : undefined,

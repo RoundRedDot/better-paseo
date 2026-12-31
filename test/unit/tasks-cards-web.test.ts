@@ -1059,6 +1059,7 @@ describe("TaskCardView right-click menu", () => {
       open: state !== "archived" ? vi.fn() : undefined,
       rename: vi.fn(), autoTitle: vi.fn(), autoTitlePending: true,
       stop: state === "running" ? vi.fn() : undefined,
+      readChildren: { resolve: () => props("sample-child-1").card, press: vi.fn() },
       read: state === "done" ? vi.fn() : undefined,
       archive: state === "done" ? vi.fn() : undefined,
       unarchive: state === "archived" ? vi.fn() : undefined,

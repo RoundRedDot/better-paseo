@@ -640,6 +640,7 @@
     "archiveOnly": "이 작업만 보관",
     "archiveWithChildren": "하위 작업과 함께 보관",
     "stopWithChildren": "하위 작업과 함께 중지",
+    "markChildrenRead": "하위 작업을 읽음으로 표시",
     "markRead": "읽음으로 표시",
     "markUnread": "읽지 않음 유지",
     "copySessionId": "세션 ID 복사",

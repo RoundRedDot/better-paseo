@@ -640,6 +640,7 @@
     "archiveOnly": "このタスクのみアーカイブ",
     "archiveWithChildren": "サブタスクも含めてアーカイブ",
     "stopWithChildren": "サブタスクも含めて停止",
+    "markChildrenRead": "サブタスクを既読にする",
     "markRead": "既読にする",
     "markUnread": "未読のままにする",
     "copySessionId": "セッション ID をコピー",

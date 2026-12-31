@@ -286,6 +286,7 @@ export function PhoneBoard(props: {
       onStop: base.onStop ? guard(base.onStop) : undefined,
       onRemoteStop: base.onRemoteStop ? guard(base.onRemoteStop) : undefined,
       onCancelStop: base.onCancelStop,
+      readableChild: base.readableChild,
       onRemoteRead: base.onRemoteRead ? guard(base.onRemoteRead) : undefined,
       onRemoteUnread: base.onRemoteUnread ? guard(base.onRemoteUnread) : undefined,
       onRead: base.onRead ? guard(base.onRead) : undefined,

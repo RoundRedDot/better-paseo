@@ -46,7 +46,7 @@ import {
 } from "./params";
 import { BOARD_STRINGS, type BoardStrings } from "./strings";
 import { useBoardClock, useBoardVisible } from "./visibility";
-import { useTaskAvailability } from "../availability";
+import { taskOperationIssue, useTaskAvailability } from "../availability";
 import { useSearchHistory } from "./search-history";
 import { taskIssueText } from "../cards/availability-tag";
 import type { TaskOperation } from "../../../shared/task-availability";
@@ -922,6 +922,16 @@ export function useBoard(
       onCancelStop: (agentId) => latest.current.stop.cancel(agentId),
       // The server cannot reach the daemon itself: no Mark read either.
       onRead: readAvailable ? pressRead : undefined,
+      readableChild: (parent, row) => {
+        if (remoteCard(parent) && row.kind === "provider") return;
+        const child = committedCardOn(row.id, hostKeyOf(parent), row.kind === "provider" ? parent.id : null);
+        if (!child?.readable || child.parent?.id !== parent.id || taskOperationIssue(child, "read")) return;
+        if (child.subagent && child.timing.updatedAt !== row.timing?.updatedAt) return;
+        const key = readKey(child);
+        if (subagentBusy(key)) return;
+        if (!child.subagent && checkingWritesRef.current.has(writeKey("read", child.id, child.host))) return;
+        return child;
+      },
       onRemoteRead: pressRead,
       onRemoteUnread: pressUnread,
       // A file the plugin keeps: not gated on the daemon, and not a blocked write.
@@ -961,7 +971,7 @@ export function useBoard(
       onFilter: (card, by) => setParams((current) => filterToCard(current, card, latest.current.tasks.workspaces, by)),
       filterState: (card) => cardFilterState(paramsRef.current, card, latest.current.tasks.workspaces),
     }),
-    [writes, hasNavigation, stopAvailable, readAvailable, pressRead, pressUnread, unarchiveAvailable, hostFilterShown, pressUnarchive, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
+    [writes, hasNavigation, stopAvailable, readAvailable, pressRead, pressUnread, committedCardOn, subagentBusy, unarchiveAvailable, hostFilterShown, pressUnarchive, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
   );
 
   const guardedRead = useMemo(() => ({
