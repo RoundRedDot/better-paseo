@@ -243,7 +243,7 @@ export function contributeTasks(client: PluginClientContext): () => void {
         const changed = boardRole() !== result.access;
         if (changed && refresh) retireData();
         retried = false;
-        setBoardAccess(result.access, parsed.data, result.scoped);
+        setBoardAccess(result.access, parsed.data, result.scoped, result.archiveOwner);
         if (ownsBoard()) startData();
         if (Platform.OS === "web" && !refresh) deviceTasksStore().load(deviceBoardPreferences(parsed.data.board));
         if (changed && refresh) setTasksEnabled(false);
@@ -259,6 +259,7 @@ export function contributeTasks(client: PluginClientContext): () => void {
 
   return () => {
     live = false;
+    invalidateBoardAccess();
     cancelRetry();
     stopAccess?.();
     unsubscribeEnabled();

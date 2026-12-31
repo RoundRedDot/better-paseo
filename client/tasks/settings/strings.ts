@@ -64,6 +64,8 @@ export interface TasksSettingsStrings {
   autoCollapseHint: string;
   showArchived: string;
   showArchivedHint: string;
+  askArchiveWorkspace: string;
+  askArchiveWorkspaceHint: string;
   showEmptyGroups: string;
   showEmptyGroupsHint: string;
   showEmptyGroupsTips: ReadonlyArray<{ label: string; text: string }>;
@@ -161,6 +163,8 @@ const en: TasksSettingsStrings = {
     autoCollapseEmptyLanes: "Auto-collapse empty lanes",
     autoCollapseHint: "Empty lanes reopen when a task appears. Manually opened lanes collapse after 5 seconds if still empty. Saved on this device only.",
     showArchived: "Show the archived lane",
+    askArchiveWorkspace: "Ask to archive empty workspaces",
+    askArchiveWorkspaceHint: "On this device, ask separately after you archive the last agent on the board’s own host. Owners only. Cancel to keep the workspace.",
     showArchivedHint: "Saved on this device only. A lane after Done with archived tasks and those of archived workspaces, in the same time window.",
     showEmptyGroups: "Show all",
     showEmptyGroupsTips: [{ label: "Visibility", text: "The filters and the sidebar list every Agent, label, project and workspace in Paseo, with 0 where the board has none, including Done and Archived." }, { label: "Storage", text: "Saved on this device only." }],
@@ -257,6 +261,8 @@ const zh: TasksSettingsStrings = {
     autoCollapseEmptyLanes: "自动折叠空泳道",
     autoCollapseHint: "有任务时自动展开。手动展开后，若 5 秒内仍为空则再次折叠。仅保存在当前设备。",
     showArchived: "显示已归档泳道",
+    askArchiveWorkspace: "询问是否归档空工作区",
+    askArchiveWorkspaceHint: "在此设备上归档看板所在主机的最后一个智能体后，单独询问是否归档工作区。仅限所有者。取消可保留工作区。",
     showArchivedHint: "在已完成之后显示归档任务，时间窗口与已完成相同。仅保存在当前设备。",
     showEmptyGroups: "显示全部",
     showEmptyGroupsTips: [{ label: "显示范围", text: "筛选菜单和侧栏也显示看板上没有任务的 Agent、标签、项目和工作区，已完成和已归档计入。" }, { label: "保存位置", text: "仅保存在当前设备。" }],

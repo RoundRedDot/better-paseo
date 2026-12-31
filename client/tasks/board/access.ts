@@ -5,6 +5,8 @@ import type { TasksSettings } from "../../../shared/tasks-settings";
 type BoardAccess = "owner" | "write" | "read";
 let access: BoardAccess | "pending" = "owner";
 let scoped = false;
+let archiveOwner: { token: string } | undefined;
+export const boardArchiveOwner = () => archiveOwner;
 let sharedSettings: TasksSettings | null = null;
 type AccessListener = (phase: "invalidated" | "resolved") => void;
 const accessListeners = new Set<AccessListener>();
@@ -15,10 +17,13 @@ export function subscribeBoardAccess(listener: AccessListener) {
 }
 
 export function invalidateBoardAccess() {
+  archiveOwner = undefined;
   for (const listener of accessListeners) listener("invalidated");
 }
 
-export function setBoardAccess(next: BoardAccess | "pending", settings: TasksSettings | null = null, accountScoped = false): void {
+export function setBoardAccess(next: BoardAccess | "pending", settings: TasksSettings | null = null, accountScoped = false, token?: string): void {
+  // Object identity also invalidates work when the same owner is granted again.
+  archiveOwner = next === "owner" && accountScoped === true && token ? { token } : undefined;
   const changed = access !== next;
   scoped = accountScoped;
   access = next;

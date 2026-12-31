@@ -848,6 +848,16 @@ No "…ing" labels ("Stopping…", "Unarchiving…"). A confirm step is not a wo
 "Confirm stop" asks for a second press and may say so in words; once confirmed and working, the
 button goes back to "Stop" with a spinner.
 
+The device-only **Ask to archive empty workspaces** switch starts off. Never combine workspace
+consent with an agent or tree confirmation. Show the workspace ID in a separate destructive
+dialog (native alert, desktop dialog or browser confirm). Cancel or dismiss keeps the workspace,
+not the already archived task. Warn about terminal closure, worktree and file loss, unseen private
+helpers and agents added between the last check and the non-atomic archive.
+Require the Paseo 0.23+ client warning behavior and a compatible host. Report a retained
+directory separately from an unconfirmed archive, without displaying the path or reason.
+Device runtime `2026123105` avoids a collision with the fork's shared preference store and
+adapter. It is not a Paseo version or a change to the saved preference key.
+
 `CardButton` (`client/tasks/cards/action-buttons.tsx`), `ReadControl` and `StopControl` (`client/tasks/cards/task-card.tsx`) and
 `OutlineButton` and `BarButton` (`client/tasks/cards/detail-cards.tsx`) draw this state; pass
 `busy` rather than a different label. The spinner's `testID` is the button's with `-spinner`

@@ -24,7 +24,8 @@ import { searchConversationPage } from "./conversation-search";
 import { createErrorDismissals } from "./error-dismissals";
 import { createHostAppearances } from "./host-appearances";
 import { hostAppearancesRpc, publishHostAppearancesRpc } from "../../shared/host-appearance-rpc";
-import { tasksAccessRpc, tasksAccessWatch, tasksDismissErrorRpc, tasksErrorDismissalsRpc } from "../../shared/tasks-rpc";
+import { tasksAccessRpc, tasksAccessWatch, tasksDismissErrorRpc, tasksErrorDismissalsRpc, tasksInspectWorkspaceArchiveRpc } from "../../shared/tasks-rpc";
+import { archiveOwner, inspectWorkspaceArchive } from "./inspect-workspace-archive";
 
 const AGENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const STOP_TIMEOUT_MS = 10_000;
@@ -445,8 +446,10 @@ export function registerTasksServer(
     const write = !account || account.permissions.includes("workspace.write");
     const access = !write ? "read" as const : !account || account.permissions.includes("daemon.manage")
       ? "owner" as const : "write" as const;
-    return { status: "ready" as const, access, scoped: !!account, values: state.values };
+    const identity = archiveOwner(server, context);
+    return { status: "ready" as const, access, scoped: !!account, values: state.values, ...(identity && { archiveOwner: identity.owner }) };
   });
+  server.handle(tasksInspectWorkspaceArchiveRpc, (input, context) => inspectWorkspaceArchive(server, host, context, input));
   // Events are invalidations only. The next RPC uses the caller's current permissions.
   const watchers = new Map<() => void, string>();
   server.handle(tasksAccessWatch, (_input, context) => {

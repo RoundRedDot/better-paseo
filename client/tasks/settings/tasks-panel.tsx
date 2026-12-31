@@ -321,6 +321,12 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
             first
           />
           <SettingRow
+            title={strings.askArchiveWorkspace}
+            description={strings.askArchiveWorkspaceHint}
+            control={<Toggle value={form.askArchiveWorkspace} onChange={form.setAskArchiveWorkspace} label={strings.askArchiveWorkspace} look={look} />}
+            look={look}
+          />
+          <SettingRow
             title={strings.autoCollapseEmptyLanes}
             description={strings.autoCollapseHint}
             control={

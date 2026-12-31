@@ -8,7 +8,8 @@ export interface ArchiveProgress {
 }
 
 /** Read every active agent before changing any parent links or archive state. */
-export async function archiveScope(paseo: PaseoApi, parentId: string, scope: ArchiveScope, progress: ArchiveProgress): Promise<void> {
+export async function archiveScope(paseo: PaseoApi, parentId: string, scope: ArchiveScope, progress: ArchiveProgress,
+  archive = (id: string) => paseo.agents.ref(id).archive(), ref = (id: string) => paseo.agents.ref(id)): Promise<void> {
   const children = new Map<string, string[]>();
   let cursor: string | undefined;
   do {
@@ -30,10 +31,10 @@ export async function archiveScope(paseo: PaseoApi, parentId: string, scope: Arc
 
   if (scope === "self") {
     for (const child of children.get(parentId) ?? []) {
-      await paseo.agents.ref(child).detach();
+      await ref(child).detach();
       progress.detached += 1;
     }
-    await paseo.agents.ref(parentId).archive();
+    await archive(parentId);
     progress.archived += 1;
     return;
   }
@@ -50,7 +51,7 @@ export async function archiveScope(paseo: PaseoApi, parentId: string, scope: Arc
   };
   visit(parentId);
   for (const id of targets) {
-    await paseo.agents.ref(id).archive();
+    await archive(id);
     progress.archived += 1;
   }
 }

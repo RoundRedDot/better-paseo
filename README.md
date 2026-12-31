@@ -869,6 +869,16 @@ until you choose **Manage in Paseo**. Older clients keep the built-in recorder. 
   card it sits between Mark as read and Open. An archived task has
   **Unarchive** where Open was, because Paseo cannot keep an archived agent's tab open for a plugin;
   Open returns once the task is back. If archiving the workspace removed its worktree and Paseo can recover the workspace, Unarchive has Paseo rebuild it first, as Paseo's own Restore does.
+- **Ask to archive empty workspaces** in Tasks settings is off by default and saved on this device.
+  After you archive the last agent, Tasks can ask separately about that agent’s workspace on the
+  board’s own host. This requires a Paseo 0.23+ client and compatible host, a verified owner and
+  a project workspace visible in agent history. Cancel or dismiss the
+  prompt to keep the workspace. The task stays archived. Tasks checks for other agents (including
+  hidden and background agents) and Paseo warnings before and after confirmation. It never forces
+  an archive. Private helpers may be invisible. The check and archive are not atomic: an agent added
+  after the last check could also be archived. Archiving can close terminals and remove the worktree
+  and its files. Save your work first. If Paseo archives the workspace but leaves the directory
+  behind, Tasks reports this without retrying.
 - On desktop and web a right-click opens the card's menu: open the tab, rename it, update its title
   automatically, open the parent's tab or show the parent's card; copy its session ID, title,
   workspace or project; filter the board by its agent, project or workspace; Stop, Mark as read,

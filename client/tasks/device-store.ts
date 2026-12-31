@@ -3,7 +3,7 @@ import { DEFAULT_OPEN_TASKS_SHORTCUT, validTasksShortcut } from "./shortcut-mode
 
 export const DEVICE_BOARD_FIELDS = ["hideSubtasks", "showArchived", "showEmptyGroups", "autoCollapseEmptyLanes", "laneWidth"] as const;
 export const CARD_TITLE_LINE_COUNTS = ["1", "2", "3", "4", "all"] as const;
-const DEVICE_PREFERENCE_FIELDS = [...DEVICE_BOARD_FIELDS, "titleLines", "openShortcut", "sidebarCount", "sidebarOverview"] as const;
+const DEVICE_PREFERENCE_FIELDS = [...DEVICE_BOARD_FIELDS, "titleLines", "openShortcut", "sidebarCount", "sidebarOverview", "askArchiveWorkspace"] as const;
 export type CardTitleLineCount = (typeof CARD_TITLE_LINE_COUNTS)[number];
 export const DEFAULT_CARD_TITLE_LINES: CardTitleLineCount = "2";
 export type DeviceBoardPreferences = Pick<TasksSettings["board"], (typeof DEVICE_BOARD_FIELDS)[number]> & {
@@ -11,6 +11,7 @@ export type DeviceBoardPreferences = Pick<TasksSettings["board"], (typeof DEVICE
   openShortcut: string | null;
   /** Separate so older bundles still accept the entire record. */
   sidebarOverview?: boolean;
+  askArchiveWorkspace?: boolean;
   /** Explicit per-device sidebar count; `null` or omitted follows the layout default. */
   sidebarCount?: SidebarCount | null;
 };
@@ -61,6 +62,7 @@ function decode(raw: string): DeviceBoardPreferences {
     titleLines: value.titleLines ?? DEFAULT_CARD_TITLE_LINES,
     openShortcut: value.openShortcut === undefined ? DEFAULT_OPEN_TASKS_SHORTCUT : value.openShortcut,
     ...(value.sidebarOverview !== undefined ? { sidebarOverview: value.sidebarOverview } : null),
+    ...(typeof value.askArchiveWorkspace === "boolean" ? { askArchiveWorkspace: value.askArchiveWorkspace } : null),
     ...(value.sidebarCount !== undefined && value.sidebarCount !== null ? { sidebarCount: value.sidebarCount } : null),
   };
 }

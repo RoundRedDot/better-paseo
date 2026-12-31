@@ -9,6 +9,19 @@ function disk(initial: string | null = null) {
 }
 
 describe("device Tasks preferences", () => {
+  it("only enables the workspace prompt for an explicit choice on this device", async () => {
+    const storage = disk(JSON.stringify({ ...defaults, askArchiveWorkspace: "yes" }));
+    const first = createDeviceTasksStore(storage);
+    first.load(defaults);
+    expect(first.current()?.askArchiveWorkspace).not.toBe(true);
+    await first.update({ askArchiveWorkspace: true });
+    const second = createDeviceTasksStore(storage);
+    second.load(defaults);
+    expect(second.current()?.askArchiveWorkspace).toBe(true);
+    await second.restore(defaults);
+    expect(second.current()?.askArchiveWorkspace).not.toBe(true);
+  });
+
   it("keeps the legacy count readable when the sidebar overview is enabled", async () => {
     const storage = disk(JSON.stringify({ ...defaults, sidebarCount: "input-only" }));
     const store = createDeviceTasksStore(storage);

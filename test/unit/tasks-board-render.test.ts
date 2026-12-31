@@ -247,6 +247,7 @@ import { ACTIVE_LANE_ORDER as LANE_ORDER, type TaskCard } from "../../client/tas
 import { BrandMark, DetailActionBar, PiMark, TagMark, TaskCardView, TaskDetailCards, taskTokens } from "../../client/tasks/cards";
 import { hoverFill } from "../../client/tasks/hover-fill";
 import { deviceTasksStore } from "../../client/tasks/device-preferences";
+import { setBoardAccess } from "../../client/tasks/board/access";
 import { DEFAULT_TASKS_SETTINGS as STOCK_SETTINGS } from "../../shared/tasks-settings";
 import { resetTasksEnabled, setTasksEnabled, setTasksSettingsOpener } from "../../client/tasks/board/enabled";
 import { carrySettings } from "../../client/tasks/board/carry";
@@ -576,6 +577,59 @@ afterEach(() => {
   resetEnhancerPreferences();
   delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
   resetTasksEnabled();
+});
+
+it("offers workspace archive through the board card only after device opt-in and explicit local owner access", async () => {
+  const owner = "b".repeat(64);
+  const agent = { id: "sample-done", workspaceId: "wks_sample", archivedAt: null as string | null };
+  const archive = vi.fn(async () => { agent.archivedAt = at(20); return { archivedAt: agent.archivedAt }; });
+  const inspect = vi.fn(async (_input: unknown) => ({ status: "clear" }));
+  const workspace = vi.fn();
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("__rnMockOS", "web");
+  vi.stubGlobal("confirm", confirm);
+  const original = paseo.agents.ref;
+  vi.spyOn(paseo.agents, "ref").mockImplementation((input) => ({
+    ...original(input), id: agent.id, address: { agentId: agent.id, serverId: "host-1" }, archive, unarchive: vi.fn(),
+    refresh: async () => ({ agent: { ...agent }, project: { projectKey: "project" } }),
+  }));
+  Object.assign(paseo, {
+    access: { status: async () => ({ currentAccount: { id: "alice", service: false,
+      permissions: ["workspace.read", "workspace.write", "workspace.manage", "daemon.manage", "access.manage"] } }) },
+    workspaces: { archive: workspace },
+  });
+  host.rpc = async (name, input) => {
+    if (name === "tasks.inspect-workspace-archive") return inspect(input);
+    if (name === "tasks.availability") return { entries: [{ agentId: agent.id, availability: { issue: null, blocked: {} } }] };
+    return { stop: false };
+  };
+  const press = async () => {
+    agent.archivedAt = null;
+    await act(async () => cards().find((card) => card.props.card.id === agent.id)!.props.onArchive(agent.id));
+  };
+  try {
+    await act(async () => { renderer = TestRenderer.create(screen(false)); });
+    layOut(1600);
+    setBoardAccess("owner", null, true, owner);
+    await press();
+    expect(inspect).not.toHaveBeenCalled();
+    setBoardAccess("owner");
+    await act(async () => { await deviceTasksStore().update({ askArchiveWorkspace: true }); });
+    await press();
+    expect(inspect).not.toHaveBeenCalled();
+    setBoardAccess("owner", null, true, owner);
+    await press();
+    expect(archive).toHaveBeenCalledTimes(3);
+    expect(inspect.mock.calls).toEqual([[{ serverId: "host-1", workspaceId: "wks_sample", accountId: "alice", owner }]]);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(workspace).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => { await deviceTasksStore().update({ askArchiveWorkspace: false }); });
+    setBoardAccess("owner");
+    Reflect.deleteProperty(paseo, "access");
+    Reflect.deleteProperty(paseo, "workspaces");
+    vi.unstubAllGlobals();
+  }
 });
 
 describe("plan subscription", () => {

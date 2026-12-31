@@ -985,6 +985,8 @@
     "autoCollapseHint": "有任務時自動展開。手動展開後，若 5 秒內仍為空則再次收合。僅儲存在目前裝置。",
     "showArchived": "顯示已封存欄",
     "showArchivedHint": "在已完成之後顯示封存任務，時間範圍與已完成相同。僅儲存在目前裝置。",
+    "askArchiveWorkspace": "詢問是否封存空白工作區",
+    "askArchiveWorkspaceHint": "在此裝置封存看板所在主機的最後一個代理程式後，另行詢問是否封存工作區。僅限擁有者。取消可保留工作區。",
     "showEmptyGroups": "顯示全部",
     "showEmptyGroupsHint": "篩選選單和側邊欄也顯示看板上沒有任務的 Agent、標籤、專案和工作區，已完成和已封存計入。僅儲存在目前裝置。",
     "showEmptyGroupsTips": [
@@ -1772,6 +1774,12 @@
     "hint": "目前篩選或搜尋隱藏了以下任務。"
   },
   "actions": {
+    "archiveWorkspaceTitle": "也要封存工作區嗎？",
+    "archiveWorkspaceWarning": "找不到其他未封存的代理程式。封存可能刪除工作樹與檔案，並關閉終端機。內部輔助程式可能無法顯示，最後檢查後新增的代理程式也可能被封存。取消可保留工作區，任務仍為已封存。",
+    "archiveWorkspace": "封存工作區",
+    "keepWorkspace": "保留工作區",
+    "archiveWorkspaceFailed": "任務已封存。無法確認工作區封存結果，請在 Paseo 中查看。",
+    "archiveWorkspaceDirectory": "工作區已封存，但目錄仍然保留。請在 Paseo 中查看。",
     "viewQuestions": "檢視問題",
     "answer": "前往回答",
     "allow": "允許",
