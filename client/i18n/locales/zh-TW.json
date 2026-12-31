@@ -378,7 +378,7 @@
     "labels": "標籤",
     "hideSubtasks": "隱藏子任務",
     "showSubtasks": "顯示子任務",
-    "showSubtasksHint": "關閉時，執行中、待輸入和失敗的子任務仍會顯示，父任務在同一欄時除外",
+    "showSubtasksHint": "關閉後，子任務不再單獨顯示卡片，父卡片上的子任務清單不變",
     "searchContains": "包含",
     "doneWindowLabel": "已完成",
     "clear": "清除",
@@ -970,11 +970,11 @@
       "all": "全部"
     },
     "showSubtasks": "顯示子任務",
-    "showSubtasksHint": "關閉後，執行中、待輸入和失敗的子任務仍會顯示，除非父任務在同一欄。僅儲存在目前裝置。",
+    "showSubtasksHint": "關閉後，子任務不再單獨顯示卡片，即使父任務被隱藏也不例外。父卡片上的子任務清單不變。僅儲存在目前裝置。",
     "showSubtasksTips": [
       {
         "label": "顯示範圍",
-        "text": "關閉後，執行中、待輸入和失敗的子任務仍會顯示，除非父任務在同一欄。"
+        "text": "關閉後，子任務不再單獨顯示卡片，即使父任務被隱藏也不例外。父卡片上的子任務清單不變。"
       },
       {
         "label": "儲存位置",

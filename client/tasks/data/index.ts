@@ -1000,9 +1000,9 @@ export function subagentCardsOf(parent: TaskCard): TaskCard[] {
 /**
  * The lanes with a card for each provider subagent a card lists,
  * merged into its lane in the lane's order. An archived parent's are left
- * out. `filterLanes` then treats them as any subtask: hidden subtasks keep
- * them on their parent's card while it shares their lane. Returns `lanes`
- * itself while no card has one.
+ * out. When subtasks are hidden, `filterLanes` removes these cards from
+ * every lane without changing the parent's rows. Returns `lanes` itself
+ * while no card has one.
  */
 export function withSubagentCards(
   lanes: Record<LaneId, LaneModel>,
@@ -6774,9 +6774,8 @@ function firstMessagesOf(lanes: Record<LaneId, LaneModel>, read: (card: TaskCard
  * With no filters and subtasks visible, this returns the input snapshot.
  * Never mutate the returned lanes or sort their card arrays in place.
  *
- * Hidden subtasks stay on their parent's card. A running subtask keeps its
- * own card only when no visible parent lists it, even across lanes. A waiting
- * or failed subtask keeps its card unless a parent in the same lane lists it.
+ * Hiding subtasks removes every attached card, even if its parent is off
+ * the board. The parent's subtask rows stay intact.
  */
 export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilters, firstMessages?: ReadonlyMap<string, string>, home?: string): Record<LaneId, LaneModel> {
   if (!filters.hideSubtasks && !hasBoardFilters(filters)) return lanes;
@@ -6830,36 +6829,24 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
     for (const id of LANE_ORDER) out[id] = { ...lanes[id], cards: lanes[id].cards.filter(matches) };
     return out;
   }
-  // A provider subagent cannot be a parent, so it never shadows a real agent.
-  const byHostAndId = new Map<string, TaskCard>();
-  for (const id of LANE_ORDER) {
-    for (const card of lanes[id].cards) if (!card.subagent) byHostAndId.set(taskKey(card), card);
-  }
   const hasChild = (parent: TaskCard, id: string) => parent.children.some((child) => child.id === id);
-  // A card's parent on the board: on its own host (an id is unique per daemon only).
-  const parentOnBoard = (card: TaskCard, parentId: string) => byHostAndId.get(parentSlotKey(card, parentId));
-  // Whether the card has a place of its own, before history folds into it.
-  const shown = (card: TaskCard) => {
-    if (!matches(card)) return false;
-    // A detached card's former parent is history: it is a task of its own.
-    if (card.parent === null || card.parent.detached) return true;
-    if (card.status !== "running" && card.status !== "needs_input" && card.status !== "failed") return false;
-    // A parent left on the board shows it as a row, or its own parent does.
-    const parent = parentOnBoard(card, card.parent.id);
-    if (!parent || !matches(parent) || !hasChild(parent, card.id)) return true;
-    return card.status === "running" ? false : parent.lane !== card.lane;
-  };
+  // A detached card's former parent is history: it is a task of its own.
+  const shown = (card: TaskCard) => (card.parent === null || card.parent.detached === true) && matches(card);
   // Historical links are used only for display when both cards are archived,
   // and only onto a parent card that is itself on the board: one folded into
   // its own parent's row would hide the child with it.
   const historicalRows = new Map<string, TaskChild[]>();
   const foldedHistory = new Set<string>();
+  const archivedByHostAndId = new Map<string, TaskCard>();
   // Archived cards with a detached link, and how many of them name each card as parent.
   const linked = new Map<string, TaskCard>();
   const undecided = new Map<string, number>();
   for (const card of lanes.archived.cards) {
-    if (!card.parent?.detached || card.subagent) continue;
+    // A provider subagent cannot be a parent, so it never shadows a real agent.
+    if (card.subagent) continue;
     const key = taskKey(card);
+    archivedByHostAndId.set(key, card);
+    if (!card.parent?.detached) continue;
     const parentKey = parentSlotKey(card, card.parent.id);
     linked.set(key, card);
     undecided.set(parentKey, (undecided.get(parentKey) ?? 0) + 1);
@@ -6874,8 +6861,8 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
     const key = taskKey(card);
     const parentId = card.parent!.id;
     const parentKey = parentSlotKey(card, parentId);
-    const parent = parentOnBoard(card, parentId);
-    if (matches(card) && !hosts.has(key) && card.children.length === 0 && parent?.lane === "archived" && shown(parent)) {
+    const parent = archivedByHostAndId.get(parentKey);
+    if (matches(card) && !hosts.has(key) && card.children.length === 0 && parent && shown(parent)) {
       foldedHistory.add(key);
       hosts.add(parentKey);
       if (!hasChild(parent, card.id)) {

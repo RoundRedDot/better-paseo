@@ -87,7 +87,7 @@ const en = {
   hideSubtasks: "Hide subtasks",
   /** The board's switch: on shows every subtask. */
   showSubtasks: "Show subtasks",
-  showSubtasksHint: "When off, running, waiting and failed subtasks still show, unless their parent's card is in the same lane",
+  showSubtasksHint: "When off, subtasks have no separate cards. The parent's subtask list stays intact",
   searchContains: "Contains",
   doneWindowLabel: "Done",
   clear: "Clear",
@@ -300,7 +300,7 @@ const zh: typeof en = {
   labels: "标签",
   hideSubtasks: "隐藏子任务",
   showSubtasks: "显示子任务",
-  showSubtasksHint: "关闭时，运行中、待输入和失败的子任务仍会显示，父任务在同一泳道时除外",
+  showSubtasksHint: "关闭后，子任务不再单独显示卡片，父卡片上的子任务列表不变",
   searchContains: "包含",
   doneWindowLabel: "已完成",
   clear: "清除",
