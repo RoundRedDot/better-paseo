@@ -11894,7 +11894,7 @@ describe("the host filter on the desktop bar", () => {
         act(() => control.props.onHoverIn());
         const face = StyleSheet.flatten(control.props.style);
         expect(face.borderRadius).toBe(face.width / 2);
-        expect(face.backgroundColor).toBe(mix(boardPalette(theme).panel, taskTokens(theme).foreground, 0.16));
+        expect(face.backgroundColor).toBe(mix(boardPalette(theme).panel, taskTokens(theme).foreground, 0.10));
         act(() => control.props.onHoverOut());
         expect(StyleSheet.flatten(control.props.style).backgroundColor).toBe("transparent");
       }
