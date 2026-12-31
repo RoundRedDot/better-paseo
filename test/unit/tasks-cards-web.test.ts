@@ -360,7 +360,7 @@ describe("TaskCardView on web", () => {
     expect(look("detail-bar-open").backgroundColor).toBe(tokens.card.background);
     expect(String(look("detail-bar-open").boxShadow)).toContain(tokens.borderStrong);
     const openIcon = button("detail-bar-open").find((node) => (node.type as unknown) === "Icon" && node.props.name === "ArrowUpRight");
-    expect(openIcon.props.color).toBe(tokens.card.primaryText);
+    expect(openIcon.props.color).toBe(tokens.foreground);
     expect(String(look("detail-bar-open").boxShadow)).not.toContain(tokens.card.buttonShadowHover);
     expect(look("detail-bar-open").transitionProperty).toBe("background-color, border-color, box-shadow, color, opacity");
     await act(async () => button("detail-bar-open").props.onHoverIn());

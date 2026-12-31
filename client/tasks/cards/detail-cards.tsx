@@ -901,7 +901,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
       {(open) => (
         <OutlineButton
           label={cardText.openTab}
-          look="primary" neutralBorder
+          look="neutral"
           hint={open ? <OpenHint tokens={tokens} label={cardText.details.tabOpen} /> : null}
           trailing="ArrowUpRight"
           height={m.button}
@@ -972,7 +972,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
     <OutlineButton
       icon="CornerLeftUp"
       label={cardText.openParent}
-      look="primary" neutralBorder
+      look="neutral"
       height={m.button}
       font={m.font}
       tokens={tokens}
@@ -2394,7 +2394,6 @@ function OutlineButton(props: {
   tip?: string;
   /** The card button's colours (`buttonHue`); plain by default, its icon then muted. */
   look?: CardButtonLook;
-  neutralBorder?: boolean;
   hint?: React.ReactNode;
   trailing?: string;
   height: number;
@@ -2440,7 +2439,7 @@ function OutlineButton(props: {
         height: taskControlHeight(props.height, scale),
         paddingHorizontal: props.grow ? 10 : 12,
         borderRadius: 8,
-        ...buttonOutline(props.neutralBorder ? tokens.borderStrong : hue.border),
+        ...buttonOutline(hue.border),
         backgroundColor: hoverFill(tokens.card.background, tokens.foreground, hovered, pressed && !disabled),
         flexDirection: "row" as const,
         alignItems: "center" as const,
@@ -2466,7 +2465,7 @@ function OutlineButton(props: {
       {props.trailing && !(fit.iconOnly && props.busy) ? (
         <>
           {fit.iconOnly ? null : <View style={{ flex: 1 }} />}
-          <Icon name={props.trailing} size={14} color={look === "primary" ? hue.color : tokens.foregroundMuted} />
+          <Icon name={props.trailing} size={14} color={iconColor} />
         </>
       ) : null}
     </ActionPressable>
@@ -2545,9 +2544,9 @@ export function DetailActionBar(props: {
     return (
       <ActionRow testID="detail-question-controls" style={{ marginTop: 12, justifyContent: "flex-end" }}>
         {stop && props.stop ? <BarButton tokens={tokens} sidebar={props.sidebar} icon={props.stop.phase === "confirming" ? CONFIRM_STOP_ICON : "Power"} look="danger" label={stop} busy={props.stop.phase === "stopping"} grow={false} onPress={props.stop.onPress} testID="detail-bar-stop" /> : null}
-        {showOpen && parentOpens ? <BarButton tokens={tokens} sidebar={props.sidebar} neutralBorder icon="CornerLeftUp" label={cardText.openParent} grow={false} onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" /> : null}
+        {showOpen && parentOpens ? <BarButton tokens={tokens} sidebar={props.sidebar} look="neutral" icon="CornerLeftUp" label={cardText.openParent} grow={false} onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" /> : null}
         {chat}
-        {showOpen && ownOpen ? <OpenBarButton tokens={tokens} sidebar={props.sidebar} neutralBorder keepLabel={!!chat} arrow tabHint={tabHint} label={openText} grow={false} onPress={open} testID="detail-bar-open" /> : null}
+        {showOpen && ownOpen ? <OpenBarButton tokens={tokens} sidebar={props.sidebar} look="neutral" keepLabel={!!chat} arrow tabHint={tabHint} label={openText} grow={false} onPress={open} testID="detail-bar-open" /> : null}
         {props.onClose ? <BarButton tokens={tokens} sidebar={props.sidebar} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} testID="detail-bar-close" /> : null}
       </ActionRow>
     );
@@ -2574,9 +2573,9 @@ export function DetailActionBar(props: {
             <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon={props.stop.phase === "confirming" ? CONFIRM_STOP_ICON : "Power"} look="danger" label={stop} busy={props.stop.phase === "stopping"} grow={false} onPress={props.stop.onPress} testID="detail-bar-stop" />
           ) : null}
           {chat}
-          {ownOpen && !answer && !pairedOpen ? <OpenBarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" neutralBorder keepLabel={false} arrow tabHint={tabHint} label={openText} square onPress={open} testID="detail-bar-open" /> : null}
+          {ownOpen && !answer && !pairedOpen ? <OpenBarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} arrow tabHint={tabHint} label={openText} square onPress={open} testID="detail-bar-open" /> : null}
           {!ownOpen && parentOpens && !answer && !pairedOpen ? (
-            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" neutralBorder keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} square onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" />
+            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} square onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" />
           ) : null}
         </>
       ) : (
@@ -2649,13 +2648,13 @@ export function DetailActionBar(props: {
             );
           })() : null}
           {parentOpens && ownOpen ? (
-            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" neutralBorder keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} grow={pairedOpen ? false : undefined} onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" />
+            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} grow={pairedOpen ? false : undefined} onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" />
           ) : null}
           {chat}
           {parentOpens && !ownOpen && !pairedOpen ? (
-            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" neutralBorder keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} grow={undefined} onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" />
+            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} grow={undefined} onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" />
           ) : null}
-          {ownOpen && !pairedOpen ? <OpenBarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" neutralBorder keepLabel={!!chat} arrow tabHint={tabHint} label={openText} onPress={open} testID="detail-bar-open" /> : null}
+          {ownOpen && !pairedOpen ? <OpenBarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={!!chat} arrow tabHint={tabHint} label={openText} onPress={open} testID="detail-bar-open" /> : null}
         </>
       )}
       {pairedOpen && props.onClose ? <SheetOpenClose tabHint={tabHint} tokens={tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} openLabel={ownOpen ? openText : cardText.openParent} parent={!ownOpen} onOpen={ownOpen ? open : () => openParentOf(card, onOpen)} closeLabel={props.strings.close} onClose={props.onClose} /> : props.onClose ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} testID="detail-bar-close" /> : null}
@@ -2674,7 +2673,7 @@ function SheetOpenClose(props: { tabHint?: TabHint; tokens: TaskTokens; sidebar?
   const openWidth = closeWidth === undefined ? undefined : available - closeWidth;
   return (
     <View testID="detail-open-close" onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: "row", flexBasis: 0, flexGrow: 1, flexShrink: 1, minWidth: minimum * 2 + 8, paddingVertical: inset, gap: 8 }}>
-      <OpenBarButton tokens={props.tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} look="primary" neutralBorder keepLabel={false} icon={props.parent ? "CornerLeftUp" : undefined} arrow={!props.parent} tabHint={props.tabHint} label={props.openLabel} width={openWidth} onPress={props.onOpen} testID={props.parent ? "detail-bar-open-parent" : "detail-bar-open"} />
+      <OpenBarButton tokens={props.tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} look="neutral" keepLabel={false} icon={props.parent ? "CornerLeftUp" : undefined} arrow={!props.parent} tabHint={props.tabHint} label={props.openLabel} width={openWidth} onPress={props.onOpen} testID={props.parent ? "detail-bar-open-parent" : "detail-bar-open"} />
       <BarButton tokens={props.tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} icon="X" label={props.closeLabel} width={closeWidth} onPress={props.onClose} testID="detail-bar-close" />
     </View>
   );
@@ -2708,7 +2707,7 @@ function OpenBarButton({ tabHint, ...props }: React.ComponentProps<typeof BarBut
  * deepens it while pressed, and grows. A busy one does neither.
  */
 /** `arrow` ends the button in a ↗ after its label (Open tab); a square shows only the arrow. */
-function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: string, size: number) => React.ReactNode; look?: CardButtonLook; neutralBorder?: boolean; keepLabel?: boolean; labelOnly?: boolean; label: string; tip?: string; sidebar?: boolean; smallTablet?: boolean; square?: boolean; grow?: boolean; width?: number; busy?: boolean; disabled?: boolean; arrow?: boolean; onPress(): void; testID?: string }) {
+function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: string, size: number) => React.ReactNode; look?: CardButtonLook; keepLabel?: boolean; labelOnly?: boolean; label: string; tip?: string; sidebar?: boolean; smallTablet?: boolean; square?: boolean; grow?: boolean; width?: number; busy?: boolean; disabled?: boolean; arrow?: boolean; onPress(): void; testID?: string }) {
   const { tokens } = props;
   const scale = useTasksFontScale();
   const { hovered: hover, hoverProps } = useHover();
@@ -2749,7 +2748,7 @@ function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: s
         flexShrink: square ? 0 : 1,
         paddingHorizontal: square ? 0 : padding,
         borderRadius: compact ? 8 : 10,
-        ...buttonOutline(props.neutralBorder ? tokens.borderStrong : hue.border),
+        ...buttonOutline(hue.border),
         backgroundColor: hoverFill(tokens.card.background, tokens.foreground, hovered, pressed && !disabled),
         opacity: disabled ? 0.6 : 1,
         ...(Platform.OS === "web" && disabled ? ({ pointerEvents: "auto", cursor: "not-allowed" } as unknown as Record<string, unknown>) : null),

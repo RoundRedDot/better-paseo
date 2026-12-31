@@ -5565,16 +5565,16 @@ describe("TaskDetailCards", () => {
   });
 
 
-  it.each([["light", LIGHT], ["dark", DARK]] as const)("uses a neutral border and %s theme accent text for detail open actions", async (_name, theme) => {
+  it.each([["light", LIGHT], ["dark", DARK]] as const)("uses the %s neutral foreground and border for detail open actions", async (_name, theme) => {
     const child = { ...sample("sample-child-1"), openTab: false };
-    const colors = taskTokens(theme).card;
+    const tokens = taskTokens(theme);
     const onOpen = vi.fn();
     const desk = await render(details(child, { theme, onOpen, stop: { phase: "idle", onPress() {} } }));
     const check = (button: ReactTestInstance) => {
-      expect(flat(button.props.style)).toMatchObject({ backgroundColor: colors.background, borderColor: taskTokens(theme).borderStrong });
+      expect(flat(button.props.style)).toMatchObject({ backgroundColor: tokens.card.background, borderColor: tokens.borderStrong });
       const label = button.find((node) => (node.type as unknown) === "Text" && typeof node.props.children === "string");
-      expect(flat(label.props.style).color).toBe(colors.primaryText);
-      for (const icon of button.findAll((node) => (node.type as unknown) === "Icon")) expect(icon.props.color).toBe(colors.primaryText);
+      expect(flat(label.props.style).color).toBe(tokens.foreground);
+      for (const icon of button.findAll((node) => (node.type as unknown) === "Icon")) expect(icon.props.color).toBe(tokens.foreground);
     };
     check(hostByTestId(desk.root, "detail-open"));
     check(hostByTestId(desk.root, "detail-open-parent"));
