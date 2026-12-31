@@ -1885,7 +1885,7 @@ describe("Tasks board, desktop", () => {
       // A card's title and a lane's name read at the host's list-row step, a step over the meta row and pills.
       expect(font(title)).toBe(Math.round(14 * base / 14));
       expect(StyleSheet.flatten(title.props.style).lineHeight).toBe(Math.round(20 * base / 14));
-      const laneHeader = renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "lane-header-running");
+      const laneHeader = hostsById("lane-header-running")[0]!;
       expect(font(laneHeader.findAll((node) => (node.type as unknown) === "Text")[0]!)).toBe(Math.round(14 * base / 14));
       const pill = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.testID === "pill-model")[0]!;
       expect(StyleSheet.flatten(pill.props.style).height).toBe(Math.round(20 * Math.max(1, base / 14)));
@@ -11863,6 +11863,34 @@ describe("the host filter on the desktop bar", () => {
     expect(writes).toHaveBeenCalledWith("tasks.read");
     await act(async () => board().unread.press(child));
     expect(writes).toHaveBeenLastCalledWith("tasks.unread-subagent");
+  });
+
+  it("marks only filtered review cards once when the lane button is pressed twice", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const handle = (data as unknown as { __handle: { lanes: Record<string, { cards: TaskCard[] }>; byId: Map<string, TaskCard> } }).__handle;
+    const review = handle.lanes.review!;
+    const saved = review.cards;
+    const sent = vi.fn();
+    host.rpc = async (name, input) => {
+      if (name === "tasks.capabilities") return { stop: true, read: true };
+      if (name === "tasks.availability") return { entries: (input as { agentIds: string[] }).agentIds.map(agentId => ({ agentId, availability: { issue: null, blocked: {} } })) };
+      if (name === "tasks.read") sent((input as { agentIds: string[] }).agentIds);
+      return { ok: false, error: "Test response" };
+    };
+    try {
+      review.cards = saved.map(card => ({ ...card, readable: true }));
+      for (const card of review.cards) handle.byId.set(card.id, card);
+      await act(async () => { renderer = TestRenderer.create(screen(false, { label: "docs" })); });
+      layOut(1600);
+      await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+      const button = renderer!.root.find(node => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === BOARD_STRINGS.en.markFilteredRead);
+      expect(hostsById("lane-header-review")[0]!.props.disabled).toBeFalsy();
+      await act(async () => { button.props.onPress(); button.props.onPress(); });
+      expect(sent.mock.calls).toEqual([[["sample-unread"]]]);
+    } finally {
+      review.cards = saved;
+      for (const card of saved) handle.byId.set(card.id, card);
+    }
   });
 
   it("marks a provider failure read from details without looking for a daemon child", async () => {
