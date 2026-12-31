@@ -110,6 +110,15 @@ export function cardMenuSections(card: TaskCard, strings: ReturnType<typeof card
         ...(actions.open ? [{ key: "open", label: strings.openTab, icon: "ArrowUpRight", shortcut: "Enter", onSelect: actions.open }] : []),
         ...(!card.subagent && actions.rename ? [{ key: "rename", label: strings.renameTitle, icon: "Pencil", shortcut: "R", keepOpen: true, onSelect: actions.rename }] : []),
         ...(!card.subagent && actions.autoTitle ? [{ key: "auto-title", label: actions.autoTitlePending ? strings.autoTitlePending : strings.autoTitle, icon: "Sparkles", shortcut: "T", leading: actions.autoTitleLeading, disabled: actions.autoTitlePending, onSelect: actions.autoTitle }] : []),
+        ...(readChildren && childrenToRead.length ? [{
+          key: "read-children", label: strings.markChildrenRead, icon: "ListChecks", shortcut: "M",
+          onSelect: () => {
+            for (const row of childrenToRead) {
+              const child = readChildren.resolve(card, row);
+              if (child) readChildren.press(child);
+            }
+          },
+        }] : []),
         ...(actions.openParent ? [{ key: "open-parent", label: strings.openParent, icon: "CornerLeftUp", shortcut: "O", onSelect: actions.openParent }] : []),
         ...(actions.revealParent ? [{ key: "reveal-parent", label: strings.revealParentCard, icon: "LocateFixed", shortcut: "B", onSelect: actions.revealParent }] : []),
       ],
@@ -152,15 +161,6 @@ export function cardMenuSections(card: TaskCard, strings: ReturnType<typeof card
             ]
           : []),
         ...(actions.read ? [{ key: "read", label: strings.markRead, icon: "CheckCheck", shortcut: "U", onSelect: actions.read }] : []),
-        ...(readChildren && childrenToRead.length ? [{
-          key: "read-children", label: strings.markChildrenRead, icon: "ListChecks", shortcut: "M",
-          onSelect: () => {
-            for (const row of childrenToRead) {
-              const child = readChildren.resolve(card, row);
-              if (child) readChildren.press(child);
-            }
-          },
-        }] : []),
         // A static node: `leading`'s function is called with the row fill, which would paint this mark as a hole.
         ...(actions.unread ? [{ key: "unread", label: strings.markUnread, shortcut: "N", leading: <UnreadIcon size={MENU.icon} color={actions.iconColor ?? "#737373"} />, onSelect: actions.unread }] : []),
         ...(actions.unarchive ? [{ key: "unarchive", label: strings.details.unarchive, icon: "ArchiveRestore", shortcut: "A", onSelect: actions.unarchive }] : []),

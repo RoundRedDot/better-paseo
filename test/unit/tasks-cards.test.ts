@@ -6317,6 +6317,16 @@ describe("TaskCardView long-press menu", () => {
     expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-menu")).toHaveLength(0);
   });
 
+  it("places the subtask read action after auto-title before the copy section", () => {
+    const card = sample("sample-running");
+    const sections = cardMenuSections(card, cardStrings("zh"), {
+      copy() {}, children: card.children.length, autoTitle() {},
+      readChildren: { resolve: () => card, press() {} },
+    });
+    expect(sections[0]?.items.map(item => item.key)).toEqual(["auto-title", "read-children"]);
+    expect(sections[1]?.key).toBe("copy");
+  });
+
   it.each([false, true])("reads the remaining eligible children of a collapsed card (compact=%s)", async compact => {
     const parent = sample("sample-running");
     const ids = ["first", "second", "already-read", "read-elsewhere"];
