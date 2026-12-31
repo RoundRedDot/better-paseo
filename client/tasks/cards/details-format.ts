@@ -143,7 +143,7 @@ export function branchHint(git: TaskCard["location"]["git"]): { sync: { ahead: n
 export const NARROW_SUBTASKS = 340;
 
 /** What needs a person first: input, then a failure, then the work still running, then what is left to read. */
-const SUBTASK_RANK: Readonly<Record<StatusKind, number>> = { needs_input: 0, failed: 1, running: 2, unread: 3, done: 4, archived: 5 };
+const SUBTASK_RANK: Readonly<Record<StatusKind, number>> = { needs_input: 0, failed: 1, running: 2, waiting: 3, unread: 4, done: 5, archived: 6 };
 
 /** When a running child's turn started; one without a start sorts as the newest. */
 function runStart(child: TaskChild): number {
@@ -209,7 +209,7 @@ export function subtaskHeading(children: readonly TaskChild[], language: TasksLa
   const finished = children.filter(subtaskFinished).length;
   if (finished === total) return { parts: [{ count: null, text: words.subtasksAllDone(total), tone: null }], check: true };
   const count = (status: StatusKind) => children.filter((child) => child.status === status).length;
-  const groups: StatusKind[] = ["needs_input", "failed", "running"];
+  const groups: StatusKind[] = ["needs_input", "failed", "running", "waiting"];
   const parts: SubtaskSummaryPart[] = groups
     .map((status) => ({ count: count(status), text: text.status[status], tone: status }))
     .filter((part) => part.count > 0);
@@ -318,6 +318,7 @@ export function subtaskMeta(child: TaskChild, baseline: SubtaskModel | null, now
     parts.push({ text, tone: null });
   }
   if (child.status === "needs_input") parts.push({ text: words.subtaskWaiting, tone: "warning" });
+  else if (child.status === "waiting") parts.push({ text: cardStrings(language).status.waiting, tone: null });
   else if (child.status === "failed") parts.push({ text: words.subtaskFailed, tone: "danger" });
   else if (child.status === "unread") parts.push({ text: words.subtaskUnread, tone: null });
   if (child.status === "running") {
@@ -345,7 +346,7 @@ export function subtaskTime(child: TaskChild, now: number, language: TasksLangua
     const timer = child.lane ? cardTimer({ lane: child.lane, timing, waitingOnSubtasks: child.waitingOnSubtasks }, now, language) : null;
     return timer ? { text: timer.text, live: true } : null;
   }
-  const ended = child.status === "needs_input" ? (timing.attentionAt ?? timing.lastTurnEndedAt) : timing.lastTurnEndedAt;
+  const ended = child.status === "waiting" ? timing.updatedAt : child.status === "needs_input" ? (timing.attentionAt ?? timing.lastTurnEndedAt) : timing.lastTurnEndedAt;
   const text = formatEnded(ended ?? settledAt(timing), now, language);
   return text ? { text, live: false } : null;
 }

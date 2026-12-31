@@ -50,6 +50,7 @@ function emptyLanes(): Record<LaneId, LaneModel> {
   return {
     needs_input: { id: "needs_input", cards: [], hasMore: false, loading: false },
     running: { id: "running", cards: [], hasMore: false, loading: false },
+    waiting: { id: "waiting", cards: [], hasMore: false, loading: false },
     review: { id: "review", cards: [], hasMore: false, loading: false },
     done: { id: "done", cards: [], hasMore: false, loading: false },
     archived: { id: "archived", cards: [], hasMore: false, loading: false },
@@ -197,7 +198,7 @@ describe("Invariant 1: Exhaustive finite-state equivalence between classifyAgent
       const parent = makeCard({ id: "parent", lane: "done", waitingOn, error: state === "clean" ? null : "limit" });
       const waiting = state === "clean" && !!waitingOn;
       const result = withActiveSubtasks(parent);
-      expect(result.lane).toBe(waiting ? "running" : "done");
+      expect(result.lane).toBe(waiting ? "waiting" : "done");
       expect(!!result.waitingOnSubtasks).toBe(waiting);
       expect(withActiveSubtasks(result)).toBe(result);
     }
@@ -213,7 +214,7 @@ describe("Invariant 1: Exhaustive finite-state equivalence between classifyAgent
       });
       const active = a === "running" || b === "running";
       const result = withActiveSubtasks(parent);
-      expect(result.lane).toBe(active ? "running" : "review");
+      expect(result.lane).toBe(active ? "waiting" : "review");
       expect(result.error).toBe(parent.error);
       expect(!!result.failedWhileWaiting).toBe(active);
       for (const mode of ["agent", "workspace"] as const) {
@@ -460,6 +461,7 @@ describe("Invariant 2: Multi-host taskKey isolation across filterLanes, summariz
       expect(summary.messages).toEqual(filters.query ? promptMap : undefined);
       expect(summary.counts.needsInput).toBe(combined.needs_input.cards.length);
       expect(summary.counts.running).toBe(combined.running.cards.length);
+      expect(summary.counts.waiting).toBe(combined.waiting.cards.length);
       expect(summary.counts.review).toBe(combined.review.cards.length);
     }
   });
@@ -506,11 +508,13 @@ describe("Invariant 2: Multi-host taskKey isolation across filterLanes, summariz
         for (const lane of LANE_ORDER) subset[lane].cards = all[lane].cards.filter(card => card.host === host);
         const scoped = summarizeCountLanes(subset, true, { filters }, null, all);
         expect(scoped.shown).toBe(subset);
-        expect(scoped.counts.hidden).toHaveLength(6);
+        expect(scoped.counts.hidden).toHaveLength(8);
+        expect(scoped.counts.hidden?.filter(card => card.lane === "waiting")).toHaveLength(2);
         expect(scoped.counts.hidden?.every(card => card.host !== host)).toBe(true);
         const reset = summarizeCountLanes(all, true, { filters }, scoped.counts, all);
         expect(reset.counts.hidden).toEqual([]);
         expect(reset.counts.running).toBe(3);
+        expect(reset.counts.waiting).toBe(3);
       }
     }
   });
@@ -534,7 +538,7 @@ describe("Invariant 2: Multi-host taskKey isolation across filterLanes, summariz
         for (let i = 0; i < n; i++) {
           const id = pick(rng, idPool);
           if (byId.has(id)) continue;
-          const lane = pick(rng, ["needs_input", "running", "review", "done"] as const);
+          const lane = pick(rng, ["needs_input", "running", "waiting", "review", "done"] as const);
           const hasSub = host.local && rng() < 0.4;
           const subLane = pick(rng, ["running", "review", "done"] as const);
           const subId = pick(rng, idPool.filter((cand) => cand !== id));
@@ -557,7 +561,7 @@ describe("Invariant 2: Multi-host taskKey isolation across filterLanes, summariz
           });
           hostLanes[lane].cards.push(card);
           byId.set(id, card);
-          if (lane === "needs_input" || lane === "running" || lane === "review") countLanes[lane].cards.push(card);
+          if (lane !== "done") countLanes[lane].cards.push(card);
           else if (hasSub) providerParents.push(card);
         }
 
@@ -566,6 +570,7 @@ describe("Invariant 2: Multi-host taskKey isolation across filterLanes, summariz
           counts: {
             needsInput: hostLanes.needs_input.cards.length,
             running: hostLanes.running.cards.length,
+            waiting: hostLanes.waiting.cards.length,
             review: hostLanes.review.cards.length,
             done: hostLanes.done.cards.length,
             archived: 0,
@@ -608,6 +613,7 @@ describe("Invariant 2: Multi-host taskKey isolation across filterLanes, summariz
 
       expect(sidebarCounts.needsInput).toBe(boardShown.needs_input.cards.length);
       expect(sidebarCounts.running).toBe(boardShown.running.cards.length);
+      expect(sidebarCounts.waiting).toBe(boardShown.waiting.cards.length);
       expect(sidebarCounts.review).toBe(boardShown.review.cards.length);
     }
   });

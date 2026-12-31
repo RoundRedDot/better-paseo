@@ -460,7 +460,7 @@ function summaryBeyondTitle(title: string, summary: string | null): string | nul
 }
 
 /** The subtasks pill's groups, most urgent first. */
-const SUBTASK_ORDER: readonly StatusKind[] = ["needs_input", "running", "failed", "unread", "done", "archived"];
+const SUBTASK_ORDER: readonly StatusKind[] = ["needs_input", "running", "waiting", "failed", "unread", "done", "archived"];
 
 /** A status's colour for a tint: the StatusIcon band for running, the theme's status roles otherwise. */
 function statusTint(kind: StatusKind, tokens: TaskTokens): string | null {
@@ -1463,8 +1463,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // Footer: the timer, and the hover buttons at the far right ---------------
   // Whether there is a timer and its tone do not change with the time; the text does, in `TimerText`.
   const timer = layout.timer ? cardTimer(card, props.now ?? 0, language) : null;
-  // A running turn's start behind a clock, then how long it has run behind an hourglass, as the turn footer draws them;
-  // a card waiting on its subtasks draws their work the same way.
+  // Only a running turn gets a start clock. A waiting card shows the age of its last update.
   const started = timer && cardStart(card, props.now ?? 0) !== null;
   const timerColor =
     timer?.tone === "warning" ? tokens.warning : timer?.tone === "running" ? tokens.status.running : muted;

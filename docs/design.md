@@ -1183,7 +1183,7 @@ A card that waits on a request names the request, then gives its answers.
 - Tablet filter counts and the Subtasks switch's hidden-card count use `CornerBadge`: bottom
   right, `foregroundMuted` fill, `surface0` text and 1 pt ring, at least 12 high, 8/10 weight-600
   tabular text; nothing at zero and `99+` above 99. Subtasks counts only cards in Needs input,
-  Running and Review excluded by hiding subtasks under the other current filters; Done and
+  Running, Waiting and Review excluded by hiding subtasks under the other current filters; Done and
   Archived do not contribute. This badge appears only while subtasks are hidden, including on
   the phone and desktop switches. The phone/desktop Filters badge retains its accent treatment.
 - The numbered filter circle uses one count on the phone More button, the tablet Filters button

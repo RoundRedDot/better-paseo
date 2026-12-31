@@ -34,7 +34,7 @@ import { reachesStop } from "../actions/stop-targets";
 import { matchesTaskSearch } from "./search";
 import { setRouteOwner } from "./route-owner";
 export { ownerApi } from "./route-owner";
-import { LANE_ORDER, hostKeyOf, inHostScope, isHistoryLane, remoteCard, searchMessageKey, settledAt, taskKey, taskKeyOn, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type StatusKind, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
+import { LANE_ORDER, PENDING_LANES, activeChild, hostKeyOf, inHostScope, isHistoryLane, remoteCard, searchMessageKey, settledAt, taskKey, taskKeyOn, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type StatusKind, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
 
 export interface WorkspaceOption {
   id: string;
@@ -89,6 +89,7 @@ export interface CountLanesOptions {
 export interface SidebarCounts {
   needsInput: number;
   running: number;
+  waiting: number;
   review: number;
   /** False until the first active snapshot arrives. */
   ready: boolean;
@@ -98,11 +99,11 @@ export interface SidebarCounts {
 
 /** One host's unfiltered active agent cards for the sidebar counts, before merging with other hosts. */
 export interface CountLanesSnapshot {
-  /** Real agent cards in active lanes (`needs_input`, `running`, `review` when ready), before provider subagent expansion. */
+  /** Real agent cards in pending lanes (`review` when ready), before provider subagent expansion. */
   lanes: Record<LaneId, LaneModel>;
   /** Non-hidden agent ids (plus all transitive hidden background descendants) matching this host's board `byId`; history cards enter only while `doneConsumers > 0` so the sidebar stays lightweight when the board is closed. */
   knownIds: ReadonlySet<string>;
-  /** Non-archived cards with provider subagents that live outside the three active lanes (e.g. `done`), so expansion matches `withSubagentCards`. */
+  /** Non-archived cards with provider subagents outside the pending lanes (e.g. `done`), so expansion matches `withSubagentCards`. */
   providerParents: readonly TaskCard[];
   /** Whether the review lane is known (`attentionReady && workspacesReady`). */
   reviewKnown: boolean;
@@ -926,6 +927,7 @@ function archivedOrderAt(card: TaskCard): string {
 export function laneCompare(lane: LaneId): (left: TaskCard, right: TaskCard) => number {
   if (lane === "needs_input") return (left, right) => timestamp(left.timing.attentionAt, Number.POSITIVE_INFINITY) - timestamp(right.timing.attentionAt, Number.POSITIVE_INFINITY);
   if (lane === "running") return (left, right) => timestamp(left.timing.turnStartedAt, Number.POSITIVE_INFINITY) - timestamp(right.timing.turnStartedAt, Number.POSITIVE_INFINITY);
+  if (lane === "waiting") return (left, right) => timestamp(left.timing.updatedAt, Number.POSITIVE_INFINITY) - timestamp(right.timing.updatedAt, Number.POSITIVE_INFINITY);
   if (lane === "review") return (left, right) => timestamp(right.timing.attentionAt ?? right.timing.updatedAt, Number.NEGATIVE_INFINITY) - timestamp(left.timing.attentionAt ?? left.timing.updatedAt, Number.NEGATIVE_INFINITY);
   if (lane === "done") return (left, right) => timestamp(settledAt(right.timing), Number.NEGATIVE_INFINITY) - timestamp(settledAt(left.timing), Number.NEGATIVE_INFINITY);
   return (left, right) => timestamp(archivedOrderAt(right), Number.NEGATIVE_INFINITY) - timestamp(archivedOrderAt(left), Number.NEGATIVE_INFINITY);
@@ -949,6 +951,9 @@ function hiddenListChanged(previous: TaskCard, card: TaskCard): boolean {
     || was.projectName !== location.projectName || was.workspaceName !== location.workspaceName || was.workspaceTitle !== location.workspaceTitle
     || was.branch !== location.branch || was.folder !== location.folder
     || previous.error !== card.error || previous.errorProvider !== card.errorProvider || previous.children.length !== card.children.length
+    || previous.waitingOn !== card.waitingOn || previous.backgroundCount !== card.backgroundCount
+    || (card.lane === "waiting" && (previous.timing.updatedAt !== card.timing.updatedAt
+      || (previous.children !== card.children && card.children.some((child, index) => child.status !== previous.children[index]?.status))))
     || previous.labels.length !== card.labels.length
     || previous.labels.some((label, index) => label.name !== card.labels[index]?.name || label.color !== card.labels[index]?.color);
 }
@@ -1146,11 +1151,10 @@ export function withUnreadMark(card: TaskCard, unreadAt: number | undefined, rea
 
 /**
  * A finished parent whose subtasks still run or wait for input is not done:
- * it moves to the running lane with the running ring, so the board does not
- * read it as finished while its work goes on. Its own turn has ended
+ * it moves to Waiting. Its own turn has ended
  * (`waitingOnSubtasks`), so Stop targets its active Paseo descendants, and its
- * timer counts its subtasks' work instead of a turn. A failed parent moves only for a
- * running child. A permission request or waiting count alone leaves it in review.
+ * timer shows the last update, not a turn clock. A failed parent moves only for a
+ * running or waiting child. An input request or wait count alone leaves it in review.
  *
  * The daemon's `waitingOn` counts the same way, as Paseo's own `waiting`
  * bucket does: background work the agent started (a background shell, a
@@ -1163,8 +1167,8 @@ export function withActiveSubtasks(card: TaskCard): TaskCard {
   const failed = card.status === "failed";
   // A waiting count alone does not override a failure, even after it is marked read.
   const waiting = !failed && !card.error && (card.waitingOn ?? 0) > 0;
-  if (!waiting && !card.children.some((child) => child.status === "running" || (!failed && child.status === "needs_input"))) return card;
-  return { ...card, lane: "running", status: "running", readable: false, waitingOnSubtasks: true, ...(failed ? { failedWhileWaiting: true } : null) };
+  if (!waiting && !card.children.some((child) => activeChild(child.status) && (!failed || child.status !== "needs_input"))) return card;
+  return { ...card, lane: "waiting", status: "waiting", readable: false, waitingOnSubtasks: true, ...(failed ? { failedWhileWaiting: true } : null) };
 }
 
 /**
@@ -1227,6 +1231,7 @@ function shallowCardEqual(left: TaskCard | undefined, right: TaskCard): boolean 
     left.waitingOnSubtasks === right.waitingOnSubtasks &&
     left.failedWhileWaiting === right.failedWhileWaiting &&
     left.waitingOn === right.waitingOn &&
+    left.backgroundCount === right.backgroundCount &&
     left.openTab === right.openTab &&
     left.stoppable === right.stoppable &&
     left.readable === right.readable &&
@@ -1258,7 +1263,7 @@ function waitingCount(agent: { waitingOn?: number; backgroundWork?: { count: num
   return agent.waitingOn ?? agent.backgroundWork?.runningCount ?? agent.backgroundWork?.count ?? 0;
 }
 
-/** Settled, yet the daemon counts work it waits on: its card stays running (`withActiveSubtasks`). */
+/** Settled, yet the daemon counts work it waits on (`withActiveSubtasks`). */
 function waitsOnWork(agent: PaseoAgent): boolean {
   return isDone(agent) && !agent.activeTurn && waitingCount(agent) > 0;
 }
@@ -1315,6 +1320,7 @@ function buildBaseCard(
   const permission = pendingPermissions[0];
   const plan = permission ? planText(permission) : null;
   const waitingOn = waitsOnWork(agent) ? waitingCount(agent) : 0;
+  const backgroundCount = agent.backgroundWork?.runningCount ?? agent.backgroundWork?.count ?? 0;
 
   return {
     id: agent.id,
@@ -1323,6 +1329,7 @@ function buildBaseCard(
     lane: classification.lane,
     status: classification.status,
     ...(waitingOn ? { waitingOn } : null),
+    ...(waitingOn && backgroundCount > 0 ? { backgroundCount } : null),
     provider: agent.provider,
     providerLabel: providerLabel(agent.provider),
     providerMark: markFor(agent.provider),
@@ -1830,8 +1837,9 @@ function createStore(api: PaseoApi): TaskStore {
       agent.lastError ?? null,
       agent.archivedAt ?? null,
       agent.activeTurn ? agent.activeTurn.turnId : null,
-      // The work it waits on keeps a settled task running; the count can change without updatedAt.
+      // Both the aggregate and the source of a wait can change without updatedAt.
       waitingCount(agent),
+      agent.backgroundWork?.runningCount ?? agent.backgroundWork?.count ?? 0,
       agent.updatedAt,
     ]);
   }
@@ -1939,7 +1947,7 @@ function createStore(api: PaseoApi): TaskStore {
   function hasActiveBackgroundChildren(id: string): boolean {
     return [...childrenByParent.get(id) ?? []].some((childId) => {
       const child = cards.get(childId) ?? baseCards.get(childId);
-      return child !== undefined && isBackground(child) && (child.status === "running" || child.status === "needs_input");
+      return child !== undefined && isBackground(child) && activeChild(child.status);
     });
   }
 
@@ -2219,7 +2227,7 @@ function createStore(api: PaseoApi): TaskStore {
                     lane: child.lane,
                     timing: child.timing,
                     ...(child.waitingOnSubtasks ? { waitingOnSubtasks: true } : null),
-                    ...((child.status === "running" || child.status === "needs_input") && !reachesStop(child) ? { stopless: true as const } : null),
+                    ...(activeChild(child.status) && !reachesStop(child) ? { stopless: true as const } : null),
                   }
                 : null;
             })
@@ -2331,7 +2339,8 @@ function createStore(api: PaseoApi): TaskStore {
       clearPageError(`gone:${agent.id}`);
     }
     const oldParent = parentByChild.get(agent.id) ?? null;
-    const wasActive = cards.get(agent.id)?.status === "running" || cards.get(agent.id)?.status === "needs_input";
+    const previousCard = cards.get(agent.id);
+    const wasActive = previousCard && activeChild(previousCard.status);
     // A turn seen ending: the update that ends it carries its end. The agent
     // can leave the running subscription before it joins another, so its
     // start outlives its entry.
@@ -2416,8 +2425,8 @@ function createStore(api: PaseoApi): TaskStore {
   function belongsToActiveList(key: string, agent: PaseoAgent): boolean | undefined {
     if (key === STATUS_KEY) return !isArchived(agent) && ["running", "initializing", "error"].includes(agent.status);
     if (key === ATTENTION_KEY) return !isArchived(agent) && Boolean(agent.requiresAttention);
-    // Only a running child can promote a failed task, not the waiting list.
-    if (key === WAITING_KEY) return !isArchived(agent) && !agent.lastError && waitsOnWork(agent);
+    // Only a running or waiting child can move a failed task to Waiting, not the waiting list.
+    if (key === WAITING_KEY) return !isArchived(agent) && !agent.lastError && isDone(agent) && waitingCount(agent) > 0;
     return undefined;
   }
 
@@ -5486,7 +5495,7 @@ function createStore(api: PaseoApi): TaskStore {
         filteredCards.push(card);
       } else if (card.lane !== "archived" && card.children.some((child) => {
         if (child.kind !== "provider" || !child.lane) return false;
-        if (child.lane === "running" || child.lane === "review" || child.lane === "needs_input") return true;
+        if (!isHistoryLane(child.lane)) return true;
         if (child.lane === "archived" && showArchived) {
           if (cutoff === null) return true;
           const at = Date.parse(child.timing?.archivedAt ?? child.timing?.updatedAt ?? "");
@@ -5547,6 +5556,7 @@ function createStore(api: PaseoApi): TaskStore {
     const counts: BoardCounts = {
       needsInput: lanes.needs_input.cards.length,
       running: lanes.running.cards.length,
+      waiting: lanes.waiting.cards.length,
       review: lanes.review.cards.length,
       done: lanes.done.cards.length,
       archived: lanes.archived.cards.length,
@@ -5590,7 +5600,7 @@ function createStore(api: PaseoApi): TaskStore {
   function getQuestionCounts(scope?: CountScope): SidebarCounts {
     const counts = getCounts(scope);
     if (!questionCountsCache || questionCountsCache.questions !== countQuestions ||
-      questionCountsCache.needsInput !== counts.needsInput || questionCountsCache.running !== counts.running ||
+      questionCountsCache.needsInput !== counts.needsInput || questionCountsCache.running !== counts.running || questionCountsCache.waiting !== counts.waiting ||
       questionCountsCache.review !== counts.review || questionCountsCache.ready !== counts.ready || questionCountsCache.hidden !== counts.hidden) {
       questionCountsCache = { ...counts, questions: countQuestions };
     }
@@ -5624,7 +5634,7 @@ function createStore(api: PaseoApi): TaskStore {
           if (Number.isFinite(at) && now - at <= cutoff) knownById.set(card.id, card);
         }
       }
-      const inActiveLane = card.lane === "needs_input" || card.lane === "running" || (card.lane === "review" && reviewKnown);
+      const inActiveLane = !isHistoryLane(card.lane) && (card.lane !== "review" || reviewKnown);
       if (inActiveLane) {
         lanes[card.lane].cards.push(card);
       } else if (card.lane !== "archived" && card.children.some((child) => child.kind === "provider")) {
@@ -6581,7 +6591,7 @@ export function useTaskCounts(
   return useSyncExternalStore(subscribe, getCounts, getCounts);
 }
 
-const EMPTY_COUNTS: SidebarCounts = { needsInput: 0, running: 0, review: 0, ready: false };
+const EMPTY_COUNTS: SidebarCounts = { needsInput: 0, running: 0, waiting: 0, review: 0, ready: false };
 
 /**
  * Subscribe to the active count lanes of each host in `apis` with lightweight
@@ -6693,13 +6703,13 @@ export function expandCountLanes(
   const out = {} as Record<LaneId, LaneModel>;
   for (const id of LANE_ORDER) out[id] = { ...lanes[id], cards: [...lanes[id].cards] };
   const addSub = (sub: TaskCard) => {
-    if (sub.lane === "needs_input" || sub.lane === "running" || (sub.lane === "review" && reviewKnown)) out[sub.lane].cards.push(sub);
+    if (!isHistoryLane(sub.lane) && (sub.lane !== "review" || reviewKnown)) out[sub.lane].cards.push(sub);
   };
   const expand = (parent: TaskCard) => {
     if (parent.lane === "archived" || !parent.children.some((child) => child.kind === "provider")) return;
     for (const sub of subagentCardsOf(parent)) addSub(sub);
   };
-  for (const id of ["needs_input", "running", "review"] as const) {
+  for (const id of PENDING_LANES) {
     for (const card of lanes[id].cards) expand(card);
   }
   for (const card of extraParents) expand(card);
@@ -6733,11 +6743,12 @@ export function summarizeCountLanes(
   const questions = shown.needs_input.cards.filter((card) => card.permission?.kind === "question" || card.permission?.kind === "other").sort(laneCompare("needs_input"));
   const needsInput = shown.needs_input.cards.length;
   const running = shown.running.cards.length;
+  const waiting = shown.waiting.cards.length;
   const review = shown.review.cards.length;
   let hidden: TaskCard[] | undefined = scope ? [] : undefined;
   if (scope && (baselineLanes !== lanes || hasBoardFilters(scope.filters))) {
     const baseline = filterLanes(baselineLanes, { ...scope.filters, query: "", workspaceIds: [], providers: [], labels: [], hosts: null });
-    hidden = (["needs_input", "running", "review"] as const).flatMap((id) => {
+    hidden = PENDING_LANES.flatMap((id) => {
       const visible = new Set(shown[id].cards.map(searchMessageKey));
       return baseline[id].cards.filter((card) => !visible.has(searchMessageKey(card)));
     });
@@ -6746,6 +6757,7 @@ export function summarizeCountLanes(
     previous &&
     previous.needsInput === needsInput &&
     previous.running === running &&
+    previous.waiting === waiting &&
     previous.review === review &&
     previous.ready === ready &&
     previous.hidden?.length === hidden?.length &&
@@ -6756,7 +6768,7 @@ export function summarizeCountLanes(
   ) {
     return { counts: previous, questions, shown, messages };
   }
-  return { counts: { needsInput, running, review, ready, ...(hidden ? { hidden } : {}) }, questions, shown, messages };
+  return { counts: { needsInput, running, waiting, review, ready, ...(hidden ? { hidden } : {}) }, questions, shown, messages };
 }
 
 function firstMessagesOf(lanes: Record<LaneId, LaneModel>, read: (card: TaskCard) => string | undefined): Map<string, string> {
@@ -6774,8 +6786,8 @@ function firstMessagesOf(lanes: Record<LaneId, LaneModel>, read: (card: TaskCard
  * With no filters and subtasks visible, this returns the input snapshot.
  * Never mutate the returned lanes or sort their card arrays in place.
  *
- * Hidden subtasks stay on their parent's card. A running subtask keeps its
- * own card only when no visible parent lists it, even across lanes. A waiting
+ * Hidden subtasks stay on their parent's card. A running or waiting subtask keeps its
+ * own card only when no visible parent lists it, even across lanes. A needs-input
  * or failed subtask keeps its card unless a parent in the same lane lists it.
  */
 export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilters, firstMessages?: ReadonlyMap<string, string>, home?: string): Record<LaneId, LaneModel> {
@@ -6843,11 +6855,11 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
     if (!matches(card)) return false;
     // A detached card's former parent is history: it is a task of its own.
     if (card.parent === null || card.parent.detached) return true;
-    if (card.status !== "running" && card.status !== "needs_input" && card.status !== "failed") return false;
+    if (!activeChild(card.status) && card.status !== "failed") return false;
     // A parent left on the board shows it as a row, or its own parent does.
     const parent = parentOnBoard(card, card.parent.id);
     if (!parent || !matches(parent) || !hasChild(parent, card.id)) return true;
-    return card.status === "running" ? false : parent.lane !== card.lane;
+    return (card.status === "needs_input" || card.status === "failed") && parent.lane !== card.lane;
   };
   // Historical links are used only for display when both cards are archived,
   // and only onto a parent card that is itself on the board: one folded into

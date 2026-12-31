@@ -1,5 +1,5 @@
 import type { TasksLanguage } from "../i18n";
-import type { PermissionKind, StatusKind, TaskCard, TaskPermission, WorkspaceKind } from "../model";
+import { activeChild, type PermissionKind, type StatusKind, type TaskCard, type TaskPermission, type WorkspaceKind } from "../model";
 import { foldStrings } from "./fold-strings";
 import { resolveLocaleDomain, remotePlural, remoteText } from "../../i18n/overlay";
 
@@ -99,11 +99,14 @@ const en = {
   sessionCost: (cost: string) => `Session cost ${cost}`,
   starting: "Starting",
   waitingOn: (count: number) => `Waiting on ${count} ${count === 1 ? "item" : "items"}`,
+  backgroundCount: (count: number) => `${count} background ${count === 1 ? "item" : "items"}`,
+  workerCount: (count: number) => `${count} ${count === 1 ? "worker" : "workers"}`,
   todoHint: (label: string, expanded: boolean) => `${label} · ${expanded ? "Click to collapse" : "Click to expand list"}`,
   subtasks: (total: number, parts: string) => `${total} ${total === 1 ? "subtask" : "subtasks"}: ${parts}`,
   status: {
     needs_input: "needs input",
     running: "running",
+    waiting: "waiting",
     unread: "to review",
     failed: "failed",
     done: "done",
@@ -132,8 +135,6 @@ const en = {
     pr: "Pull request",
     turnStarted: "This turn started",
     turnRunning: "This turn has run",
-    subtasksStarted: "Subtasks started",
-    subtasksRunning: "Subtasks have run",
     waitingSince: "Waiting for input since",
     waitStarted: "Waiting since",
     lastTurn: "Last turn took",
@@ -370,11 +371,14 @@ const zh: CardStrings = {
   sessionCost: (cost) => `会话费用 ${cost}`,
   starting: "启动中",
   waitingOn: (count) => `等待 ${count} 项完成`,
+  backgroundCount: (count) => `${count} 项后台工作`,
+  workerCount: (count) => `${count} 个子智能体`,
   todoHint: (label, expanded) => `${label} · ${expanded ? "点按收起" : "点按展开清单"}`,
   subtasks: (total, parts) => `${total} 个子任务：${parts}`,
   status: {
     needs_input: "待输入",
     running: "运行中",
+    waiting: "等待中",
     unread: "待查看",
     failed: "失败",
     done: "已完成",
@@ -402,8 +406,6 @@ const zh: CardStrings = {
     pr: "PR",
     turnStarted: "本轮开始",
     turnRunning: "本轮已运行",
-    subtasksStarted: "子任务开始",
-    subtasksRunning: "子任务已运行",
     waitingSince: "开始等待输入",
     waitStarted: "开始等待",
     lastTurn: "上一轮耗时",
@@ -570,6 +572,8 @@ export function cardStrings(language: TasksLanguage): CardStrings {
       contextTokens: (used, max) => remoteText(locale, "cards.contextTokens", en.contextTokens(used, max), { used, max }),
       sessionCost: (cost) => remoteText(locale, "cards.sessionCost", en.sessionCost(cost), { cost }),
       waitingOn: (count) => remotePlural(locale, "cards.waitingOn", count, en.waitingOn(count)),
+      backgroundCount: (count) => remotePlural(locale, "cards.backgroundCount", count, en.backgroundCount(count)),
+      workerCount: (count) => remotePlural(locale, "cards.workerCount", count, en.workerCount(count)),
       todoHint: (label, expanded) => remoteText(locale, expanded ? "cards.todoHintCollapse" : "cards.todoHintExpand", en.todoHint(label, expanded), { label }),
       subtasks: (total, parts) => remotePlural(locale, "cards.subtasks", total, en.subtasks(total, parts), { total, parts }),
       hint: {
@@ -620,12 +624,15 @@ export function cardStrings(language: TasksLanguage): CardStrings {
 
 /** The count can include a subtask already listed on this card. Never add the two. */
 export function waitingHint(card: TaskCard, strings: CardStrings): string | null {
-  if (!card.waitingOn || card.stoppedManually || card.error) return null;
+  if (card.stoppedManually || card.error) return null;
   if (card.status !== "done" && card.status !== "unread" && !card.waitingOnSubtasks) return null;
-  return strings.waitingOn(card.waitingOn);
+  const workers = card.children.filter((child) => activeChild(child.status)).length;
+  if (card.waitingOn && card.waitingOn === card.backgroundCount && !workers) return strings.backgroundCount(card.backgroundCount);
+  if (workers && (!card.waitingOn || (workers === card.waitingOn && !card.backgroundCount))) return strings.workerCount(workers);
+  return card.waitingOn ? strings.waitingOn(card.waitingOn) : null;
 }
 
-const STATUS_ORDER: readonly StatusKind[] = ["running", "needs_input", "unread", "failed", "done", "archived"];
+const STATUS_ORDER: readonly StatusKind[] = ["running", "waiting", "needs_input", "unread", "failed", "done", "archived"];
 
 /** "3 个子任务：2 运行中 · 1 已完成" / "3 subtasks: 2 running · 1 done". */
 export function subtaskSummary(children: readonly { status: StatusKind }[], language: TasksLanguage): string {

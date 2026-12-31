@@ -475,7 +475,7 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
             <View style={{ maxWidth: 390 }}>
               <SidebarOverview theme={theme} language={language} compact={look.compact} hideSubtasks={values.board.hideSubtasks}
                 hiddenSubtasks={values.board.hideSubtasks ? 2 : 0}
-                counts={{ needs_input: 0, running: 2, review: 2, done: 16, archived: values.board.showArchived ? 65 : undefined }} />
+                counts={{ needs_input: 0, running: 2, waiting: 2, review: 2, done: 16, archived: values.board.showArchived ? 65 : undefined }} />
             </View>
           </TasksTypography>
         ) : null}
@@ -502,8 +502,8 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
                 <Icon name="SquareKanban" size={16} color={theme.colors.foregroundMuted} />
                 <TaskText style={{ flex: 1, fontSize: HOST_FONT.base, color: theme.colors.foregroundMuted }}>{BOARD_STRINGS[language].name}</TaskText>
                 {values.sidebar.count !== "none" ? <HiddenCount theme={theme} language={language} fields={effectiveCard(values, look.compact)} compact={look.compact} hostId={hostId} tasks={[hiddenExampleCard(language)]} /> : null}
-                <View accessible accessibilityLabel={sidebarCountText(sidebarCountParts({ needsInput: 2, running: 1, review: 1 }, values.sidebar.count), language)} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  {sidebarCountParts({ needsInput: 2, running: 1, review: 1 }, values.sidebar.count).map((part) => (
+                <View accessible accessibilityLabel={sidebarCountText(sidebarCountParts({ needsInput: 2, running: 1, waiting: 1, review: 1 }, values.sidebar.count), language)} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  {sidebarCountParts({ needsInput: 2, running: 1, waiting: 1, review: 1 }, values.sidebar.count).map((part) => (
                     <View key={part.lane} testID={`tasks-sidebar-preview-${part.lane}`} style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
                       <StatusIcon kind={LANE_STATUS[part.lane]} size={14} theme={theme} animated={false} />
                       <TaskText style={{ fontSize: HOST_FONT.sm, fontWeight: part.lane === "needs_input" ? "600" : "400", color: part.lane === "needs_input" ? taskTokens(theme).status.warning : theme.colors.foregroundMuted }}>{part.count}</TaskText>

@@ -99,6 +99,7 @@ describe("planLaneMotion", () => {
     const before = {
       needs_input: { cards: [] },
       running: { cards: [subA, subB, real] },
+      waiting: { cards: [] },
       review: { cards: [] },
       done: { cards: [] },
       archived: { cards: [] },
@@ -147,7 +148,7 @@ describe("listScroll", () => {
 describe("anchorDrift", () => {
   // A phone's archived lane scrolled 300 down: x shows partly at its top, r and y below it.
   const list = rect(0, 100, 300, 400);
-  const order = (ids: string[]) => laneNeighbours({ needs_input: { cards: [] }, running: { cards: [] }, review: { cards: [] }, done: { cards: [] }, archived: { cards: ids.map((id) => ({ id })) } }, ["archived"]);
+  const order = (ids: string[]) => laneNeighbours({ needs_input: { cards: [] }, running: { cards: [] }, waiting: { cards: [] }, review: { cards: [] }, done: { cards: [] }, archived: { cards: ids.map((id) => ({ id })) } }, ["archived"]);
   const at = (cards: [string, Rect][]): MotionFrame => ({ cards: new Map(cards), lanes: new Map([["archived", list]]), laneOf: new Map(cards.map(([id]) => [id, "archived" as LaneId])), viewport: rect(0, 0, 300, 600) });
   const before = at([["x", rect(0, 60, 300, 120)], ["r", rect(0, 190, 300, 120)], ["y", rect(0, 320, 300, 120)]]);
   // r was renamed and sorted to the top: the content above x grew by r's 130.
@@ -179,6 +180,7 @@ describe("sameOrder", () => {
     ({
       needs_input: { cards: [] },
       running: { cards: running.map((id) => ({ id })) },
+      waiting: { cards: [] },
       review: { cards: review.map((id) => ({ id })) },
       done: { cards: [] },
       archived: { cards: [] },
@@ -196,6 +198,7 @@ describe("laneChurn", () => {
     ({
       needs_input: { cards: [] },
       running: { cards: running.map((id) => ({ id })) },
+      waiting: { cards: [] },
       review: { cards: review.map((id) => ({ id })) },
       done: { cards: [] },
       archived: { cards: [] },

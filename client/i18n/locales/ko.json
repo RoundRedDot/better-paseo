@@ -281,22 +281,25 @@
     "name": "작업",
     "openBoard": "작업 열기",
     "lanes": {
-      "needs_input": "대기 중",
+      "needs_input": "입력 필요",
       "running": "실행 중",
+      "waiting": "완료 대기",
       "review": "검토",
       "done": "완료",
       "archived": "보관됨"
     },
     "tabs": {
-      "needs_input": "대기 중",
+      "needs_input": "입력 필요",
       "running": "실행 중",
+      "waiting": "완료 대기",
       "review": "검토",
       "done": "완료",
       "archived": "보관됨"
     },
     "laneEmpty": {
-      "needs_input": "대기 중인 작업이 없습니다",
+      "needs_input": "입력이 필요한 작업이 없습니다",
       "running": "실행 중인 작업이 없습니다",
+      "waiting": "완료를 기다리는 작업이 없습니다",
       "review": "검토할 작업이 없습니다",
       "done": "이 기간에 완료된 작업이 없습니다",
       "archived": "이 기간에 보관된 작업이 없습니다"
@@ -304,6 +307,7 @@
     "laneEmptyHint": {
       "needs_input": "권한 승인이나 답변이 필요한 작업이 여기에 표시됩니다",
       "running": "어느 워크스페이스에서든 작업을 시작하면 여기에 표시됩니다",
+      "waiting": "턴이 끝난 뒤 백그라운드 작업이나 다른 에이전트의 완료를 기다리는 작업이 표시됩니다",
       "review": "완료되거나 실패한 작업이 확인할 때까지 여기에서 대기합니다",
       "done": "이전 작업을 보려면 7일 또는 전체로 전환하세요",
       "archived": "보관된 작업과 보관된 워크스페이스의 작업이 여기에 표시됩니다. 이전 작업을 보려면 7일 또는 전체로 전환하세요"
@@ -378,7 +382,7 @@
     "labels": "라벨",
     "hideSubtasks": "하위 작업 숨기기",
     "showSubtasks": "하위 작업 표시",
-    "showSubtasksHint": "꺼져 있어도 실행 중, 대기 중, 실패한 하위 작업은 상위 카드가 같은 열에 있지 않은 한 표시됩니다",
+    "showSubtasksHint": "끄면 실행 중이거나 완료를 기다리는 하위 작업은 표시된 상위 카드에 접힙니다. 입력이 필요하거나 실패한 작업은 같은 열의 상위 카드에 있을 때만 접힙니다.",
     "searchContains": "포함",
     "doneWindowLabel": "완료",
     "clear": "지우기",
@@ -690,6 +694,8 @@
     "contextTokens": "{{used}} / {{max}} 토큰",
     "sessionCost": "세션 비용 {{cost}}",
     "starting": "시작 중",
+    "backgroundCount": { "other": "백그라운드 작업 {{count}}개" },
+    "workerCount": { "other": "워커 {{count}}개" },
     "waitingOn": {
       "other": "{{count}}개 항목 대기 중"
     },
@@ -699,8 +705,9 @@
       "other": "하위 작업 {{total}}개: {{parts}}"
     },
     "status": {
-      "needs_input": "대기 중",
+      "needs_input": "입력 필요",
       "running": "실행 중",
+      "waiting": "완료 대기",
       "unread": "검토",
       "failed": "실패",
       "done": "완료",
@@ -739,8 +746,6 @@
       "pr": "Pull Request",
       "turnStarted": "이번 턴 시작",
       "turnRunning": "이번 턴 실행 시간",
-      "subtasksStarted": "하위 작업 시작",
-      "subtasksRunning": "하위 작업 실행 시간",
       "waitingSince": "입력 대기 시작",
       "waitStarted": "대기 시작",
       "lastTurn": "이전 턴 소요 시간",
@@ -974,14 +979,14 @@
     "showSubtasksTips": [
       {
         "label": "표시 범위",
-        "text": "꺼져 있어도 실행 중, 대기 중, 실패한 하위 작업은 상위 카드가 같은 열에 있지 않은 한 해당 열에 표시됩니다."
+        "text": "끄면 실행 중이거나 완료를 기다리는 하위 작업은 표시된 상위 카드에 접힙니다. 입력이 필요하거나 실패한 작업은 같은 열의 상위 카드에 있을 때만 접힙니다."
       },
       {
         "label": "저장 위치",
         "text": "이 기기에만 저장됩니다."
       }
     ],
-    "showSubtasksHint": "꺼져 있어도 실행 중, 대기 중, 실패한 하위 작업은 상위 카드가 같은 열에 있지 않은 한 해당 열에 표시됩니다. 이 기기에만 저장됩니다.",
+    "showSubtasksHint": "끄면 실행 중이거나 완료를 기다리는 하위 작업은 표시된 상위 카드에 접힙니다. 입력이 필요하거나 실패한 작업은 같은 열의 상위 카드에 있을 때만 접힙니다. 이 기기에만 저장됩니다.",
     "autoCollapseEmptyLanes": "빈 열 자동 접기",
     "autoCollapseHint": "작업이 생기면 빈 열이 다시 펼쳐집니다. 수동으로 연 열은 5초 후에도 비어 있으면 접힙니다. 이 기기에만 저장됩니다.",
     "showArchived": "보관됨 열 표시",
@@ -1015,8 +1020,8 @@
     "sidebarCount": "사이드바 항목 수 표시",
     "sidebarCountHint": "이 기기에만 저장됩니다. 보드가 닫혀 있을 때 백그라운드 구독을 줄이기 위해 모바일에서는 기본적으로 숨겨집니다.",
     "sidebarCounts": {
-      "all": "대기 중 · 실행 중 · 검토",
-      "input-only": "대기 중만",
+      "all": "입력 필요 · 실행 중 · 완료 대기 · 검토",
+      "input-only": "입력 필요만",
       "none": "숨김"
     },
     "resetTitle": "초기화",
@@ -1754,11 +1759,12 @@
   },
   "sidebarCount": {
     "needs_input": {
-      "other": "대기 중 {{count}}개"
+      "other": "입력 필요 {{count}}개"
     },
     "running": {
       "other": "실행 중 {{count}}개"
     },
+    "waiting": { "other": "완료 대기 {{count}}개" },
     "review": {
       "other": "검토 {{count}}개"
     }

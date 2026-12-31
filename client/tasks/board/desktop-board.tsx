@@ -157,7 +157,7 @@ function onScrollbar(target: unknown, pageX: number, pageY: number): boolean {
  */
 const CARD_MENU_KEYS = new Set(["r", "t", "o", "b", "i", "c", "w", "p", "f", "s", "u", "m", "n", "a"]);
 
-/** The desktop board (prototype 01): the bars, then four lanes (five with archived) that scroll sideways when they do not fit, and the details sidebar. */
+/** The desktop board (prototype 01): the bars, then five lanes (six with archived) that scroll sideways when they do not fit, and the details sidebar. */
 export function DesktopBoard(props: {
   screen: PluginScreenProps;
   board: BoardController;

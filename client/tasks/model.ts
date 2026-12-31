@@ -15,12 +15,13 @@ import type { TaskAvailability } from "../../shared/task-availability";
  * The lanes, left to right: what needs a person first. `archived` can be
  * turned off (`board.showArchived`); a board without it draws `ACTIVE_LANE_ORDER`.
  */
-export type LaneId = "needs_input" | "running" | "review" | "done" | "archived";
+export const PENDING_LANES = ["needs_input", "running", "waiting", "review"] as const;
 
-export const LANE_ORDER: readonly LaneId[] = ["needs_input", "running", "review", "done", "archived"];
+/** The five lanes a board draws while the archived lane is off. */
+export const ACTIVE_LANE_ORDER = [...PENDING_LANES, "done"] as const;
 
-/** The four lanes a board draws while the archived lane is off. */
-export const ACTIVE_LANE_ORDER: readonly LaneId[] = ["needs_input", "running", "review", "done"];
+export const LANE_ORDER = [...ACTIVE_LANE_ORDER, "archived"] as const;
+export type LaneId = typeof LANE_ORDER[number];
 
 /** The lanes a board draws, left to right. */
 export function boardLaneOrder(showArchived: boolean): readonly LaneId[] {
@@ -39,12 +40,17 @@ export function isHistoryLane(lane: LaneId): boolean {
  * done grey dot at 30% opacity. `archived` is the board's own: the archived
  * lane's box icon.
  */
-export type StatusKind = "needs_input" | "running" | "unread" | "failed" | "done" | "archived";
+export type StatusKind = "needs_input" | "running" | "waiting" | "unread" | "failed" | "done" | "archived";
+
+export function activeChild(status: StatusKind): boolean {
+  return status === "running" || status === "waiting" || status === "needs_input";
+}
 
 /** The icon of a lane's header and phone tab. */
 export const LANE_STATUS: Readonly<Record<LaneId, StatusKind>> = {
   needs_input: "needs_input",
   running: "running",
+  waiting: "waiting",
   review: "unread",
   done: "done",
   archived: "archived",
@@ -265,14 +271,15 @@ export interface TaskCard {
   /**
    * The agent has settled but a subtask still runs or waits for input, or the
    * daemon still counts work it waits on (`waitingOn`), so the task is not
-   * done: the card sits in the running lane with the running ring while its
-   * own turn has ended. `turnRunning` tells the two apart.
+   * done: the card sits in Waiting, without a running turn of its own.
    */
   waitingOnSubtasks?: boolean;
   /** Keep the parent failure visible even when the daemon supplied no error text. */
   failedWhileWaiting?: boolean;
   /** The daemon's count of pending work and agent notifications. It does not identify stop targets. */
   waitingOn?: number;
+  /** Counted background work, not additional to waitingOn. */
+  backgroundCount?: number;
   /** Some client reports an open tab for it (`paseo.open-agent-tab.*` is "true"). */
   openTab: boolean;
   /** Whether this agent itself can be stopped; active descendants have their own stop targets. */
@@ -491,6 +498,7 @@ export interface LaneModel {
 export interface BoardCounts {
   needsInput: number;
   running: number;
+  waiting: number;
   review: number;
   done: number;
   archived: number;

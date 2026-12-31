@@ -9,7 +9,7 @@
  */
 import type { PaseoAgent, PaseoWorkspace } from "@getpaseo/client";
 
-export type OracleLane = "needs_input" | "running" | "review" | "done" | "archived";
+export type OracleLane = "needs_input" | "running" | "waiting" | "review" | "done" | "archived";
 
 export interface OracleCard {
   id: string;
@@ -25,7 +25,7 @@ export interface OracleCard {
    * archived (the done list pages by agent `updatedAt`).
    */
   historyAt: string;
-  /** No standalone card, though this agent can still keep its parent running. */
+  /** No standalone card, though this agent can still keep its parent waiting. */
   hidden: boolean;
   /** Its parent task, if any: a hidden agent may be on the board only as a shown parent's child. */
   parentId: string | null;
@@ -48,7 +48,7 @@ function ownLane(agent: RawAgent, workspaces: Map<string, PaseoWorkspace>, previ
     return { lane: "needs_input", failed: false, reason: "pending permission" };
   }
   if (agent.status === "error" || agent.attentionReason === "error") return { lane: "review", failed: true, reason: "error status" };
-  if (agent.status === "running") return { lane: "running", failed: false, reason: "running" };
+  if (agent.status === "running" || agent.activeTurn) return { lane: "running", failed: false, reason: "running" };
   const restoring = agent.status === "initializing" && (previouslySettled || Boolean(agent.lastUserMessageAt)) && !agent.activeTurn;
   if (agent.lastError && (agent.status === "idle" || agent.status === "closed" || restoring)) {
     return { lane: "review", failed: true, reason: "settled with lastError" };
@@ -57,7 +57,7 @@ function ownLane(agent: RawAgent, workspaces: Map<string, PaseoWorkspace>, previ
   // Only a settled agent without a turn: one starting or restoring keeps its own lane.
   const waitingOn = agent.waitingOn ?? agent.backgroundWork?.runningCount ?? agent.backgroundWork?.count ?? 0;
   if ((agent.status === "idle" || agent.status === "closed") && !agent.activeTurn && waitingOn > 0) {
-    return { lane: "running", failed: false, reason: `waiting on ${waitingOn}` };
+    return { lane: "waiting", failed: false, reason: `waiting on ${waitingOn}` };
   }
   if (agent.requiresAttention) return { lane: "review", failed: false, reason: "requiresAttention" };
   if (agent.status === "initializing" && !restoring) {
@@ -69,9 +69,9 @@ function ownLane(agent: RawAgent, workspaces: Map<string, PaseoWorkspace>, previ
 /**
  * An unlinked dispatched worker has a card even in the background.
  * Plugin helpers and other background agents have no standalone card.
- * A parent that settled while a child still runs
- * or waits for input stays running (`withActiveSubtasks`), as does an
- * agent the daemon counts as waiting on work (`waitingOn`).
+ * A settled parent moves to Waiting for a running or waiting child
+ * (`withActiveSubtasks`). A child needing input or a daemon wait count
+ * (`waitingOn`) also moves it to Waiting unless the parent failed.
  */
 export function oracleLanes(agents: readonly PaseoAgent[], workspaceList: readonly PaseoWorkspace[], settledBefore?: ReadonlySet<string>): Map<string, OracleCard> {
   const workspaces = new Map(workspaceList.map((workspace) => [workspace.id, workspace]));
@@ -89,7 +89,7 @@ export function oracleLanes(agents: readonly PaseoAgent[], workspaceList: readon
     const historyAt = own.lane === "archived" ? raw.archivedAt ?? raw.updatedAt : settledAt;
     cards.set(raw.id, { id: raw.id, ...own, settledAt, historyAt, hidden, parentId });
   }
-  // A running grandchild keeps its parent running, and so its grandparent:
+  // A running grandchild keeps its parent waiting, and so its grandparent:
   // spread until nothing changes, so the result does not depend on the order
   // the records came in.
   for (let changed = true; changed;) {
@@ -100,8 +100,8 @@ export function oracleLanes(agents: readonly PaseoAgent[], workspaceList: readon
       const parent = parentId ? cards.get(parentId) : undefined;
       if (!child || !parent || child.lane === "archived") continue;
       if (parent.lane !== "review" && parent.lane !== "done") continue;
-      if (child.lane === "running" || (child.lane === "needs_input" && !parent.failed)) {
-        cards.set(parent.id, { ...parent, lane: "running", reason: `child ${raw.id.slice(0, 8)} still ${child.lane}` });
+      if (child.lane === "running" || child.lane === "waiting" || (child.lane === "needs_input" && !parent.failed)) {
+        cards.set(parent.id, { ...parent, lane: "waiting", reason: `child ${raw.id.slice(0, 8)} still ${child.lane}` });
         changed = true;
       }
     }

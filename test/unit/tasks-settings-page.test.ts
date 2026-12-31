@@ -342,22 +342,30 @@ describe("Tasks half of the settings page", () => {
     expect(deviceTasksStore().snapshot().values?.showArchived).toBe(true);
   });
 
-  it.each([["zh", 252], ["en", 260], ["zh", 360], ["en", 390]] as const)("keeps overview labels inside the %s sidebar at %i", async (language, width) => {
+  it.each([["zh", 252, 2], ["en", 260, 2], ["zh", 360, 4], ["en", 390, 2]] as const)("keeps overview labels inside the %s sidebar at %i", async (language, width, columns) => {
     state.language = language;
     makeSettings({ values: STOCK_SETTINGS });
     const r = panel(false);
     await act(async () => deviceTasksStore().update({ showArchived: true }));
     const frames = await settleHostLayout(() => byTestID(r, "sidebar-overview")[0]!, { width, wrapText: true });
-    const cells = ["needs_input", "running", "review", "done", "archived"].map((lane) => frames.get(byTestID(r, "sidebar-overview-" + lane)[0]!)!);
+    const cells = ["needs_input", "running", "waiting", "review", "done", "archived"].map((lane) => frames.get(byTestID(r, "sidebar-overview-" + lane)[0]!)!);
     for (const cell of cells) {
       expect(cell.left).toBeGreaterThanOrEqual(0);
       expect(cell.left + cell.width).toBeLessThanOrEqual(width);
       expect(cell.width).toBeGreaterThanOrEqual(44);
     }
-    expect(new Set(cells.slice(0, 3).map((cell) => cell.top)).size).toBe(1);
-    expect(cells[3]!.top).toBeGreaterThan(cells[0]!.top);
-    expect(cells[4]!.top).toBe(cells[3]!.top);
-    expect(cells[3]!.width).toBeGreaterThan(cells[0]!.width);
+    if (columns === 2) {
+      expect(cells[1]!.top).toBe(cells[0]!.top);
+      expect(cells[2]!.top).toBeGreaterThan(cells[1]!.top);
+      expect(cells[3]!.top).toBe(cells[2]!.top);
+      expect(cells[2]!.left).toBe(cells[0]!.left);
+      expect(cells[3]!.left).toBe(cells[1]!.left);
+    } else {
+      expect(new Set(cells.slice(0, 4).map((cell) => cell.top)).size).toBe(1);
+      expect(cells[4]!.width).toBeGreaterThan(cells[0]!.width);
+    }
+    expect(cells[4]!.top).toBeGreaterThan(cells[3]!.top);
+    expect(cells[5]!.top).toBe(cells[4]!.top);
     act(() => r.unmount());
   });
 
@@ -445,7 +453,7 @@ describe("Tasks half of the settings page", () => {
     expect(byTestID(r, "tasks-sidebar-preview-running")).toHaveLength(0);
   });
 
-  it.each([ ["all", 3], ["input-only", 1], ["none", 0] ] as const)("shows sidebar count preview for %s", async (count, expected) => {
+  it.each([ ["all", 4], ["input-only", 1], ["none", 0] ] as const)("shows sidebar count preview for %s", async (count, expected) => {
     makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count } } });
     const r = panel(false);
     await act(async () => radio(r, "Sidebar style", "Classic").props.onPress());
@@ -461,11 +469,11 @@ describe("Tasks half of the settings page", () => {
     await act(async () => radio(r, "Sidebar style", "Classic").props.onPress());
     const preview = byTestID(r, "tasks-sidebar-preview")[0]!;
     expect(preview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(0);
-    await act(async () => byLabel(r, "Waiting · Running · Review").props.onPress());
+    await act(async () => byLabel(r, "Needs input · Running · Waiting · Review").props.onPress());
     expect(api.save).not.toHaveBeenCalled();
     expect(deviceTasksStore().snapshot().values?.sidebarCount).toBe("all");
     const updatedPreview = byTestID(r, "tasks-sidebar-preview")[0]!;
-    expect(updatedPreview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(3);
+    expect(updatedPreview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(4);
 
     // Resetting defaults clears the local sidebarCount override and resets the host's fallback sidebar count.
     await act(async () => button(r, "Reset · Restore the Tasks defaults").props.onPress());
@@ -528,9 +536,11 @@ describe("Tasks half of the settings page", () => {
     const scroll = byTestID(r, "tasks-preview-tabs-scroll")[0]!;
     expect(scroll.props.horizontal).toBe(true);
     const tabs = scroll.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "tab");
-    expect(tabs).toHaveLength(4);
+    expect(tabs).toHaveLength(5);
     act(() => tabs[1]!.props.onPress());
     expect(byTestID(r, "tasks-preview-lane-running")).toHaveLength(1);
+    act(() => tabs[2]!.props.onPress());
+    expect(byTestID(r, "tasks-preview-lane-waiting")).toHaveLength(1);
   });
 
   it("shows subtasks by default, and its switch saves hidden subtasks once turned off", async () => {

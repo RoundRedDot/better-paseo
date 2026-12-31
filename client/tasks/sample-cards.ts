@@ -4,11 +4,8 @@ import type { TaskCard } from "./model";
 
 /**
  * Made-up cards: the settings page's preview of the board draws them, and the
- * card and board tests use them. `sampleCards` holds one or two per lane plus
- * a parent with children, so every block of the card shows up somewhere;
- * `previewSampleCards` adds a question, a card stopped from the board and two
- * archived ones, so the preview fills every lane with two, the archived lane
- * (`board.showArchived`) too.
+ * card and board tests use them. `sampleCards` includes a parent with
+ * children; `previewSampleCards` fills every lane with two examples.
  *
  * `now` anchors the times, so a timer reads "12m 30s" whenever the preview opens.
  */
@@ -144,6 +141,27 @@ function allSamples(now: number): TaskCard[] {
     },
     {
       ...base,
+      id: "sample-background",
+      title: "Check the export in a local preview",
+      lane: "waiting",
+      status: "waiting",
+      waitingOnSubtasks: true,
+      waitingOn: 2,
+      backgroundCount: 2,
+      timing: { ...timing, updatedAt: ago(6 * minute) },
+    },
+    {
+      ...base,
+      id: "sample-worker",
+      title: "Compare the mobile layouts",
+      lane: "waiting",
+      status: "waiting",
+      waitingOnSubtasks: true,
+      waitingOn: 1,
+      children: [{ id: "sample-layout-worker", title: "Measure the phone layout", status: "running", lane: "running", kind: "provider", timing: { ...timing, turnStartedAt: ago(4 * minute) } }],
+    },
+    {
+      ...base,
       id: "sample-failed",
       title: "Regenerate the Shiki baselines",
       lane: "review",
@@ -221,7 +239,7 @@ function allSamples(now: number): TaskCard[] {
 }
 
 /** Only the preview draws these: the board tests count the others. */
-const PREVIEW_ONLY: ReadonlySet<string> = new Set(["sample-question", "sample-stopped", "sample-archived", "sample-archived-workspace"]);
+const PREVIEW_ONLY: ReadonlySet<string> = new Set(["sample-question", "sample-background", "sample-worker", "sample-stopped", "sample-archived", "sample-archived-workspace"]);
 
 export function sampleCards(now: number = Date.now()): TaskCard[] {
   return allSamples(now).filter((card) => !PREVIEW_ONLY.has(card.id));

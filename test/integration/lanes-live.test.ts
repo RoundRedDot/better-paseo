@@ -180,35 +180,35 @@ describe.skipIf(!paseoBin())("lanes through real turns", () => {
     expect(path_(task.id)).toEqual(["running", "review", "archived"]);
   });
 
-  it("keeps a failed parent running until its last child stops", async () => {
+  it("keeps a failed parent waiting until its last child stops", async () => {
     const parent = await start("hold:500 fail");
     await lane(parent.id, "review", "failed");
     const first = await start("wait", { parent });
     const last = await start("wait", { parent });
     await lane(first.id, "running");
     await lane(last.id, "running");
-    await lane(parent.id, "running", "running");
+    await lane(parent.id, "waiting", "waiting");
     await other.daemon.cancelAgent(first.id);
     await board.until(() => expect(card(first.id)?.lane).not.toBe("running"), 30_000);
-    expect(card(parent.id)).toMatchObject({ lane: "running", waitingOnSubtasks: true, failedWhileWaiting: true });
+    expect(card(parent.id)).toMatchObject({ lane: "waiting", waitingOnSubtasks: true, failedWhileWaiting: true });
     await other.daemon.cancelAgent(last.id);
     await lane(parent.id, "review", "failed");
-    expect(path_(parent.id)).toEqual(["running", "review", "running", "review"]);
+    expect(path_(parent.id)).toEqual(["running", "review", "waiting", "review"]);
   });
 
-  it("keeps a parent running while its subtask runs, then puts both in review", async () => {
+  it("keeps a parent waiting while its subtask runs, then puts both in review", async () => {
     const parent = await start("hold:200");
     await lane(parent.id, "review");
     const child = await start("hold:3000", { parent });
     await lane(child.id, "running");
-    await lane(parent.id, "running");
+    await lane(parent.id, "waiting");
     expect(card(parent.id)?.waitingOnSubtasks).toBe(true);
     await lane(child.id, "review");
     await lane(parent.id, "review");
     expect(path_(child.id)).toEqual(["running", "review"]);
   });
 
-  it("keeps a task running while it waits on a task it handed off, and reviews it once the wait ends", async () => {
+  it("shows a task waiting on a task it handed off, and reviews it once the wait ends", async () => {
     // The task starts another through Paseo's agent tools, asks to hear when it finishes, and ends its
     // turn: idle and unread, with nothing on the board linking the two but the daemon's `waitingOn`.
     const task = await start("spawn");
@@ -216,7 +216,7 @@ describe.skipIf(!paseoBin())("lanes through real turns", () => {
     const spawnedCard = () => board.current.lanes.running.cards.find((candidate) => candidate.title === spawnedTitle);
     await board.until(() => expect(spawnedCard()).toBeDefined(), 30_000);
     const spawned = spawnedCard()!;
-    await board.until(() => expect(card(task.id)).toMatchObject({ lane: "running", waitingOn: 1, parent: null }), 30_000);
+    await board.until(() => expect(card(task.id)).toMatchObject({ lane: "waiting", waitingOn: 1, parent: null }), 30_000);
     expect(card(spawned.id)?.parent).toBeNull();
     const [raw] = (await listAllAgents(other.api, {})).filter(({ id }) => id === task.id);
     expect(raw).toMatchObject({ status: "idle", requiresAttention: true, waitingOn: 1 });
@@ -224,20 +224,20 @@ describe.skipIf(!paseoBin())("lanes through real turns", () => {
     expect(compareWithOracle(new Map([[task.id, card(task.id)!]]), expected, 86_400_000)).toEqual([]);
     // It stays: the daemon sends nothing more until the handed-off task settles.
     await new Promise((resolve) => setTimeout(resolve, 1_500));
-    expect(card(task.id)?.lane).toBe("running");
+    expect(card(task.id)?.lane).toBe("waiting");
     await other.daemon.cancelAgent(spawned.id);
     await lane(task.id, "review");
     expect(card(task.id)?.waitingOn ?? 0).toBe(0);
-    expect(path_(task.id)).toEqual(["running", "review"]);
+    expect(path_(task.id)).toEqual(["running", "waiting", "review"]);
   });
 
-  it("never shows a background agent, and keeps its parent running while it runs", async () => {
+  it("never shows a background agent, and keeps its parent waiting while it runs", async () => {
     const parent = await start("hold:200");
     await lane(parent.id, "review");
     // Don't spend the helper's running window waiting for an unrelated create RPC.
     const orphan = await start("hold:3000", { background: true });
     const helper = await start("hold:3000", { parent, background: true });
-    await lane(parent.id, "running");
+    await lane(parent.id, "waiting");
     expect(card(parent.id)?.waitingOnSubtasks).toBe(true);
     await lane(parent.id, "review");
     // Both ran the same hold, and the board recorded every render since either was created.

@@ -161,7 +161,7 @@ vi.mock("../../client/tasks/data", async (importOriginal) => {
   const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: cards.filter((card) => card.lane === id), hasMore: id === "done", loading: false }]));
   const handle = {
     lanes,
-    counts: { needsInput: 1, running: 2, review: 2, done: 1 },
+    counts: { needsInput: 1, running: 2, waiting: 0, review: 2, done: 1 },
     byId: new Map(cards.map((card) => [card.id, card])),
     workspaces: [{ id: "wks_sample", name: "tasks-board", projectId: "prj_sample", projectName: "better-paseo" }],
     providers: [
@@ -228,7 +228,7 @@ import { ProviderLogo } from "../../client/components/provider-logo";
 import * as data from "../../client/tasks/data";
 import { firstPromptStoreFor } from "../../client/tasks/data/first-prompt";
 import { TasksBoardScreen } from "../../client/tasks/board/board-screen";
-import { CardCell, RollingCount, RollingTotal, SlashMark, WindowSegments } from "../../client/tasks/board/board-parts";
+import { CardCell, RollingCount, RollingTotal, SlashMark, WindowSegments, laneHue } from "../../client/tasks/board/board-parts";
 import { createLaneMotionStore, LaneMotionLayer, LaneMotionProvider } from "../../client/tasks/board/lane-motion";
 import { TasksSidebarEntry } from "../../client/tasks/board/sidebar-entry";
 import { setHostsApiForTests } from "../../client/tasks/board/all-hosts";
@@ -1087,7 +1087,7 @@ describe("Tasks search coverage and centred toolbar", () => {
   it.each(["web", "ios", "android"])("keeps %s inline search matched to the current lane across presets, folding and resizing", async (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     act(() => { renderer = TestRenderer.create(screen(false, {}, { ...(theme as object), typography: { fontSize: { ui: 14 } } })); });
-    layOut(1600);
+    layOut(1996);
     const prefix = os === "web" ? "desktop" : "tablet";
     const controller = () => renderer!.root.findByType(os === "web" ? DesktopToolbar : TabletToolbar).props.board;
     const lane = () => StyleSheet.flatten(hostsById("lane-surface-running")[0]!.props.style).width;
@@ -1096,21 +1096,21 @@ describe("Tasks search coverage and centred toolbar", () => {
       await act(async () => { controller().setLaneWidth(size); });
       expect(field()).toBe(expected);
       expect(field()).toBe(lane());
-      const frames = measureHostTree(hostsById(`${prefix}-toolbar`)[0]!, { width: 1600 });
+      const frames = measureHostTree(hostsById(`${prefix}-toolbar`)[0]!, { width: 1996 });
       expect(frames.get(hostsById(`${prefix}-toolbar-search`)[0]!)!.width).toBe(expected);
       expect(frames.get(hostsById(`${prefix}-toolbar-search`)[0]!)!.left).toBe(lanesScroll().props.contentContainerStyle.paddingLeft);
       if (os === "web") {
         const filters = hostsById("filter-bar")[0]!;
-        expect(measureHostTree(filters, { width: 1600 }).get(hostsById("filter-bar-controls")[0]!)!.left).toBe(lanesScroll().props.contentContainerStyle.paddingLeft);
+        expect(measureHostTree(filters, { width: 1996 }).get(hostsById("filter-bar-controls")[0]!)!.left).toBe(lanesScroll().props.contentContainerStyle.paddingLeft);
       }
     }
     await act(async () => { controller().setLaneWidth("default"); });
-    layOut(1300);
+    layOut(1621);
     expect(field()).toBe(313);
     act(() => hostsById("lane-needs_input")[0]!.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Collapse lane")[0]!.props.onPress());
     expect(field()).toBe(os === "web" ? 340 : 313);
     expect(field()).toBe(lane());
-    layOut(1200);
+    layOut(1500);
     expect(field()).toBe(os === "web" ? 340 : 300);
     expect(field()).toBe(lane());
   });
@@ -1143,7 +1143,7 @@ describe("Tasks search coverage and centred toolbar", () => {
     updateEnhancerPreferences({ language });
     act(() => { renderer = TestRenderer.create(screen(false, { q: "needle", agent: "claude" }, { ...(theme as object), typography: { fontSize: { ui: 14 } } })); });
     const prefix = os === "web" ? "desktop" : "tablet";
-    for (const [width, expected] of [[960, 300], [1200, 300], [1300, 313], [1600, 340], [960, 300]] as const) {
+    for (const [width, expected] of [[960, 300], [1200, 300], [1300, 300], [1600, 309], [1800, 340], [960, 300]] as const) {
       layOut(width);
       if (os === "web") act(() => hostsById("filter-bar-controls")[0]!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: width / 3, height: 30 } } }));
       const bar = hostsById(`${prefix}-toolbar`)[0]!;
@@ -1276,7 +1276,7 @@ describe("Tasks search coverage and centred toolbar", () => {
       };
       expect(outline(), id).toMatchObject({ borderColor: "transparent", borderRadius: 15, width: 30, height: 30 });
       act(() => button().props.onHoverIn());
-      expect(outline(), id).toMatchObject({ borderColor: "transparent", borderRadius: 15, width: 30, height: 30, backgroundColor: id === "empty-lanes-toggle" ? "transparent" : hoverFill(taskTokens(theme).surface0, taskTokens(theme).foreground, true, false) });
+      expect(outline(), id).toMatchObject({ borderColor: "transparent", borderRadius: 15, width: 30, height: 30, backgroundColor: hoverFill(taskTokens(theme).surface0, taskTokens(theme).foreground, true, false) });
       act(() => button().props.onHoverOut());
       expect(outline(), id).toMatchObject({ borderColor: "transparent", borderRadius: 15 });
       if (id !== "sidebar-switch") expect(button().find((node) => (node.type as unknown) === "Icon").props.size, id).toBe(17);
@@ -2011,13 +2011,13 @@ describe("Tasks board, desktop", () => {
     expect(StyleSheet.flatten(header.props.style).fontSize).toBe(24);
   });
 
-  it("draws four lanes with their counts and every sample card", () => {
+  it("draws five lanes with their counts and every sample card", () => {
     act(() => {
       renderer = TestRenderer.create(screen(false));
     });
-    layOut(1600);
+    layOut(2400);
     const text = textOf(renderer!.root);
-    for (const name of ["Waiting", "Running", "Review", "Done"]) expect(text).toContain(name);
+    for (const name of ["Needs input", "Running", "Waiting", "Review", "Done"]) expect(text).toContain(name);
     expect(cards().map((card) => card.props.card.id)).toEqual(["sample-input", "sample-running", "sample-child-1", "sample-failed", "sample-unread", "sample-done"]);
     expect(text).toContain("Load more");
   });
@@ -2049,7 +2049,7 @@ describe("Tasks board, desktop", () => {
     });
     layOut(1600);
     const collapse = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Collapse lane");
-    expect(collapse).toHaveLength(4);
+    expect(collapse).toHaveLength(5);
     act(() => collapse[1]!.props.onPress());
     expect(cards().map((card) => card.props.card.id)).not.toContain("sample-running");
     // The collapsed strip is a 40-wide panel with Linear's corner.
@@ -2082,7 +2082,7 @@ describe("Tasks board, desktop", () => {
   it.each(["web", "ios", "android"])("folds only the lane whose blank area is double-pressed on %s", (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     act(() => { renderer = TestRenderer.create(screen(false, { q: "ring" })); });
-    layOut(1600);
+    layOut(2400);
     const press = (id: string, detail: number, pageX = 100) => {
       const event = { nativeEvent: { pageX, pageY: 120, detail: os === "web" ? detail : undefined } };
       const target = hostsById(id)[0]!;
@@ -2139,7 +2139,7 @@ describe("Tasks board, desktop", () => {
     // Keep a manually folded nonempty lane folded through both bulk operations.
     act(() => hostsById("lane-header-running")[0]!.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Collapse lane")[0]!.props.onPress());
     act(() => button().props.onPress());
-    expect(rememberedCollapsed("host-1")).toEqual(["running", "needs_input", "review", "done"]);
+    expect(rememberedCollapsed("host-1")).toEqual(["running", "needs_input", "waiting", "review", "done"]);
     expect(button().props.accessibilityState[os === "ios" ? "checked" : "selected"]).toBe(true);
     expect(os === "ios" ? textOf(button()) : button().props.accessibilityLabel).toBe("Expand empty lanes");
     expect(icon()).toBe("UnfoldHorizontal");
@@ -2304,11 +2304,19 @@ describe("Tasks board, desktop", () => {
   });
 
   it("disables the empty-lane switch when every displayed lane has cards", () => {
-    act(() => { renderer = TestRenderer.create(screen(false)); });
-    layOut(1600);
-    expect(hostsById("empty-lanes-toggle")[0]!.props.disabled).toBe(true);
-    act(() => hostsById("empty-lanes-toggle")[0]!.props.onPress());
-    expect(rememberedCollapsed("host-1")).toEqual([]);
+    const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;
+    const waiting = handle.lanes.waiting;
+    const card: TaskCard = { ...handle.byId.get("sample-done")!, id: "waiting", lane: "waiting", status: "waiting", waitingOn: 1, waitingOnSubtasks: true };
+    handle.lanes.waiting = { ...waiting, cards: [card] };
+    try {
+      act(() => { renderer = TestRenderer.create(screen(false)); });
+      layOut(2400);
+      expect(hostsById("empty-lanes-toggle")[0]!.props.disabled).toBe(true);
+      act(() => hostsById("empty-lanes-toggle")[0]!.props.onPress());
+      expect(rememberedCollapsed("host-1")).toEqual([]);
+    } finally {
+      handle.lanes.waiting = waiting;
+    }
   });
 
   it("includes the archived lane only while it is shown", async () => {
@@ -2316,7 +2324,7 @@ describe("Tasks board, desktop", () => {
     layOut(2400);
     await act(async () => { await deviceTasksStore().update({ showArchived: true }); });
     act(() => hostsById("empty-lanes-toggle")[0]!.props.onPress());
-    expect(rememberedCollapsed("host-1")).toEqual(["needs_input", "review", "done", "archived"]);
+    expect(rememberedCollapsed("host-1")).toEqual(["needs_input", "waiting", "review", "done", "archived"]);
     await act(async () => { await deviceTasksStore().update({ showArchived: false }); });
     act(() => hostsById("empty-lanes-toggle")[0]!.props.onPress());
     expect(rememberedCollapsed("host-1")).toEqual(["archived"]);
@@ -2329,11 +2337,11 @@ describe("Tasks board, desktop", () => {
     try {
       done.loading = true;
       act(() => { renderer = TestRenderer.create(screen(false, { q: "ring" })); });
-      layOut(1600);
+      layOut(2400);
       expect(hostsById("lane-empty-done")[0]!.props.disabled).toBe(true);
       expect(hostsById("lane-empty-done")[0]!.props.onMouseDown).toBeUndefined();
       act(() => hostsById("empty-lanes-toggle")[0]!.props.onPress());
-      expect(rememberedCollapsed("host-1")).toEqual(["needs_input", "review"]);
+      expect(rememberedCollapsed("host-1")).toEqual(["needs_input", "waiting", "review"]);
     } finally {
       done.loading = loading;
     }
@@ -2352,7 +2360,7 @@ describe("Tasks board, desktop", () => {
     const order = renderer!.root
       .findAll((node) => typeof node.type === "string" && typeof node.props.testID === "string" && /^lane-header-/.test(node.props.testID))
       .map((node) => node.props.testID.slice("lane-header-".length));
-    expect(order).toEqual(["needs_input", "running", "review", "done", "archived"]);
+    expect(order).toEqual(["needs_input", "running", "waiting", "review", "done", "archived"]);
     expect(textOf(hostsById("lane-header-archived")[0]!)).toContain("Archived");
     expect(hostsById("sidebar-stat-archived")).toHaveLength(1);
   });
@@ -2368,16 +2376,16 @@ describe("Tasks board, desktop", () => {
       const width = StyleSheet.flatten(hostsById(`lane-${lane}`)[0]!.props.style).width as number | { __value: number };
       return typeof width === "number" ? width : { easing: width.__value };
     };
-    expect(LANE_ORDER.map(clip)).toEqual([340, 340, 340, 340]);
+    expect(LANE_ORDER.map(clip)).toEqual([340, 340, 340, 340, 340]);
     act(() => hostsById("lane-needs_input")[0]!.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Collapse lane")[0]!.props.onPress());
     // The collapsed lane eases from 340 to its strip; the strip inside has its 40 at once and fades in.
     expect(clip("needs_input")).toEqual({ easing: 340 });
-    const swap = hostParentOf(pressable("Expand lane: Waiting").findAll((node) => typeof node.type === "string")[0]!)!;
+    const swap = hostParentOf(pressable("Expand lane: Needs input").findAll((node) => typeof node.type === "string")[0]!)!;
     expect(StyleSheet.flatten(swap.props.style)).toMatchObject({ width: 40, opacity: { __value: 0 } });
     expect(clip("running")).toBe(340);
     // A window resize changes lane sizing at once, independently of the sidebar.
-    const share = (1100 - 2 * 12 - 3 * 8 - 40) / 3;
-    layOut(1100);
+    const share = (1400 - 2 * 12 - 4 * 8 - 40) / 4;
+    layOut(1400);
     expect(clip("running")).toBe(share);
     // A lane width the user switched to: every expanded lane eases there.
     const button = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityLabel).startsWith("Lanes · "))[0]!;
@@ -2403,17 +2411,17 @@ describe("Tasks board, desktop", () => {
       const width = StyleSheet.flatten(hostsById(`lane-${lane}`)[0]!.props.style).width as number | { __value: number };
       return typeof width === "number" ? width : { easing: width.__value };
     };
-    // Archived uses the four active lanes' width, extending the scrollable row.
-    const four = clip("done") as number;
+    // Archived uses the five active lanes' width, extending the scrollable row.
+    const laneWidth = clip("done") as number;
     const before = lanesScroll().props.contentContainerStyle.width;
     act(() => { void deviceTasksStore().update({ showArchived: true }); renderer!.update(screen(false)); });
     // The full panel travels, including its background; no width animation or content fade.
-    const archivedWidth = folded ? 40 : four;
+    const archivedWidth = folded ? 40 : laneWidth;
     expect(clip("archived")).toBe(archivedWidth);
     const surface = hostsById("lane-surface-archived")[0]!;
     expect(StyleSheet.flatten(surface.props.style)).toMatchObject({ width: archivedWidth, transform: [{ translateX: { __value: archivedWidth + 8 } }] });
-    expect(LANE_ORDER.map(clip)).toEqual([four, four, four, four]);
-    const shownWidth = Math.max(before, 2 * 12 + 4 * 8 + 4 * four + archivedWidth);
+    expect(LANE_ORDER.map(clip)).toEqual(Array(5).fill(laneWidth));
+    const shownWidth = Math.max(before, 2 * 12 + 5 * 8 + 5 * laneWidth + archivedWidth);
     expect(lanesScroll().props.contentContainerStyle.width).toBe(shownWidth);
     const inside = (lane: string) => {
       const swap = hostsById(`lane-${lane}`)[0]!.findAll((node) => {
@@ -2422,7 +2430,7 @@ describe("Tasks board, desktop", () => {
       })[0]!;
       return StyleSheet.flatten(swap.props.style).width as number;
     };
-    expect(inside("done")).toBe(four);
+    expect(inside("done")).toBe(laneWidth);
     expect(inside("archived")).toBe(archivedWidth);
     act(() => {
       vi.advanceTimersByTime(300);
@@ -2432,8 +2440,8 @@ describe("Tasks board, desktop", () => {
     expect(hostsById("lane-archived")).toHaveLength(1);
     expect(hostsById("lane-archived")[0]!.props.pointerEvents).toBe("none");
     expect(inside("archived")).toBe(archivedWidth);
-    expect(inside("done")).toBe(four);
-    expect(LANE_ORDER.map(clip)).toEqual([four, four, four, four]);
+    expect(inside("done")).toBe(laneWidth);
+    expect(LANE_ORDER.map(clip)).toEqual(Array(5).fill(laneWidth));
     expect(clip("archived")).toBe(archivedWidth);
     expect(lanesScroll().props.contentContainerStyle.width).toBe(shownWidth);
     for (const lane of [...LANE_ORDER, "archived"]) expect(StyleSheet.flatten(hostsById(`lane-${lane}`)[0]!.props.style).flexShrink).toBe(0);
@@ -2603,11 +2611,11 @@ describe("Tasks board, desktop", () => {
     act(() => {
       renderer = TestRenderer.create(screen(false));
     });
-    layOut(2000);
+    layOut(2400);
     expect(hostsById("sidebar-inline")).toHaveLength(1);
     expect(renderer!.root.findByProps({ testID: "sidebar-switch" }).find((node) => node.props.side !== undefined).props.side).toBe("right");
     // The lanes keep the board less the sidebar's 380 and its 12 margin.
-    expect(lanesScroll().props.contentContainerStyle).toMatchObject({ width: 2000 - 380 - 12 });
+    expect(lanesScroll().props.contentContainerStyle).toMatchObject({ width: 2400 - 380 - 12 });
     const stats = renderer!.root.findByProps({ testID: "sidebar-stats" });
     expect(textOf(stats.findByProps({ testID: "sidebar-stat-running" }))).toMatch(/Running\d/);
     // No card chosen: the groups.
@@ -2617,7 +2625,7 @@ describe("Tasks board, desktop", () => {
     // Closing immediately releases the sidebar's slot back to the lanes.
     act(() => renderer!.root.findByProps({ testID: "sidebar-switch" }).props.onPress());
     expect(hostsById("sidebar-slot")).toHaveLength(0);
-    expect(lanesScroll().props.contentContainerStyle).toMatchObject({ width: 2000 });
+    expect(lanesScroll().props.contentContainerStyle).toMatchObject({ width: 2400 });
     expect(readSidebarPreference().open).toBe(false);
     expect(mark()).toMatchObject({ width: 1.5, height: 7 });
   });
@@ -2625,7 +2633,7 @@ describe("Tasks board, desktop", () => {
   it("aligns the desktop sidebar cards with the filter bar and uses a smaller left inset", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     act(() => { renderer = TestRenderer.create(screen(false)); });
-    layOut(2000);
+    layOut(2400);
     const sidebar = StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style);
     const filters = StyleSheet.flatten(hostsById("filter-bar")[0]!.props.style);
     expect(sidebar).toMatchObject(sidebarSurface("#ffffff", false));
@@ -2634,7 +2642,7 @@ describe("Tasks board, desktop", () => {
     expect(sidebar.paddingRight + sidebar.right).toBe(filters.paddingRight);
     expect(sidebar.width - sidebar.paddingLeft - sidebar.paddingRight).toBe(364);
     expect(sidebar.right).toBe(0);
-    expect(lanesScroll().props.contentContainerStyle.width).toBe(2000 - 380 - 12);
+    expect(lanesScroll().props.contentContainerStyle.width).toBe(2400 - 380 - 12);
     // A file opened from the details reaches over both insets, edge to edge with the column.
     const bleed = renderer!.root.findAllByType(SidebarFileBleed)[0]!;
     expect(bleed.props.insets).toEqual({ left: sidebar.paddingLeft, right: sidebar.paddingRight });
@@ -2702,7 +2710,7 @@ describe("Tasks board, desktop", () => {
     for (const action of [() => target.props.onSelect(target.props.card), toggleSidebarControl, toggleSidebarControl]) {
       const before = { ...host.laneRowRenders };
       await act(async () => action());
-      expect(Object.fromEntries(LANE_ORDER.map((lane) => [lane, (host.laneRowRenders[lane] ?? 0) - (before[lane] ?? 0)]))).toEqual({ needs_input: 0, running: count, review: 0, done: 0 });
+      expect(Object.fromEntries(LANE_ORDER.map((lane) => [lane, (host.laneRowRenders[lane] ?? 0) - (before[lane] ?? 0)]))).toEqual({ needs_input: 0, running: count, waiting: 0, review: 0, done: 0 });
     }
     expect(cards().find((node) => node.props.card.id === target.props.card.id)!.props.current).toBe(true);
   });
@@ -2756,6 +2764,8 @@ describe("Tasks board, desktop", () => {
         review: { ...handle.lanes.review!, cards: kind === "provider" ? handle.lanes.review!.cards : [...handle.lanes.review!.cards, moved] },
       };
       handle.byId = new Map(handle.byId).set(kind === "provider" ? parent.id : id, kind === "provider" ? movedParent : moved);
+      // Bring Review past the floating panel's edge before the moved card arrives.
+      await act(async () => lanesScroll().props.onScroll({ nativeEvent: { contentOffset: { x: 616 } } }));
       await act(async () => renderer!.update(screen(false)));
       expect(selected().props.card.lane).toBe("review");
       expect(selected().props.current).toBe(true);
@@ -3365,7 +3375,7 @@ describe("Tasks board, desktop", () => {
     };
     try {
       act(() => { renderer = TestRenderer.create(screen(false), { createNodeMock }); });
-      layOut(1600);
+      layOut(1908);
       const drawnWidth = () => StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style).width - 12;
       const row = () => renderer!.root.find((node) => typeof node.type === "string" && node.props.horizontal === true);
       expect(drawnWidth()).toBe(380);
@@ -3411,7 +3421,7 @@ describe("Tasks board, desktop", () => {
   it.each([false, true])("keeps sidebar content stable during window resizing (selected=%s)", (selected) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     act(() => { renderer = TestRenderer.create(screen(false)); });
-    layOut(1300);
+    layOut(1600);
     if (selected) act(() => cards()[0]!.props.onSelect(cards()[0]!.props.card));
     const sidebar = () => hostsById("details-sidebar")[0]!;
     const layoutSidebar = (height: number) => sidebar().props.onLayout({ nativeEvent: { layout: { width: 380, height } } });
@@ -3419,12 +3429,12 @@ describe("Tasks board, desktop", () => {
     expect(sidebar().props.dataSet).toMatchObject({ bcnocomposer: "" });
     const content = sidebar().props.children;
     for (let delta = 1; delta <= 50; delta++) {
-      act(() => hostsById("tasks-board-area")[0]!.props.onLayout({ nativeEvent: { layout: { width: 1300 + delta, height: 800 - delta } } }));
+      act(() => hostsById("tasks-board-area")[0]!.props.onLayout({ nativeEvent: { layout: { width: 1600 + delta, height: 800 - delta } } }));
       act(() => layoutSidebar(800 - delta));
       expect(sidebar().props.children).toBe(content);
     }
     // Window resizing still changes lane widths and switches the short-column layout.
-    expect(StyleSheet.flatten(hostsById("lane-surface-running")[0]!.props.style).width).toBe((1350 - 48) / 4);
+    expect(StyleSheet.flatten(hostsById("lane-surface-running")[0]!.props.style).width).toBe((1650 - 56) / 5);
     act(() => layoutSidebar(639));
     expect(sidebar().props.dataSet).toMatchObject({ bcnocomposer: "" });
     expect(hostsById(selected ? "detail-tab-short-scroll" : "details-sidebar-scroll")).toHaveLength(1);
@@ -3462,7 +3472,7 @@ describe("Tasks board, desktop", () => {
     layout(hostsById("sidebar-stats-row")[0]!, 130);
     layout(hostsById("sidebar-stat-count-measure")[0]!, 20);
     const counts = renderer!.root.findByProps({ testID: "sidebar-stats" }).findAllByType(RollingCount).filter((node) => node.props.singleLine);
-    expect(counts).toHaveLength(showArchived ? 5 : 4);
+    expect(counts).toHaveLength(showArchived ? 6 : 5);
     const sizes = counts.map((node) => StyleSheet.flatten(node.props.style).fontSize);
     expect(new Set(sizes).size).toBe(1);
     expect(sizes[0]).toBeLessThan(HOST_FONT.xl);
@@ -3618,7 +3628,7 @@ describe("Tasks board, desktop", () => {
     act(() => groups().findByProps({ accessibilityRole: "tab", accessibilityLabel: "Workspace" }).props.onPress());
     const row = () => groups().findAll((node) => node.props.accessibilityRole === "checkbox" && typeof node.props.onPress === "function")[0]!;
     // The workspace, its project muted after it, and every loaded card in it, including done and archived.
-    const active = (["needs_input", "running", "review", "done", "archived"] as const).reduce((sum, lane) => sum + (data as unknown as { __handle: { lanes: Record<string, { cards: unknown[] }> } }).__handle.lanes[lane]!.cards.length, 0);
+    const active = (["needs_input", "running", "waiting", "review", "done", "archived"] as const).reduce((sum, lane) => sum + (data as unknown as { __handle: { lanes: Record<string, { cards: unknown[] }> } }).__handle.lanes[lane]!.cards.length, 0);
     expect(row().props.accessibilityLabel).toBe(`tasks-board better-paseo ${active}`);
     act(() => row().props.onPress());
     expect(lastBoardParams("host-1").workspaceIds).toEqual(["wks_sample"]);
@@ -3725,12 +3735,13 @@ describe("Tasks board, desktop", () => {
 
   it("keeps a selected card and its floating panel across every lane change", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
-    const lanes = ["needs_input", "running", "review", "done", "archived"] as const;
+    const lanes = ["needs_input", "running", "waiting", "review", "done", "archived"] as const;
     const agent = (lane: typeof lanes[number]) => {
       const updatedAt = new Date().toISOString();
       const base = { id: "moving-selection", title: "Selected task", workspaceId: "ws", updatedAt, lastUserMessageAt: updatedAt };
       if (lane === "needs_input") return makeAgent({ ...base, status: "running", pendingPermissions: [{ id: "p", provider: "claude", name: "Bash", kind: "tool", input: { command: "test" } }] as never });
       if (lane === "running") return makeAgent({ ...base, status: "running" });
+      if (lane === "waiting") return makeAgent({ ...base, status: "idle", backgroundWork: { count: 2 } });
       if (lane === "review") return makeAgent({ ...base, status: "idle", requiresAttention: true, attentionReason: "finished" });
       return makeAgent({ ...base, status: "idle", requiresAttention: false, ...(lane === "archived" ? { archivedAt: updatedAt } : {}) });
     };
@@ -5925,7 +5936,7 @@ describe("Tasks board, desktop", () => {
     act(() => {
       renderer = TestRenderer.create(screen(false, { agent: "codex", sub: "1" }));
     });
-    layOut(1600);
+    layOut(2400);
     expect(hiddenIn("needs_input")).toBeGreaterThan(0);
     for (const lane of LANE_ORDER) {
       const hints = hostsById(`lane-filter-hint-${lane}`);
@@ -6022,7 +6033,7 @@ describe("Tasks board, sorting", () => {
     act(() => {
       renderer = TestRenderer.create(screen(false, { sort: "title-asc" }));
     });
-    layOut(1600);
+    layOut(2400);
     // "Measure the sidebar ring" before "Port the status ring": the default order is the other way round.
     expect(runningOrder()).toEqual(["sample-child-1", "sample-running"]);
     const text = textOf(renderer!.root);
@@ -6078,7 +6089,7 @@ describe("Tasks board, sorting", () => {
     act(() => {
       renderer = TestRenderer.create(screen(false));
     });
-    layOut(1600);
+    layOut(2400);
     expect(runningOrder()).toEqual(["sample-running", "sample-child-1"]);
     expect(textOf(renderer!.root)).toContain("Showing 1");
     const pill = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityState?.expanded === false && textOf(node) === "Sort")[0]!;
@@ -6233,7 +6244,7 @@ describe("Tasks board, lane widths", () => {
     layOut(2000);
     expect(lanesScroll().props).toMatchObject({ scrollEnabled: false, contentContainerStyle: { width: 2000 } });
     layOut(900);
-    expect(lanesScroll().props).toMatchObject({ scrollEnabled: true, contentContainerStyle: { width: 12 * 2 + 8 * 3 + 300 * 4 } });
+    expect(lanesScroll().props).toMatchObject({ scrollEnabled: true, contentContainerStyle: { width: 12 * 2 + 8 * 4 + 300 * 5 } });
   });
 
   it.each(["web", "ios", "android"])("%s: adapts default lanes on a small tablet and keeps the horizontal board", (os) => {
@@ -6244,17 +6255,17 @@ describe("Tasks board, lane widths", () => {
     });
     // A small tablet with the host sidebar open: lanes keep a readable 260 pt, the rest scroll.
     layOut(540);
-    expect(lanesScroll().props).toMatchObject({ scrollEnabled: true, contentContainerStyle: { width: 12 * 2 + 8 * 3 + 260 * 4 } });
+    expect(lanesScroll().props).toMatchObject({ scrollEnabled: true, contentContainerStyle: { width: 12 * 2 + 8 * 4 + 260 * 5 } });
     layOut(480);
     expect(tabs()).toHaveLength(0);
     // No room for the key hints beside the count and the search.
     expect(textOf(renderer!.root)).not.toContain("HLLane");
-    expect(lanesScroll().props).toMatchObject({ scrollEnabled: true, contentContainerStyle: { width: 12 * 2 + 8 * 3 + 260 * 4 } });
+    expect(lanesScroll().props).toMatchObject({ scrollEnabled: true, contentContainerStyle: { width: 12 * 2 + 8 * 4 + 260 * 5 } });
     // Below the two-lane threshold: keep the 260 pt default and scroll.
     layOut(400);
     expect(tabs()).toHaveLength(0);
     expect(cards()[0]!.props.compact).toBe(false);
-    expect(lanesScroll().props).toMatchObject({ scrollEnabled: true, contentContainerStyle: { width: 12 * 2 + 8 * 3 + 260 * 4 } });
+    expect(lanesScroll().props).toMatchObject({ scrollEnabled: true, contentContainerStyle: { width: 12 * 2 + 8 * 4 + 260 * 5 } });
     layOut(1600);
     expect(tabs()).toHaveLength(0);
     expect(textOf(renderer!.root).includes("HLLane")).toBe(os === "web");
@@ -6276,7 +6287,7 @@ describe("Tasks board, lane widths", () => {
         await act(async () => menuOption(label).props.onPress());
       }
       await panelLag();
-      expect(lanesScroll().props.contentContainerStyle.width).toBe(48 + 4 * width);
+      expect(lanesScroll().props.contentContainerStyle.width).toBe(56 + 5 * width);
       expect(deviceTasksStore().snapshot().values?.laneWidth).toBe(value);
       expect(host.save).not.toHaveBeenCalled();
     }
@@ -6286,11 +6297,11 @@ describe("Tasks board, lane widths", () => {
     act(() => {
       renderer = TestRenderer.create(screen(false));
     });
-    layOut(1300);
+    layOut(1600);
     const button = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityLabel).startsWith("Lanes · "))[0]!;
     expect(textOf(button())).toBe("");
     expect(button().findByType(LaneWidthMark).props.laneWidth).toBe("default");
-    expect(lanesScroll().props).toMatchObject({ scrollEnabled: false, contentContainerStyle: { width: 1300 } });
+    expect(lanesScroll().props).toMatchObject({ scrollEnabled: false, contentContainerStyle: { width: 1600 } });
     act(() => button().props.onPress());
     const menu = renderer!.root.find((node) => node.props.testID === "lane-width-menu");
     const items = menu.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem"));
@@ -6301,8 +6312,8 @@ describe("Tasks board, lane widths", () => {
     expect(textOf(button())).toBe("");
     expect(button().findByType(LaneWidthMark).props.laneWidth).toBe("wide");
     expect(button().props.accessibilityLabel).toBe("Lanes · Wide");
-    // 1300 fits four lanes at 300 but not at 340: the row scrolls at the wide width.
-    expect(lanesScroll().props).toMatchObject({ scrollEnabled: true, contentContainerStyle: { width: 12 * 2 + 8 * 3 + 340 * 4 } });
+    // 1600 fits five lanes at 300 but not at 340: the row scrolls at the wide width.
+    expect(lanesScroll().props).toMatchObject({ scrollEnabled: true, contentContainerStyle: { width: 12 * 2 + 8 * 4 + 340 * 5 } });
     expect(host.save).not.toHaveBeenCalled();
     expect(deviceTasksStore().snapshot().values).toMatchObject({ laneWidth: "wide" });
   });
@@ -7305,7 +7316,7 @@ describe("Tasks board, tablet filters", () => {
     }));
     handle.refresh.mockClear();
     act(() => { renderer = TestRenderer.create(screen(false, empty ? { agent: "no-such-provider" } : {})); });
-    layOut(1600);
+    layOut(2400);
     await act(async () => {});
     for (const id of ["needs_input", "done"]) {
       const list = () => hostsById(`lane-${id}`)[0]!.find((node) => (node.type as unknown) === "FlatList");
@@ -7906,7 +7917,7 @@ describe("Tasks board, host theme", () => {
     const views = renderer!.root.findAll((node) => (node.type as unknown) === "View");
     expect(style(views[0]!).backgroundColor).toBe(colors.surface0);
     const panels = LANE_ORDER.flatMap((id) => hostsById(`lane-surface-${id}`));
-    expect(panels).toHaveLength(4);
+    expect(panels).toHaveLength(5);
     for (const lane of panels) {
       expect(style(lane)).toMatchObject({ backgroundColor: panel, borderRadius: 5 });
       expect(style(lane).borderWidth).toBeUndefined();
@@ -8063,7 +8074,7 @@ describe("Tasks board, the 1 s clock", () => {
       renderer = TestRenderer.create(screen(compact));
     });
     if (compact) act(() => pressable("Running 2").props.onPress());
-    else layOut(1600);
+    else layOut(2400);
     const before = timerTexts();
     expect(before["sample-running"]).toBe("12m 30s");
     const rows = host.rowRenders;
@@ -8540,12 +8551,15 @@ describe("Tasks board, phone", () => {
     const pager = () => renderer!.root.find((node) => (node.type as unknown) === "ScrollView" && node.props.testID === "phone-lane-pager");
     expect(pager().props).toMatchObject({ horizontal: true, pagingEnabled: true, scrollEnabled: true });
     act(() => pager().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 600 } } }));
-    const mounted = () => ["needs_input", "running", "review", "done"].filter((id) => renderer!.root.findByProps({ testID: `phone-lane-${id}` }).findAll((node) => (node.type as unknown) === "FlatList").length > 0);
+    const mounted = () => ["needs_input", "running", "waiting", "review", "done"].filter((id) => renderer!.root.findByProps({ testID: `phone-lane-${id}` }).findAll((node) => (node.type as unknown) === "FlatList").length > 0);
     expect(mounted()).toEqual(["needs_input", "running"]);
-    // A swipe that comes to rest two pages on picks Review.
+    // A swipe that comes to rest two pages on picks Waiting.
     act(() => pager().props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 780, y: 0 } } }));
+    expect(pressable("Waiting 0").props.accessibilityState).toEqual({ selected: true });
+    expect(mounted()).toEqual(["running", "waiting", "review"]);
+    act(() => pager().props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 1170, y: 0 } } }));
     expect(pressable("Review 2").props.accessibilityState).toEqual({ selected: true });
-    expect(mounted()).toEqual(["running", "review", "done"]);
+    expect(mounted()).toEqual(["waiting", "review", "done"]);
     // A release right on a page has no momentum; it settles too. Off a page it waits.
     act(() => pager().props.onScrollEndDrag({ nativeEvent: { contentOffset: { x: 500, y: 0 } } }));
     expect(pressable("Review 2").props.accessibilityState).toEqual({ selected: true });
@@ -8593,7 +8607,7 @@ describe("Tasks board, phone", () => {
     // A tab two lanes away is not mounted beside it: it jumps once the board draws it.
     scrollTo.mockClear();
     act(() => hostsById("phone-stat-done")[0]!.props.onPress());
-    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ x: 390 * 3, y: 0, animated: false });
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ x: 390 * 4, y: 0, animated: false });
     expect(pager().props.contentOffset).toEqual(initialOffset);
   });
 
@@ -8607,21 +8621,21 @@ describe("Tasks board, phone", () => {
     const pager = () => hostsById("phone-lane-pager")[0]!;
     const layout = (width: number, height = 600) => act(() => pager().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height } } }));
     const initialOffset = pager().props.contentOffset;
-    expect(initialOffset).toEqual({ x: 390 * 3, y: 0 });
+    expect(initialOffset).toEqual({ x: 390 * 4, y: 0 });
     expect(scrollTo).not.toHaveBeenCalled();
     layout(360);
-    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ x: 360 * 3, y: 0, animated: false });
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ x: 360 * 4, y: 0, animated: false });
     expect(pager().props.contentOffset).toEqual(initialOffset);
     scrollTo.mockClear();
     layout(360, 590);
     expect(scrollTo).not.toHaveBeenCalled();
     // The native swipe is already at its destination; state must not send it another command.
-    act(() => pager().props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 360 * 2, y: 0 } } }));
+    act(() => pager().props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 360 * 3, y: 0 } } }));
     expect(pressable("Review 2").props.accessibilityState).toEqual({ selected: true });
     expect(scrollTo).not.toHaveBeenCalled();
     expect(pager().props.contentOffset).toEqual(initialOffset);
     layout(844, 390);
-    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ x: 844 * 2, y: 0, animated: false });
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ x: 844 * 3, y: 0, animated: false });
     expect(pager().props.contentOffset).toEqual(initialOffset);
   });
 
@@ -8708,7 +8722,7 @@ describe("Tasks board, phone", () => {
     overflow("running");
     expect(bottom("running").props.accessibilityLabel).toBe("Scroll to bottom");
     // Done has more pages (the sample handle's `hasMore`): its end is the loaded cards' end.
-    act(() => pager().props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 390 * 3, y: 0 } } }));
+    act(() => pager().props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 390 * 4, y: 0 } } }));
     overflow("done");
     expect(bottom("done").props.accessibilityLabel).toBe("Scroll to the end of loaded tasks");
     const loadMore = (data as unknown as { __handle: { loadMoreDone: ReturnType<typeof vi.fn> } }).__handle.loadMoreDone;
@@ -8952,11 +8966,11 @@ describe("Tasks board, phone", () => {
       renderer = TestRenderer.create(screen(true));
     });
     const cell = (label: string) => pressable(label);
-    expect(textOf(cell("Waiting 1"))).toMatch(/Waiting\s*1/);
-    expect(cell("Waiting 1").props.accessibilityState).toEqual({ selected: true });
+    expect(textOf(cell("Needs input 1"))).toMatch(/Needs input\s*1/);
+    expect(cell("Needs input 1").props.accessibilityState).toEqual({ selected: true });
     act(() => cell("Running 2").props.onPress());
     expect(cell("Running 2").props.accessibilityState).toEqual({ selected: true });
-    expect(cell("Waiting 1").props.accessibilityState).toEqual({ selected: false });
+    expect(cell("Needs input 1").props.accessibilityState).toEqual({ selected: false });
     expect(StyleSheet.flatten(cell("Running 2").props.style)).toMatchObject({ borderRadius: 8, minHeight: 36 });
   });
 
@@ -9570,7 +9584,7 @@ describe("Tasks board, phone", () => {
   });
 
   // The phone wraps the board's callbacks to swallow taps after a swipe; it once dropped the title control.
-  it.each(["needs_input", "running", "review", "done", "archived"] as const)("keeps a card in place until its complete generated title is displayed (%s)", async (lane) => {
+  it.each(["needs_input", "running", "waiting", "review", "done", "archived"] as const)("keeps a card in place until its complete generated title is displayed (%s)", async (lane) => {
     const titleUpdates = await import("../../client/tasks/actions/title-update");
     let answer!: (state: { state: "done"; title: string }) => void;
     const control = titleUpdates.createTitleUpdateControl(() => new Promise((resolve) => { answer = resolve; }));
@@ -9731,7 +9745,7 @@ describe("Tasks board, phone lane swipe and the host's pans", () => {
     act(() => {
       renderer = TestRenderer.create(screen(true), { createNodeMock: () => ({ __internalInstanceHandle: fiber }) });
     });
-    // Waiting: the first lane registers nothing.
+    // Needs input: the first lane registers nothing.
     expect(record.registerScrollOffset).not.toHaveBeenCalled();
     act(() => pressable("Running 2").props.onPress());
     expect(record.registerScrollOffset).toHaveBeenCalledTimes(1);
@@ -9739,7 +9753,7 @@ describe("Tasks board, phone lane swipe and the host's pans", () => {
     expect(offset).toBeGreaterThan(1);
     act(() => pressable("Review 2").props.onPress());
     expect(record.registerScrollOffset).toHaveBeenCalledTimes(1);
-    act(() => pressable("Waiting 1").props.onPress());
+    act(() => pressable("Needs input 1").props.onPress());
     expect(record.unregisterScrollOffset).toHaveBeenCalledWith(id);
     act(() => pressable("Running 2").props.onPress());
     act(() => renderer!.unmount());
@@ -9766,7 +9780,7 @@ describe("Tasks board, phone lane swipe and the host's pans", () => {
     act(() => pressable("Running 2").props.onPress());
     act(() => area.props.onPointerDown(touch(100, 300)));
     act(() => area.props.onPointerUp(touch(180, 304)));
-    expect(pressable("Waiting 1").props.accessibilityState).toEqual({ selected: true });
+    expect(pressable("Needs input 1").props.accessibilityState).toEqual({ selected: true });
   });
 });
 
@@ -10592,7 +10606,7 @@ describe("Tasks sidebar entry", () => {
     sidebarSupport.enabled = true;
     mountEntry(null);
     await act(async () => deviceTasksStore().update({ showArchived: true }));
-    for (const id of ["open", "subtasks", "needs_input", "running", "review", "done", "archived"]) {
+    for (const id of ["open", "subtasks", "needs_input", "running", "waiting", "review", "done", "archived"]) {
       const style = StyleSheet.flatten(hostsById(`sidebar-overview-${id}`)[0]!.props.style);
       expect(style).toMatchObject({ outlineColor: taskTokens(theme).foregroundMuted, outlineWidth: 1, outlineOffset: 1 });
       expect(style.outlineStyle).toBeUndefined();
@@ -10718,7 +10732,7 @@ describe("Tasks sidebar entry", () => {
     // Two 300 pt lanes, their gap and two 12 pt edges. Scroll by one lane plus its gap.
     layOut(632);
     act(() => lanesScroll().props.onScroll({ nativeEvent: { contentOffset: { x: 308 } } }));
-    expect(press("open")).toEqual(["running", "review"]);
+    expect(press("open")).toEqual(["running", "waiting"]);
   });
 
   it("keeps host navigation to close the compact sidebar over an open board", () => {
@@ -11153,14 +11167,14 @@ describe("Tasks board, new tasks", () => {
 
   it.each(["ios", "web"])("%s marks the tab of a lane not shown, and outlines the new card once its lane is", async (os) => {
     const { push, announce } = await mount(true, os);
-    act(() => hostsById("phone-stat-review")[0]!.props.onPress());
+    act(() => hostsById("phone-stat-waiting")[0]!.props.onPress());
     await push(running("fresh", new Date().toISOString()));
     // Not at once: a card the user looks at is reported on screen a few frames after it came.
     expect(hostsById("phone-new-dot-running")).toHaveLength(0);
     await announce();
     expect(hostsById("phone-new-dot-running")).toHaveLength(1);
-    expect(hostsById("phone-new-dot-review")).toHaveLength(0);
-    expect(hostsById("phone-new-pill-review").length).toBe(0);
+    expect(hostsById("phone-new-dot-waiting")).toHaveLength(0);
+    expect(hostsById("phone-new-pill-waiting").length).toBe(0);
     if (os !== "web") {
       // The page beside the one shown sees its cards, but nobody looks at it.
       onScreen("running", ["a", "b", "fresh"]);
@@ -11229,6 +11243,10 @@ describe("Tasks board, new tasks", () => {
     onScreen("running", ["b", "fresh"]);
     expect(outlined("fresh")).toBe(true);
     expect(pill()).toHaveLength(0);
+  });
+
+  it("uses a muted outline for a new waiting card", () => {
+    expect(laneHue(theme, "waiting")).toBe(taskTokens(theme).foregroundMuted);
   });
 
   it("outlines a new card seen as it comes in once its entrance settles, and offers no pill for it", async () => {

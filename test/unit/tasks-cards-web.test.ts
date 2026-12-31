@@ -189,7 +189,7 @@ it("lifts the sidebar overview like a task card while its controls hover indepen
   const { card, borderStrong } = taskTokens(THEME);
   const renderer = await render(React.createElement(SidebarOverview, {
     theme: THEME, language: "en", compact: false, hideSubtasks: false,
-    counts: { needs_input: 0, running: 3, review: 1, done: 12, archived: 68 }, onOpen: vi.fn(), onToggle: vi.fn(),
+    counts: { needs_input: 0, running: 3, waiting: 2, review: 1, done: 12, archived: 68 }, onOpen: vi.fn(), onToggle: vi.fn(),
   }));
   const host = (id: string) => renderer.root.find((node) => typeof node.type === "string" && node.props.testID === id);
   const style = () => host("sidebar-overview").props.style;
@@ -210,7 +210,7 @@ it("draws the sidebar subtask toggle as the board's icon switch with badge and h
   const onToggle = vi.fn();
   const renderer = await render(React.createElement(SidebarOverview, {
     theme: THEME, language: "zh", compact: false, hideSubtasks: false, hiddenSubtasks: 78,
-    counts: { needs_input: 1, running: 6, review: 76, done: 17, archived: 58 }, onOpen: vi.fn(), onToggle,
+    counts: { needs_input: 1, running: 6, waiting: 2, review: 76, done: 17, archived: 58 }, onOpen: vi.fn(), onToggle,
   }));
   const host = (id: string) => renderer.root.find((node) => typeof node.type === "string" && node.props.testID === id);
   const icon = () => host("sidebar-overview-subtasks").find((node) => String(node.type) === "Icon").props.name;
@@ -223,7 +223,7 @@ it("draws the sidebar subtask toggle as the board's icon switch with badge and h
   await act(async () => {
     renderer.update(React.createElement(SidebarOverview, {
       theme: THEME, language: "zh", compact: false, hideSubtasks: true, hiddenSubtasks: 78,
-      counts: { needs_input: 1, running: 6, review: 76, done: 17, archived: 58 }, onOpen: vi.fn(), onToggle,
+      counts: { needs_input: 1, running: 6, waiting: 2, review: 76, done: 17, archived: 58 }, onOpen: vi.fn(), onToggle,
     }));
   });
   expect(icon()).toBe("ListTree");
@@ -1541,9 +1541,9 @@ describe("TaskCardView hover hints", () => {
       await act(async () => renderer.update(React.createElement(TaskCardView, separate)));
       expect(texts(root.find((node) => typeof node.type === "string" && node.props.testID === "pill-thinking"))).toEqual(["Medium"]);
       expect(await show("thinking", { left: 112, top: 140, width: 40, height: 20 })).toBe("思考强度：Medium");
-      const waiting = { ...separate.card, waitingOnSubtasks: true, waitingOn: 2, stoppable: false };
+      const waiting = { ...separate.card, lane: "waiting", status: "waiting", waitingOnSubtasks: true, waitingOn: 2, stoppable: false } as const;
       await act(async () => renderer.update(React.createElement(TaskCardView, { ...separate, card: waiting })));
-      expect(await show("status", { left: 112, top: 80, width: 16, height: 20 })).toBe("状态：运行中\n等待 2 项完成");
+      expect(await show("status", { left: 112, top: 80, width: 16, height: 20 })).toBe("状态：等待中\n2 个子智能体");
       await act(async () => renderer.unmount());
       expect(listeners.size).toBe(0);
     } finally {

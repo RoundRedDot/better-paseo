@@ -241,6 +241,14 @@ export const StatusIcon = memo(function StatusIcon(props: StatusIconProps) {
     );
   }
 
+  if (props.kind === "waiting") {
+    return (
+      <View style={box} testID="status-waiting" {...a11y}>
+        <Icon name="Hourglass" size={size} color={tokens.foregroundMuted} />
+      </View>
+    );
+  }
+
   if (props.kind === "needs_input") {
     // A deliberate deviation from the host (the user's call): not the filled
     // CircleAlert but a hollow amber ring, empty in the middle, no "!". It is

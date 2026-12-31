@@ -204,7 +204,7 @@ it("applies an ended wait at once even while a read of the same task is held", a
     const fake = createFakePaseo({ agents: [unread], workspaces: [workspace()] });
     const mounted = await mountTasks(fake);
     try {
-      expect(mounted.current.byId.get("held")).toMatchObject({ lane: "running", waitingOn: 1 });
+      expect(mounted.current.byId.get("held")).toMatchObject({ lane: "waiting", waitingOn: 1 });
       // A read elsewhere: held for the archive that may follow.
       await act(async () => { fake.pushAgentSnapshot(read as never); await Promise.resolve(); });
       // The same moment, the work it waited on ends: a different state, applied now.
@@ -221,7 +221,31 @@ it("applies an ended wait at once even while a read of the same task is held", a
   }
 });
 
-it("keeps an idle agent the daemon counts as waiting in the running lane, without a Stop of its own", async () => {
+it("splits 60 idle waits from turns and human requests without per-agent reads", async () => {
+  const agents = Array.from({ length: 60 }, (_, i) => ({
+    ...activeAgent(`idle-${i}`, { updatedAt: recentIso((60 - i) * 1000), provider: i % 2 ? "claude" : "codex" }),
+    backgroundWork: { count: 4, runningCount: 1 },
+  }));
+  const turn = { ...activeAgent("turn", { activeTurn: { turnId: "t", startedAt: null } }), waitingOn: 2 };
+  const busy = { ...activeAgent("busy", { status: "running" }), waitingOn: 2 };
+  const input = { ...activeAgent("input", { status: "running", pendingPermissions: [claudeExitPlanRequest()] as never }), waitingOn: 2 };
+  const idleInput = { ...activeAgent("idle-input", { pendingPermissions: [claudeExitPlanRequest()] as never }), waitingOn: 2 };
+  const fake = createFakePaseo({ agents: [...agents, turn, busy, input, idleInput], workspaces: [workspace()] });
+  const mounted = await mountTasks(fake, "24h", false);
+  try {
+    expect(mounted.current.counts).toMatchObject({ waiting: 60, needsInput: 2, running: 2 });
+    expect(mounted.current.byId.get("idle-input")).toMatchObject({ lane: "needs_input", permission: { kind: "plan" } });
+    expect(mounted.current.lanes.waiting.cards.map((card) => card.id)).toEqual(agents.map((agent) => agent.id));
+    expect(filterLanes(mounted.current.lanes, { ...EMPTY_FILTERS, providers: ["claude"] }).waiting.cards).toHaveLength(30);
+    expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toEqual([]);
+    await act(async () => { fake.pushAgentSnapshot({ ...agents[0]!, status: "running", updatedAt: recentIso(0) }); });
+    expect(mounted.current.counts).toMatchObject({ waiting: 59, needsInput: 2, running: 3 });
+  } finally {
+    mounted.unmount();
+  }
+});
+
+it("keeps an idle agent the daemon counts as waiting in the waiting lane, without a Stop of its own", async () => {
   const waiting = { ...activeAgent("waiting"), waitingOn: 3, backgroundWork: { count: 5, runningCount: 2 } };
   const unread = { ...activeAgent("unread", { requiresAttention: true, attentionReason: "finished" }), waitingOn: 1 };
   const agents = [
@@ -239,15 +263,16 @@ it("keeps an idle agent the daemon counts as waiting in the running lane, withou
   try {
     const card = (id: string) => mounted.current.byId.get(id)!;
     // Paseo's own `waiting` bucket: the work it waits on wakes it again, so the task is not done.
-    expect(card("waiting")).toMatchObject({ waitingOn: 3, lane: "running", status: "running", waitingOnSubtasks: true, readable: false, stoppable: false });
-    expect(card("split")).toMatchObject({ waitingOn: 2, lane: "running" });
+    expect(card("waiting")).toMatchObject({ waitingOn: 3, lane: "waiting", status: "waiting", waitingOnSubtasks: true, readable: false, stoppable: false });
+    expect(card("split")).toMatchObject({ waitingOn: 2, lane: "waiting", backgroundCount: 2 });
     expect(card("heartbeat").waitingOn).toBeUndefined();
     expect(card("heartbeat").lane).toBe("done");
-    expect(card("legacy")).toMatchObject({ waitingOn: 4, lane: "running" });
-    expect(card("stored")).toMatchObject({ waitingOn: 1, closed: true, stoppable: false, lane: "running" });
+    expect(card("legacy")).toMatchObject({ waitingOn: 4, lane: "waiting", backgroundCount: 4 });
+    expect(card("stored")).toMatchObject({ waitingOn: 1, closed: true, stoppable: false, lane: "waiting" });
     expect(card("active").waitingOn).toBeUndefined();
+    expect(card("active").lane).toBe("running");
     // Finished and unread, yet still waiting: the waiting outranks the unread, as in Paseo's sidebar.
-    expect(card("unread")).toMatchObject({ waitingOn: 1, lane: "running", status: "running", readable: false, waitingOnSubtasks: true });
+    expect(card("unread")).toMatchObject({ waitingOn: 1, lane: "waiting", status: "waiting", readable: false, waitingOnSubtasks: true });
     // A failure needs a person first.
     expect(card("failed")).toMatchObject({ lane: "review", status: "failed" });
     // A count can change without the timestamp or lifecycle changing.
@@ -312,13 +337,14 @@ it("shows unparented dispatched workers without linking their requester or expos
   let sidebar!: Renderer;
   await act(async () => { sidebar = TestRenderer.create(React.createElement(Sidebar)); });
   try {
-    await vi.waitFor(() => expect(mounted.current.lanes.running.cards.map(({ id }) => id).sort()).toEqual(["parent", "worker"]));
+    await vi.waitFor(() => expect(mounted.current.lanes.waiting.cards.map(({ id }) => id)).toEqual(["parent"]));
+    expect(mounted.current.lanes.running.cards.map(({ id }) => id)).toEqual(["worker"]);
     expect(mounted.current.workspaces.map(({ id }) => id)).toContain("ws-bg");
     expect(mounted.current.workspaces.map(({ id }) => id)).not.toContain("helper-only");
     expect(mounted.current.labels.map(({ name }) => name)).toContain("dispatch");
     expect(mounted.current.labels.map(({ name }) => name)).not.toContain("internal");
     expect(filterLanes(mounted.current.lanes, { ...EMPTY_FILTERS, workspaceIds: ["ws-bg"] }).running.cards.map(({ id }) => id)).toEqual(["worker"]);
-    expect(counts.running).toBe(2);
+    expect(counts).toMatchObject({ running: 1, waiting: 1 });
     expect(mounted.current.byId.get("worker")).toMatchObject({ parent: null, location: { workspaceId: "ws-bg" } });
     expect(mounted.current.byId.get("requester")).toMatchObject({ lane: "review", children: [] });
     expect(mounted.current.byId.get("parent")?.children.map(({ id }) => id)).toEqual(["linked"]);
@@ -326,7 +352,7 @@ it("shows unparented dispatched workers without linking their requester or expos
       fake.upsertAgent(activeAgent("worker", { status: "idle", workspaceId: "ws-bg", background: true, labels, updatedAt: recentIso(0), requiresAttention: true, attentionReason: "finished" }));
     });
     expect(filterLanes(mounted.current.lanes, { ...EMPTY_FILTERS, workspaceIds: ["ws-bg"] }).review.cards.map(({ id }) => id)).toEqual(["worker"]);
-    expect(counts).toMatchObject({ running: 1, review: 2 });
+    expect(counts).toMatchObject({ running: 0, waiting: 1, review: 2 });
     await act(async () => {
       fake.upsertAgent({ ...linked, labels, updatedAt: recentIso(0) });
     });
@@ -1026,7 +1052,7 @@ describe("Tasks data store refresh", () => {
       const mounted = await mountTasks(fake, "24h");
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
-        expect(mounted.current.byId.get("waiting")?.lane).toBe("running");
+        expect(mounted.current.byId.get("waiting")?.lane).toBe("waiting");
         // An older copy: a read by id, which fails.
         fake.failRefreshes(new Error("connection lost"));
         await act(async () => {
@@ -1046,7 +1072,7 @@ describe("Tasks data store refresh", () => {
         });
         expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBe(reads);
         expect(mounted.current.error).toBeNull();
-        expect(mounted.current.byId.get("waiting")?.lane).toBe("running");
+        expect(mounted.current.byId.get("waiting")?.lane).toBe("waiting");
       } finally {
         fake.failRefreshes(null);
         vi.useRealTimers();
@@ -2401,7 +2427,7 @@ describe("Tasks data store", () => {
     }
   });
 
-  it("keeps waiting and failed child tasks visible when hiding other subtasks, folding running ones into a listed parent", () => {
+  it("keeps input and failed child tasks visible when hiding other subtasks, folding running and waiting ones into a listed parent", () => {
     const samples = new Map(sampleCards().map((card) => [card.id, card]));
     const parentId = "orchestrator-parent";
     const child = (id: string, sampleId: string): TaskCard => ({
@@ -2411,6 +2437,7 @@ describe("Tasks data store", () => {
     });
     const children = [
       child("child-running", "sample-child-1"),
+      { ...child("child-waiting", "sample-child-1"), lane: "waiting" as const, status: "waiting" as const, waitingOnSubtasks: true },
       child("child-needs-input", "sample-input"),
       child("child-failed", "sample-failed"),
       child("child-unread", "sample-unread"),
@@ -2441,6 +2468,7 @@ describe("Tasks data store", () => {
     const hidden = filterLanes(lanes, filters);
     expect(hidden.needs_input.cards.map((card) => card.id)).toEqual(["child-needs-input"]);
     expect(hidden.running.cards.map((card) => card.id)).toEqual([]);
+    expect(hidden.waiting.cards).toEqual([]);
     expect(hidden.review.cards.map((card) => card.id)).toEqual(["child-failed"]);
     expect(hidden.done.cards.map((card) => card.id)).toEqual([parentId]);
     expect(hidden.done.cards[0]?.children.map((childCard) => childCard.id)).toEqual(children.map((card) => card.id));
@@ -2450,19 +2478,36 @@ describe("Tasks data store", () => {
       expect(visible[id].cards.map((card) => card.id)).toEqual(lanes[id].cards.map((card) => card.id));
     }
 
-    // A parent waiting on its subtasks sits in the running lane and shows the running one as a row.
-    const waiting: TaskCard = { ...parent, lane: "running", status: "running", waitingOnSubtasks: true, provider: "parent-only" };
+    // Both running and waiting children fold into a listed waiting parent.
+    const waiting: TaskCard = { ...parent, lane: "waiting", status: "waiting", waitingOnSubtasks: true, provider: "parent-only" };
     const waitingLanes = Object.fromEntries(LANE_ORDER.map((id) => [id, {
       ...lanes[id],
       cards: [waiting, ...children].filter((card) => card.lane === id),
     }])) as Record<LaneId, LaneModel>;
     const folded = filterLanes(waitingLanes, filters);
-    expect(folded.running.cards.map((card) => card.id)).toEqual([parentId]);
+    expect(folded.waiting.cards.map((card) => card.id)).toEqual([parentId]);
+    expect(folded.running.cards).toEqual([]);
     expect(folded.needs_input.cards.map((card) => card.id)).toEqual(["child-needs-input"]);
     expect(folded.review.cards.map((card) => card.id)).toEqual(["child-failed"]);
     // With the parent filtered out, the running subtask has no row to stand in for it.
     expect(filterLanes(waitingLanes, { ...filters, providers: [children[0]!.provider] }).running.cards.map((card) => card.id))
       .toEqual(["child-running"]);
+    expect(filterLanes(waitingLanes, { ...filters, providers: [children[1]!.provider] }).waiting.cards.map((card) => card.id))
+      .toEqual(["child-waiting"]);
+    const missing = { ...waitingLanes, waiting: { ...waitingLanes.waiting, cards: [children[1]!] } };
+    expect(filterLanes(missing, filters).waiting.cards).toEqual([children[1]]);
+    const detached = { ...children[1]!, parent: { ...children[1]!.parent!, detached: true as const } };
+    const detachedLanes = { ...waitingLanes, waiting: { ...waitingLanes.waiting, cards: [waiting, detached] } };
+    expect(filterLanes(detachedLanes, filters).waiting.cards).toEqual([waiting, detached]);
+
+    // The parent's update age and child list length can hold while its worker count changes.
+    const scope = { filters: { ...filters, providers: ["unmatched"] } };
+    const { counts } = summarizeCountLanes(waitingLanes, true, scope);
+    const fewer = { ...waiting, children: waiting.children.map((row) =>
+      row.id === "child-running" ? { ...row, status: "done" as const } : row) };
+    const changed = { ...waitingLanes, waiting: { ...waitingLanes.waiting, cards: [fewer, children[1]!] } };
+    const updated = summarizeCountLanes(changed, true, scope, counts);
+    expect(updated.counts.hidden?.find((card) => card.id === parentId)?.children[0]?.status).toBe("done");
 
     // A parent waiting for input lists its running subtasks: they fold into it, and the waiting
     // subtask beside it in the same lane does too. The failed one, a lane away, keeps its card.
@@ -2474,6 +2519,7 @@ describe("Tasks data store", () => {
     const askingFolded = filterLanes(askingLanes, filters);
     expect(askingFolded.needs_input.cards.map((card) => card.id)).toEqual([parentId]);
     expect(askingFolded.running.cards.map((card) => card.id)).toEqual([]);
+    expect(askingFolded.waiting.cards).toEqual([]);
     expect(askingFolded.review.cards.map((card) => card.id)).toEqual(["child-failed"]);
     // A parent whose card does not list the subtask has no row to stand in for it.
     const unlisted = Object.fromEntries(LANE_ORDER.map((id) => [id, {
@@ -2481,6 +2527,7 @@ describe("Tasks data store", () => {
       cards: askingLanes[id].cards.map((card) => card.id === parentId ? { ...card, children: [] } : card),
     }])) as Record<LaneId, LaneModel>;
     expect(filterLanes(unlisted, filters).running.cards.map((card) => card.id)).toEqual(["child-running"]);
+    expect(filterLanes(unlisted, filters).waiting.cards.map((card) => card.id)).toEqual(["child-waiting"]);
   });
 
   it("folds archived detached children only when their archived parent is visible", () => {
@@ -5819,7 +5866,7 @@ describe("Tasks data store", () => {
       }
     };
 
-    it("counts a read task that waits on work as running, though no other list of the sidebar carries it", async () => {
+    it("counts a read task that waits on work, though no other list of the sidebar carries it", async () => {
       // Read, settled before every other agent there, and waiting: on neither the status nor the attention list.
       const waiting = { ...activeAgent("waiting", { status: "idle", updatedAt: recentIso(5 * 86_400_000) }), waitingOn: 1 };
       const fake = createFakePaseo({
@@ -5829,13 +5876,13 @@ describe("Tasks data store", () => {
       const counts = await mountCounts(fake, true);
       try {
         await settle();
-        expect(counts.current).toMatchObject({ running: 1, review: 0 });
+        expect(counts.current).toMatchObject({ running: 0, waiting: 1, review: 0 });
         // Its first page already reaches the settled agents that do not wait: no later page is read.
         expect(waitingCalls(fake)).toHaveLength(1);
         // The wait ends without a turn: the waiting list's own update says so.
         await act(async () => { const ended = { ...waiting, waitingOn: 0 }; fake.upsertAgent(ended); });
         await settle();
-        expect(counts.current).toMatchObject({ running: 0, review: 0 });
+        expect(counts.current).toMatchObject({ running: 0, waiting: 0, review: 0 });
       } finally {
         counts.unmount();
       }
@@ -5850,10 +5897,10 @@ describe("Tasks data store", () => {
         await settle();
         // Paseo counts no background agent in a workspace's waitingOn.
         expect((fake.workspace("ws") as { waitingOn?: number }).waitingOn ?? 0).toBe(0);
-        expect(counts.current.running).toBe(1);
+        expect(counts.current.waiting).toBe(1);
         await act(async () => { const ended = { ...child, waitingOn: 0, updatedAt: recentIso(1_000) }; fake.upsertAgent(ended); });
         await settle();
-        expect(counts.current.running).toBe(0);
+        expect(counts.current.waiting).toBe(0);
       } finally {
         counts.unmount();
       }
@@ -5865,12 +5912,12 @@ describe("Tasks data store", () => {
       const counts = await mountCounts(fake);
       try {
         await settle();
-        expect(counts.current.running).toBe(1);
+        expect(counts.current.waiting).toBe(1);
         // The daemon sends a running snapshot older than the one applied: an upsert to the status list, a remove to the waiting list, in one go.
         const older = { ...waiting, status: "running" as const, updatedAt: recentIso(60_000), waitingOn: 0 };
         await act(async () => { fake.pushAgentSnapshot(older as never); });
         await settle();
-        expect(counts.current.running).toBe(1);
+        expect(counts.current.waiting).toBe(1);
         expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeGreaterThan(0);
       } finally {
         counts.unmount();
@@ -5884,12 +5931,12 @@ describe("Tasks data store", () => {
       const counts = await mountCounts(fake);
       try {
         await settle();
-        expect(counts.current.running).toBe(2);
+        expect(counts.current).toMatchObject({ running: 1, waiting: 1 });
         // An idle snapshot older than the running one: a remove to the status list, an upsert to the waiting list.
         const older = { ...running, status: "idle" as const, updatedAt: recentIso(60_000) };
         await act(async () => { fake.pushAgentSnapshot(older as never); });
         await settle();
-        expect(counts.current.running).toBe(2);
+        expect(counts.current).toMatchObject({ running: 1, waiting: 1 });
       } finally {
         counts.unmount();
       }
@@ -5948,7 +5995,7 @@ describe("Tasks data store", () => {
       const board = await mountTasks(fake);
       try {
         await settle();
-        expect(board.current.byId.get("a")?.lane).toBe("running");
+        expect(board.current.byId.get("a")?.lane).toBe("waiting");
         const ended = { ...waiting, waitingOn: 0, updatedAt: recentIso(30_000) };
         await act(async () => { fake.upsertAgent(ended); });
         await settle();
@@ -6002,7 +6049,7 @@ describe("Tasks data store", () => {
         await act(async () => { fake.upsertAgent(changed); });
         release();
         await settle();
-        expect(counts.current).toMatchObject({ ready: true, running: change === "ends" ? 0 : 1 });
+        expect(counts.current).toMatchObject({ ready: true, running: 0, waiting: change === "ends" ? 0 : 1 });
       } finally {
         release();
         counts.unmount();
@@ -6020,7 +6067,7 @@ describe("Tasks data store", () => {
         await act(async () => { fake.pushAgentSnapshot({ ...waiting[0]!, waitingOn: 0, updatedAt: recentIso(120_000) } as never); });
         release();
         await settle();
-        expect(counts.current).toMatchObject({ ready: true, running: 201 });
+        expect(counts.current).toMatchObject({ ready: true, running: 0, waiting: 201 });
         expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeLessThanOrEqual(1);
       } finally {
         release();
@@ -6028,17 +6075,17 @@ describe("Tasks data store", () => {
       }
     });
 
-    it("keeps a task whose wait ended out of running when an older waiting copy of it comes after the waiting list's snapshot", async () => {
+    it("keeps a task whose wait ended out of Waiting when an older waiting copy of it comes after the waiting list's snapshot", async () => {
       // Its wait ended before the sidebar opened: the waiting list's snapshot carries it, not waiting.
       const ended = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(30_000) }), waitingOn: 0 };
       const fake = createFakePaseo({ agents: [ended], workspaces: [workspace()] });
       const counts = await mountCounts(fake);
       try {
         await settle();
-        expect(counts.current.running).toBe(0);
+        expect(counts.current.waiting).toBe(0);
         await act(async () => { fake.pushAgentSnapshot({ ...ended, waitingOn: 1, updatedAt: recentIso(60_000) } as never); });
         await settle();
-        expect(counts.current.running).toBe(0);
+        expect(counts.current.waiting).toBe(0);
       } finally {
         counts.unmount();
       }
@@ -6057,7 +6104,7 @@ describe("Tasks data store", () => {
           await act(async () => { board.current.loadMoreDone(); });
           await settle();
         }
-        expect(board.current.byId.get("a")?.lane).toBe("running");
+        expect(board.current.byId.get("a")?.lane).toBe("waiting");
         // Ended while disconnected (same update time): no update reached the board.
         fake.setAgentSilently({ ...waiting, waitingOn: 0 } as never);
         await act(async () => {
@@ -6065,7 +6112,7 @@ describe("Tasks data store", () => {
           fake.reconnectAgentSubscriptionWhere(isWaitingList);
         });
         await settle();
-        expect(board.current.byId.get("a")?.lane).not.toBe("running");
+        expect(board.current.byId.get("a")?.lane).not.toBe("waiting");
       } finally {
         board.unmount();
       }
@@ -6222,13 +6269,13 @@ describe("Tasks data store", () => {
         await act(async () => { await vi.advanceTimersByTimeAsync(0); });
         const open = fake.openSubscriptions();
         for (let attempt = 0; attempt < failures; attempt += 1) {
-          expect(counts.current.running).toBe(200);
+          expect(counts.current.waiting).toBe(200);
           expect(board.current.error).toBe("waiting page failed");
           expect(fake.openSubscriptions()).toBe(open);
           expect(waitingCalls(fake)).toHaveLength(2 * (attempt + 1));
           await act(async () => { await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[attempt]!); });
         }
-        expect(counts.current.running).toBe(201);
+        expect(counts.current.waiting).toBe(201);
         expect(board.current.error).toBeNull();
         expect(fake.openSubscriptions()).toBe(open);
         expect(waitingCalls(fake)).toHaveLength(2 * (failures + 1));
@@ -6283,7 +6330,7 @@ describe("Tasks data store", () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const releases: Array<(error?: Error) => void> = [];
       try {
-        expect(counts.current.running).toBe(1);
+        expect(counts.current.waiting).toBe(1);
         releases.push(fake.holdRefreshes());
         // An older running copy: the status list takes it (a read by id), the waiting list lets it go (one more).
         await act(async () => { fake.pushAgentSnapshot({ ...waiting, status: "running", waitingOn: 0, updatedAt: recentIso(60_000) } as never); });
@@ -6298,7 +6345,7 @@ describe("Tasks data store", () => {
           vi.advanceTimersByTime(20_000);
           for (let index = 0; index < 32; index += 1) await Promise.resolve();
         });
-        expect(counts.current.running).toBe(1);
+        expect(counts.current.waiting).toBe(1);
       } finally {
         for (const release of releases) release();
         vi.useRealTimers();
@@ -6312,7 +6359,7 @@ describe("Tasks data store", () => {
       const board = await mountTasks(fake, "all");
       try {
         await settle();
-        expect(board.current.byId.get("a")?.lane).toBe("running");
+        expect(board.current.byId.get("a")?.lane).toBe("waiting");
         await act(async () => { fake.failAgentResubscribeWhere(isDoneList); });
         await settle();
         const ended = { ...waiting, waitingOn: 0, updatedAt: recentIso(30_000) };
@@ -6381,7 +6428,7 @@ describe("Tasks data store", () => {
         }
         await act(async () => { releases[2]!(new Error("read failed")); });
         await act(async () => { fake.upsertAgent({ ...stale, waitingOn: 1, updatedAt: recentIso(30_000) } as never); });
-        expect(counts.current.running).toBe(1);
+        expect(counts.current.waiting).toBe(1);
         await act(async () => { fake.upsertAgent({ ...runner, updatedAt: recentIso(20_000) }); });
         expect(counts.current.running).toBe(0);
         // A new stale copy starts a new chain. Its first read must sit out the archive.
@@ -6566,7 +6613,7 @@ describe("Tasks data store", () => {
         await act(async () => { await vi.advanceTimersByTimeAsync(0); });
         fake.failRefreshes(null);
         await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
-        expect(counts.current).toMatchObject({ ready: true, running: 201 });
+        expect(counts.current).toMatchObject({ ready: true, running: 0, waiting: 201 });
         expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeLessThanOrEqual(3);
         counts.unmount();
       } finally {
@@ -6580,7 +6627,7 @@ describe("Tasks data store", () => {
       const board = await mountTasks(fake);
       try {
         await settle();
-        expect(board.current.byId.get("a")?.lane).toBe("running");
+        expect(board.current.byId.get("a")?.lane).toBe("waiting");
         // Ended while disconnected: no update reached the board.
         fake.setAgentSilently({ ...waiting, waitingOn: 0, updatedAt: recentIso(30_000) } as never);
         await act(async () => {
@@ -6593,7 +6640,7 @@ describe("Tasks data store", () => {
           }
         });
         await settle();
-        expect(board.current.byId.get("a")?.lane).not.toBe("running");
+        expect(board.current.byId.get("a")?.lane).not.toBe("waiting");
       } finally {
         board.unmount();
       }
@@ -6611,12 +6658,14 @@ describe("Tasks data store", () => {
           fake.pushAgentSnapshot({ ...task, status: running ? "idle" : "running", waitingOn: 0, updatedAt: recentIso(60_000) } as never);
           await vi.advanceTimersByTimeAsync(5_000);
         });
-        expect(counts.current.running).toBe(1);
+        expect(counts.current.running).toBe(running ? 1 : 0);
+        expect(counts.current.waiting).toBe(running ? 0 : 1);
         await act(async () => {
           fake.upsertAgent({ ...task, status: "idle", archivedAt: recentIso(1_000), updatedAt: recentIso(1_000) });
           await vi.advanceTimersByTimeAsync(5_000);
         });
         expect(counts.current.running).toBe(0);
+        expect(counts.current.waiting).toBe(0);
       } finally {
         vi.useRealTimers();
         counts.unmount();
@@ -6695,7 +6744,7 @@ describe("Tasks data store", () => {
       const releases: Array<() => void> = [];
       try {
         await settle();
-        expect(counts.current.running).toBe(1);
+        expect(counts.current.waiting).toBe(1);
         releases.push(fake.holdRefreshes());
         // An older running copy: the status list takes it (checked by id), the waiting list lets it go (a second read).
         await act(async () => { fake.pushAgentSnapshot({ ...waiting, status: "running", waitingOn: 0, updatedAt: recentIso(60_000) } as never); });
@@ -6710,7 +6759,7 @@ describe("Tasks data store", () => {
         });
         releases[1]!();
         await settle();
-        expect(counts.current.running).toBe(0);
+        expect(counts.current.waiting).toBe(0);
         expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeLessThanOrEqual(4);
       } finally {
         for (const release of releases) release();
@@ -6742,7 +6791,7 @@ describe("Tasks data store", () => {
         // Its background child ends: nothing keeps the parent running.
         await act(async () => { fake.upsertAgent({ ...child, status: "idle", updatedAt: recentIso(1_000) }); });
         await settle();
-        expect(counts.current.running).toBe(205);
+        expect(counts.current.waiting).toBe(205);
       } finally {
         releasePages();
         releaseReads();
@@ -6761,7 +6810,7 @@ describe("Tasks data store", () => {
       const counts = await mountCounts(fake);
       try {
         await settle();
-        expect(counts.current.running).toBe(249);
+        expect(counts.current).toMatchObject({ running: 1, waiting: 249 });
         // The subscription's page, and one more: its first agent that does not wait ends the read.
         expect(waitingCalls(fake)).toHaveLength(2);
       } finally {
@@ -6789,7 +6838,7 @@ describe("Tasks data store", () => {
           }
         });
         await settle();
-        expect(counts.current.running).toBe(1);
+        expect(counts.current).toMatchObject({ running: 0, waiting: 1 });
       } finally {
         counts.unmount();
       }
@@ -6810,7 +6859,7 @@ describe("Tasks data store", () => {
         await act(async () => { fake.upsertAgent(ended); });
         await settle();
         expect(fake.workspace("ws")).toBe(before);
-        expect(counts.current.running).toBe(2);
+        expect(counts.current).toMatchObject({ running: 1, waiting: 1 });
       } finally {
         counts.unmount();
       }
@@ -6832,7 +6881,7 @@ describe("Tasks data store", () => {
         await act(async () => { fake.upsertAgent(ended); });
         release();
         await settle();
-        expect(counts.current.running).toBe(206);
+        expect(counts.current).toMatchObject({ running: 205, waiting: 1 });
       } finally {
         release();
         counts.unmount();
@@ -6845,7 +6894,7 @@ describe("Tasks data store", () => {
       const counts = await mountCounts(fake, true);
       try {
         await settle();
-        expect(counts.current).toMatchObject({ running: 1, review: 0 });
+        expect(counts.current).toMatchObject({ running: 0, waiting: 1, review: 0 });
         // Read elsewhere as its wait ends: one update, the attention list's remove ahead of the waiting list's upsert.
         const done = { ...waiting, requiresAttention: false, attentionReason: null, waitingOn: 0, updatedAt: recentIso(1_000) };
         fake.setAgentSilently(done);
@@ -6854,7 +6903,7 @@ describe("Tasks data store", () => {
           fake.pushUpsertTo(done as never, isWaitingList);
         });
         await settle();
-        expect(counts.current).toMatchObject({ running: 0, review: 0 });
+        expect(counts.current).toMatchObject({ running: 0, waiting: 0, review: 0 });
       } finally {
         counts.unmount();
       }
@@ -6866,17 +6915,17 @@ describe("Tasks data store", () => {
       const counts = await mountCounts(fake);
       try {
         await settle();
-        expect(counts.current.running).toBe(1);
+        expect(counts.current.waiting).toBe(1);
         await act(async () => { const ended = { ...waiting, waitingOn: 0, updatedAt: recentIso(30_000) }; fake.upsertAgent(ended); });
         // A later plain update, set aside by the waiting list (no other list of the sidebar takes it).
         const latest = { ...waiting, waitingOn: 0, updatedAt: recentIso(1_000), title: "Later" };
         await act(async () => { fake.upsertAgent(latest); });
         await settle();
-        expect(counts.current.running).toBe(0);
+        expect(counts.current.waiting).toBe(0);
         // Then a copy older than that one, still waiting.
         await act(async () => { const older = { ...waiting, updatedAt: recentIso(10_000) }; fake.pushAgentSnapshot(older as never); });
         await settle();
-        expect(counts.current.running).toBe(0);
+        expect(counts.current.waiting).toBe(0);
       } finally {
         counts.unmount();
       }
@@ -6889,7 +6938,7 @@ describe("Tasks data store", () => {
       const releases: Array<() => void> = [];
       try {
         await settle();
-        expect(counts.current.running).toBe(1);
+        expect(counts.current.waiting).toBe(1);
         releases.push(fake.holdRefreshes());
         // An older running copy: checked by id, and the waiting list's remove asks for a second read.
         await act(async () => { const older = { ...waiting, status: "running" as const, waitingOn: 0, updatedAt: recentIso(60_000) }; fake.pushAgentSnapshot(older as never); });
@@ -6901,7 +6950,7 @@ describe("Tasks data store", () => {
         await act(async () => { const ended = { ...waiting, waitingOn: 0, updatedAt: recentIso(1_000) }; fake.upsertAgent(ended); });
         releases[1]!();
         await settle();
-        expect(counts.current.running).toBe(0);
+        expect(counts.current.waiting).toBe(0);
         expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeLessThanOrEqual(3);
       } finally {
         for (const release of releases) release();
@@ -6919,7 +6968,7 @@ describe("Tasks data store", () => {
         expect(counts.current.ready).toBe(false);
         release();
         await settle();
-        expect(counts.current).toMatchObject({ ready: true, running: 250 });
+        expect(counts.current).toMatchObject({ ready: true, running: 0, waiting: 250 });
       } finally {
         release();
         counts.unmount();
@@ -6932,7 +6981,7 @@ describe("Tasks data store", () => {
       const counts = await mountCounts(fake, true);
       try {
         await settle();
-        expect(counts.current).toMatchObject({ running: 0, review: 0 });
+        expect(counts.current).toMatchObject({ running: 0, waiting: 0, review: 0 });
       } finally {
         counts.unmount();
       }
@@ -6946,7 +6995,7 @@ describe("Tasks data store", () => {
         const fake = createFakePaseo({ agents: [unread], workspaces: [workspace()] });
         const counts = await mountCounts(fake, true);
         await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-        expect(counts.current).toMatchObject({ running: 1, review: 0 });
+        expect(counts.current).toMatchObject({ running: 0, waiting: 1, review: 0 });
         // Marked read elsewhere, same update time: an attention clear.
         const read = { ...unread, requiresAttention: false, attentionReason: null };
         await act(async () => { fake.upsertAgent(read); await vi.advanceTimersByTimeAsync(0); });
@@ -6954,7 +7003,7 @@ describe("Tasks data store", () => {
         const ended = { ...read, waitingOn: 0, updatedAt: recentIso(1_000) };
         await act(async () => { fake.upsertAgent(ended); await vi.advanceTimersByTimeAsync(0); });
         await act(async () => { await vi.advanceTimersByTimeAsync(ATTENTION_CLEAR_HOLD_MS + 50); });
-        expect(counts.current).toMatchObject({ running: 0, review: 0 });
+        expect(counts.current).toMatchObject({ running: 0, waiting: 0, review: 0 });
         counts.unmount();
       } finally {
         vi.useRealTimers();
@@ -6969,9 +7018,9 @@ describe("Tasks data store", () => {
         fake.failNextAgentList(isWaitingList, "waiting list failed");
         const counts = await mountCounts(fake);
         await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-        expect(counts.current.running).toBe(0);
+        expect(counts.current.waiting).toBe(0);
         await act(async () => { await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[0]! + 100); });
-        expect(counts.current.running).toBe(1);
+        expect(counts.current.waiting).toBe(1);
         counts.unmount();
       } finally {
         vi.useRealTimers();
@@ -6984,10 +7033,10 @@ describe("Tasks data store", () => {
       const counts = await mountCounts(fake);
       try {
         await settle();
-        expect(counts.current.running).toBe(1);
+        expect(counts.current.waiting).toBe(1);
         await act(async () => { fake.removeWorkspace("ws"); });
         await settle();
-        expect(counts.current.running).toBe(0);
+        expect(counts.current.waiting).toBe(0);
       } finally {
         counts.unmount();
       }
@@ -6998,7 +7047,7 @@ describe("Tasks data store", () => {
       const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
       const counts = await mountCounts(fake);
       await settle();
-      expect(counts.current.running).toBe(1);
+      expect(counts.current.waiting).toBe(1);
       counts.unmount();
       // Its wait ended while nothing listened.
       const ended = { ...waiting, waitingOn: 0, updatedAt: recentIso(1_000) };
@@ -7006,10 +7055,10 @@ describe("Tasks data store", () => {
       const reopened = await mountCounts(fake);
       try {
         await settle();
-        expect(reopened.current.running).toBe(0);
+        expect(reopened.current.waiting).toBe(0);
         await act(async () => { const again = { ...ended, waitingOn: 1, updatedAt: recentIso(500) }; fake.upsertAgent(again); });
         await settle();
-        expect(reopened.current.running).toBe(1);
+        expect(reopened.current.waiting).toBe(1);
       } finally {
         reopened.unmount();
       }
@@ -7063,7 +7112,7 @@ describe("Tasks data store", () => {
       });
       const counts = await mountCounts(fake);
       try {
-        expect(counts.current).toEqual({ needsInput: 1, running: 1, review: 0, ready: true });
+        expect(counts.current).toEqual({ needsInput: 1, running: 1, waiting: 0, review: 0, ready: true });
         expect(fake.calls.map((call) => call.method)).toEqual(["agents.list", "agents.list", "workspaces.list"]);
         expect(fake.calls[0]?.input).toEqual({ filter: { statuses: ["running", "initializing", "error"], includeBackground: true }, subscribe: {} });
         expect(fake.calls[1]?.input).toEqual({ filter: { statuses: ["idle", "closed"], includeBackground: true }, sort: [{ key: "status_priority", direction: "asc" }, { key: "updated_at", direction: "desc" }], subscribe: {} });
@@ -7193,12 +7242,12 @@ describe("Tasks data store", () => {
           fake.upsertAgent(activeAgent("b", { status: "running", pendingPermissions: [permission] }));
           await Promise.resolve();
         });
-        expect(counts.current).toEqual({ needsInput: 1, running: 1, review: 0, ready: true });
+        expect(counts.current).toEqual({ needsInput: 1, running: 1, waiting: 0, review: 0, ready: true });
         await act(async () => {
           fake.upsertAgent(activeAgent("a", { status: "idle", requiresAttention: true, attentionReason: "finished" }));
           await Promise.resolve();
         });
-        expect(counts.current).toEqual({ needsInput: 1, running: 0, review: 0, ready: true });
+        expect(counts.current).toEqual({ needsInput: 1, running: 0, waiting: 0, review: 0, ready: true });
       } finally {
         counts.unmount();
       }
@@ -7216,16 +7265,16 @@ describe("Tasks data store", () => {
       });
       const counts = await mountCounts(fake);
       try {
-        expect(counts.current).toEqual({ needsInput: 0, running: 1, review: 0, ready: true });
+        expect(counts.current).toEqual({ needsInput: 0, running: 1, waiting: 0, review: 0, ready: true });
         const board = await mountTasks(fake);
         expect(board.current.ready).toBe(true);
         expect(board.current.byId.get("running")?.location.branch).toBe("feature/tasks");
         // The board's attention subscription lists an old daemon's permission wait and the unread agent; the counts follow it.
-        expect(counts.current).toEqual({ needsInput: 1, running: 1, review: 1, ready: true });
+        expect(counts.current).toEqual({ needsInput: 1, running: 1, waiting: 0, review: 1, ready: true });
         expect(fake.openSubscriptions()).toBe(6);
         board.unmount();
         expect(fake.openSubscriptions()).toBe(3);
-        expect(counts.current).toEqual({ needsInput: 0, running: 1, review: 0, ready: true });
+        expect(counts.current).toEqual({ needsInput: 0, running: 1, waiting: 0, review: 0, ready: true });
         await act(async () => {
           fake.upsertAgent(activeAgent("second", { status: "running" }));
           await Promise.resolve();
@@ -7260,7 +7309,7 @@ describe("Tasks data store", () => {
       });
       const counts = await mountCounts(fake, true);
       try {
-        expect(counts.current).toEqual({ needsInput: 1, running: 1, review: 2, ready: true });
+        expect(counts.current).toEqual({ needsInput: 1, running: 1, waiting: 0, review: 2, ready: true });
         expect(fake.calls.map((call) => call.input)).toEqual([
           { filter: { statuses: ["running", "initializing", "error"], includeBackground: true }, subscribe: {} },
           { filter: { statuses: ["idle", "closed"], includeBackground: true }, sort: [{ key: "status_priority", direction: "asc" }, { key: "updated_at", direction: "desc" }], subscribe: {} },
@@ -7275,7 +7324,7 @@ describe("Tasks data store", () => {
         expect(fake.calls.filter((call) => call.method === "workspaces.list")).toHaveLength(1);
         board.unmount();
         expect(fake.openSubscriptions()).toBe(4);
-        expect(counts.current).toEqual({ needsInput: 1, running: 1, review: 2, ready: true });
+        expect(counts.current).toEqual({ needsInput: 1, running: 1, waiting: 0, review: 2, ready: true });
         await act(async () => {
           fake.upsertAgent(activeAgent("unread", { status: "idle", requiresAttention: false }));
           await Promise.resolve();
@@ -7305,12 +7354,12 @@ describe("Tasks data store", () => {
       };
       const counts = await mountCounts(fake, true);
       try {
-        expect(counts.current).toEqual({ needsInput: 0, running: 0, review: 0, ready: false });
+        expect(counts.current).toEqual({ needsInput: 0, running: 0, waiting: 0, review: 0, ready: false });
         await act(async () => {
           releaseWorkspaces();
           for (let index = 0; index < 8; index += 1) await Promise.resolve();
         });
-        expect(counts.current).toEqual({ needsInput: 0, running: 0, review: 1, ready: true });
+        expect(counts.current).toEqual({ needsInput: 0, running: 0, waiting: 0, review: 1, ready: true });
         // A board that comes and goes leaves the workspaces with the count: the orphans stay out.
         const board = await mountTasks(fake);
         expect(board.current.lanes.review.cards.map((card) => card.id)).toEqual(["unread"]);
@@ -7999,7 +8048,7 @@ describe("Tasks data store", () => {
       const lanes = () => withSubagentCards(mounted.current.lanes);
       try {
         await act(async () => { await vi.waitFor(() => expect(lanes().review.cards.map(card => card.id).sort()).toEqual(["a", "b"])); });
-        expect(mounted.current.byId.get("parent")).toMatchObject({ lane: "running", failedWhileWaiting: true });
+        expect(mounted.current.byId.get("parent")).toMatchObject({ lane: "waiting", failedWhileWaiting: true });
         expect(lanes().review.cards.every(card => card.readable)).toBe(true);
         let release!: (value: typeof marks) => void;
         const old = new Promise<typeof marks>(resolve => { release = resolve; });
@@ -8076,7 +8125,7 @@ describe("Tasks data store", () => {
         await act(async () => {
           await vi.waitFor(() => expect(current.running).toBe(2));
         });
-        expect(current).toEqual({ needsInput: 0, running: 2, review: 0, ready: true });
+        expect(current).toEqual({ needsInput: 0, running: 2, waiting: 0, review: 0, ready: true });
       } finally {
         act(() => renderer.unmount());
         setSubagentLoader(null);
@@ -8176,10 +8225,10 @@ describe("Tasks data store", () => {
         await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
         expect(loader).toHaveBeenLastCalledWith("running");
         expect(parentReads()).toBe(2);
-        expect(current.running).toBe(2);
+        expect(current).toMatchObject({ running: 1, waiting: 1 });
         child = { ...child, status: "completed" };
         await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
-        expect(current.running).toBe(0);
+        expect(current).toMatchObject({ running: 0, waiting: 0 });
       } finally {
         act(() => renderer.unmount());
         setSubagentLoader(null);
@@ -8295,7 +8344,7 @@ describe("Tasks data store", () => {
           await vi.waitFor(() => expect(current.review).toBe(2));
         });
         // The parent and its failed subagent's card, as the board's review lane shows them.
-        expect(current).toEqual({ needsInput: 0, running: 1, review: 2, ready: true });
+        expect(current).toEqual({ needsInput: 0, running: 1, waiting: 0, review: 2, ready: true });
         expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").map((call) => call.input)).toEqual([{ agentId: "parent" }]);
       } finally {
         act(() => renderer.unmount());
@@ -8630,18 +8679,20 @@ describe("Tasks data store", () => {
     }
     const child = (status: TaskCard["status"]) => ({ id: `child-${status}`, title: status, status });
 
-    it("moves a finished parent to the running lane while a subtask runs or waits", () => {
-      for (const status of ["running", "needs_input"] as const) {
-        expect(withActiveSubtasks(doneParent([child("done"), child(status)]))).toMatchObject({ lane: "running", status: "running", waitingOnSubtasks: true, readable: false });
+    it("moves a finished parent to Waiting while a subtask runs or waits", () => {
+      for (const status of ["running", "waiting", "needs_input"] as const) {
+        expect(withActiveSubtasks(doneParent([child("done"), child(status)]))).toMatchObject({ lane: "waiting", status: "waiting", waitingOnSubtasks: true, readable: false });
       }
       const review = { ...doneParent([child("running")]), lane: "review" as const, status: "unread" as const, readable: true };
-      expect(withActiveSubtasks(review)).toMatchObject({ lane: "running", status: "running", readable: false });
+      expect(withActiveSubtasks(review)).toMatchObject({ lane: "waiting", status: "waiting", readable: false });
       const settled = doneParent([child("done"), child("unread"), child("failed")]);
       expect(withActiveSubtasks(settled)).toBe(settled);
       const failed = { ...doneParent([child("running")]), lane: "review" as const, status: "failed" as const, error: "API error" };
-      expect(withActiveSubtasks(failed)).toMatchObject({ lane: "running", status: "running", waitingOnSubtasks: true, failedWhileWaiting: true, error: "API error", readable: false });
+      expect(withActiveSubtasks(failed)).toMatchObject({ lane: "waiting", status: "waiting", waitingOnSubtasks: true, failedWhileWaiting: true, error: "API error", readable: false });
       const blocked = { ...failed, children: [child("needs_input")] };
       expect(withActiveSubtasks(blocked)).toBe(blocked);
+      const countOnly = { ...failed, waitingOn: 3, children: [] };
+      expect(withActiveSubtasks(countOnly)).toBe(countOnly);
       const working = { ...doneParent([child("running")]), lane: "running" as const, status: "running" as const };
       expect(withActiveSubtasks(working)).toBe(working);
       // A failure marked read is done, its reason kept: what it waits on does not make it run.
@@ -8649,7 +8700,7 @@ describe("Tasks data store", () => {
       expect(withActiveSubtasks(readFailure)).toBe(readFailure);
     });
 
-    it("times a waiting parent by its subtasks' work: from the earliest one still at work", () => {
+    it("uses the parent's update age, not a child's turn start, for a wait", () => {
       const started = (status: TaskCard["status"], msAgo: number | null, now: number) => ({
         ...child(status),
         lane: status === "needs_input" ? ("needs_input" as const) : ("running" as const),
@@ -8657,26 +8708,25 @@ describe("Tasks data store", () => {
       });
       const now = Date.parse("2026-10-22T10:30:00.000Z");
       const card = withActiveSubtasks(doneParent([started("running", 65_000, now), started("needs_input", 125_000, now), started("done", 600_000, now), started("running", null, now)]));
-      expect(cardTimer(card, now, "en")).toEqual({ text: "2m 5s", tone: "muted" });
-      expect(cardStart(card, now)).toBe(cardStart({ lane: "running", timing: { ...card.timing, turnStartedAt: new Date(now - 125_000).toISOString() } }, now));
-      // A subtask without a start (itself waiting on its own) leaves the last turn's timer.
+      expect(cardTimer(card, now, "en")).toEqual({ text: formatEnded(card.timing.updatedAt, now, "en"), tone: "muted" });
+      expect(cardStart(card, now)).toBeNull();
       const unstarted = withActiveSubtasks(doneParent([started("running", null, now)]));
-      expect(cardTimer(unstarted, now, "en")?.text).toBe(cardTimer({ ...unstarted, lane: "done" }, now, "en")?.text);
+      expect(cardTimer(unstarted, now, "en")?.text).toBe(formatEnded(unstarted.timing.updatedAt, now, "en"));
       expect(cardStart(unstarted, now)).toBeNull();
     });
 
-    it("times a waiting parent by its last turn, not as a turn that is starting", () => {
+    it("times a waiting parent by its last update, not as a turn that is starting", () => {
       const card = withActiveSubtasks(doneParent([child("running")]));
       const now = Date.parse(card.timing.updatedAt) + 60_000;
       expect(cardTimer(card, now, "en")).not.toMatchObject({ tone: "running" });
-      expect(cardTimer(card, now, "en")?.text).toBe(cardTimer({ ...card, lane: "done" }, now, "en")?.text);
+      expect(cardTimer(card, now, "en")?.text).toBe("1m ago");
       expect(cardStart({ ...card, timing: { ...card.timing, turnStartedAt: card.timing.updatedAt } }, now)).toBeNull();
     });
 
-    it("keeps a parent and its parent running until the last grandchild stops", async () => {
+    it.each([false, true])("keeps a parent and its parent waiting until the last grandchild stops (failed=%s)", async (failed) => {
       const fake = createFakePaseo({
         agents: [
-          activeAgent("parent", { status: "idle", updatedAt: recentIso(120_000) }),
+          activeAgent("parent", { status: "idle", updatedAt: recentIso(120_000), ...(failed ? { lastError: "Worker failure" } : {}) }),
           activeAgent("child", { status: "idle", updatedAt: recentIso(60_000), labels: { "paseo.parent-agent-id": "parent" } }),
           activeAgent("grandchild", { status: "running", labels: { "paseo.parent-agent-id": "child" } }),
         ],
@@ -8684,9 +8734,11 @@ describe("Tasks data store", () => {
       });
       const mounted = await mountTasks(fake);
       try {
-        expect(mounted.current.lanes.running.cards.map((card) => card.id).sort()).toEqual(["child", "grandchild", "parent"]);
-        expect(mounted.current.byId.get("parent")).toMatchObject({ status: "running", waitingOnSubtasks: true, stoppable: false });
-        expect(mounted.current.byId.get("parent")?.children).toEqual([expect.objectContaining({ id: "child", status: "running", lane: "running", waitingOnSubtasks: true })]);
+        expect(mounted.current.lanes.running.cards.map((card) => card.id)).toEqual(["grandchild"]);
+        expect(mounted.current.lanes.waiting.cards.map((card) => card.id)).toEqual(["parent", "child"]);
+        expect(mounted.current.byId.get("parent")).toMatchObject({ status: "waiting", waitingOnSubtasks: true, stoppable: false });
+        if (failed) expect(mounted.current.byId.get("parent")).toMatchObject({ failedWhileWaiting: true, error: "Worker failure" });
+        expect(mounted.current.byId.get("parent")?.children).toEqual([expect.objectContaining({ id: "child", status: "waiting", lane: "waiting", waitingOnSubtasks: true })]);
         expect(mounted.current.byId.get("grandchild")?.waitingOnSubtasks).toBeUndefined();
 
         await act(async () => {
@@ -8694,7 +8746,7 @@ describe("Tasks data store", () => {
           await Promise.resolve();
         });
         expect(mounted.current.lanes.running.cards).toEqual([]);
-        expect(mounted.current.byId.get("parent")).toMatchObject({ lane: "done", status: "done" });
+        expect(mounted.current.byId.get("parent")).toMatchObject(failed ? { lane: "review", status: "failed", error: "Worker failure" } : { lane: "done", status: "done" });
         expect(mounted.current.byId.get("parent")?.waitingOnSubtasks).toBeUndefined();
         expect(mounted.current.byId.get("child")).toMatchObject({ lane: "done", status: "done" });
       } finally {
@@ -8702,17 +8754,17 @@ describe("Tasks data store", () => {
       }
     });
 
-    it("moves a finished parent to the running lane while the daemon counts work it waits on", () => {
+    it("moves a finished parent to Waiting while the daemon counts work it waits on", () => {
       const waiting = { ...doneParent([]), lane: "review" as const, status: "unread" as const, readable: true, waitingOn: 1 };
-      expect(withActiveSubtasks(waiting)).toMatchObject({ lane: "running", status: "running", readable: false, waitingOnSubtasks: true, waitingOn: 1 });
+      expect(withActiveSubtasks(waiting)).toMatchObject({ lane: "waiting", status: "waiting", readable: false, waitingOnSubtasks: true, waitingOn: 1 });
       const none = { ...doneParent([]), waitingOn: 0 };
       expect(withActiveSubtasks(none)).toBe(none);
       const failed = { ...waiting, status: "failed" as const, error: "API error" };
       expect(withActiveSubtasks(failed)).toBe(failed);
-      // Its timer keeps the last turn's: the work it waits on has no start the board knows.
+      // The work it waits on has no start the board knows.
       const card = withActiveSubtasks(waiting);
       const now = Date.parse(card.timing.updatedAt) + 60_000;
-      expect(cardTimer(card, now, "en")?.text).toBe(cardTimer({ ...card, lane: "done" }, now, "en")?.text);
+      expect(cardTimer(card, now, "en")?.text).toBe("1m ago");
     });
 
     it("offers no Stop through a child that only waits on work, and one through its running grandchild", async () => {
@@ -8725,8 +8777,8 @@ describe("Tasks data store", () => {
       try {
         const parent = () => mounted.current.byId.get("parent")!;
         const byId = (id: string) => mounted.current.byId.get(id);
-        expect(parent()).toMatchObject({ lane: "running", stoppable: false });
-        expect(parent().children).toEqual([expect.objectContaining({ id: "child", status: "running", stopless: true })]);
+        expect(parent()).toMatchObject({ lane: "waiting", stoppable: false });
+        expect(parent().children).toEqual([expect.objectContaining({ id: "child", status: "waiting", stopless: true })]);
         expect(activeStopChildren(parent())).toEqual([]);
         expect(stopTargets(parent(), true, byId)).toEqual([]);
         // A grandchild starts a turn under the waiting child: Stop now reaches it.
@@ -8742,7 +8794,7 @@ describe("Tasks data store", () => {
       }
     });
 
-    it("keeps a parent running while its child waits on work the daemon counts", async () => {
+    it("keeps a parent waiting while its child waits on work the daemon counts", async () => {
       const child = activeAgent("child", { status: "idle", updatedAt: recentIso(60_000), labels: { "paseo.parent-agent-id": "parent" } });
       const waitingChild = { ...child, waitingOn: 1 };
       const settledChild = { ...child, waitingOn: 0 };
@@ -8755,13 +8807,13 @@ describe("Tasks data store", () => {
       });
       const mounted = await mountTasks(fake);
       try {
-        expect(mounted.current.lanes.running.cards.map((card) => card.id).sort()).toEqual(["child", "parent"]);
-        expect(mounted.current.byId.get("parent")?.children).toEqual([expect.objectContaining({ id: "child", status: "running", lane: "running", waitingOnSubtasks: true })]);
+        expect(mounted.current.lanes.waiting.cards.map((card) => card.id).sort()).toEqual(["child", "parent"]);
+        expect(mounted.current.byId.get("parent")?.children).toEqual([expect.objectContaining({ id: "child", status: "waiting", lane: "waiting", waitingOnSubtasks: true })]);
         await act(async () => {
           fake.upsertAgent(settledChild);
           await Promise.resolve();
         });
-        expect(mounted.current.lanes.running.cards).toEqual([]);
+        expect(mounted.current.lanes.waiting.cards).toEqual([]);
         expect(mounted.current.byId.get("parent")).toMatchObject({ lane: "done", status: "done" });
       } finally {
         mounted.unmount();
@@ -9179,10 +9231,10 @@ describe("Tasks data store, archived lane", () => {
     ], workspaces: [workspace()] });
     const mounted = await mountArchived(fake, false);
     try {
-      await vi.waitFor(() => expect(mounted.current.byId.get("old-waiting")).toMatchObject({ lane: "running", waitingOn: 1, waitingOnSubtasks: true }));
+      await vi.waitFor(() => expect(mounted.current.byId.get("old-waiting")).toMatchObject({ lane: "waiting", waitingOn: 1, waitingOnSubtasks: true }));
       await act(async () => fake.upsertAgent(settled));
       expect(mounted.current.byId.get("old-waiting")).toBeUndefined();
-      expect(mounted.current.lanes.running.cards).toEqual([]);
+      expect(mounted.current.lanes.waiting.cards).toEqual([]);
     } finally {
       mounted.unmount();
     }
@@ -9193,7 +9245,7 @@ describe("Tasks data store, archived lane", () => {
     const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
     const mounted = await mountArchived(fake, false);
     try {
-      await vi.waitFor(() => expect(mounted.current.byId.get("waiting")?.lane).toBe("running"));
+      await vi.waitFor(() => expect(mounted.current.byId.get("waiting")?.lane).toBe("waiting"));
       const before = fake.calls.filter((call) => isWaitingList(call.input as PaseoAgentListOptions)).length;
       if (outcome === "fails") fake.failNextAgentList(isWaitingList, "waiting list failed");
       let result: string | undefined;
@@ -9202,7 +9254,7 @@ describe("Tasks data store, archived lane", () => {
       expect(result).toBe(outcome === "lands" ? "done" : "failed");
       if (outcome === "fails") expect(mounted.current.error).toContain("waiting list failed");
       // A failed refresh leaves the old list live.
-      expect(mounted.current.byId.get("waiting")?.lane).toBe("running");
+      expect(mounted.current.byId.get("waiting")?.lane).toBe("waiting");
     } finally {
       mounted.unmount();
     }
@@ -11108,7 +11160,7 @@ describe("Tasks data store, archived lane", () => {
     try {
       await flushLists();
       expect(mounted.current.byId.get("parent")?.children.map((child) => child.id)).toContain("child");
-      expect(mounted.current.byId.get("parent")?.lane).toBe("running");
+      expect(mounted.current.byId.get("parent")?.lane).toBe("waiting");
       expect(mounted.current.lanes.running.cards.map((card) => card.id)).not.toContain("child");
       const plain = gate.plainSubscribes;
       // The client's hello flag goes away, then the status list's re-subscribe fails.
@@ -11129,7 +11181,7 @@ describe("Tasks data store, archived lane", () => {
       // The independent history scan cannot finish while the gate rejects it.
       expect(mounted.current.error).toBe(HOST_GATE);
       expect(mounted.current.byId.get("parent")?.children.map((child) => child.id)).toContain("child");
-      expect(mounted.current.byId.get("parent")?.lane).toBe("running");
+      expect(mounted.current.byId.get("parent")?.lane).toBe("waiting");
       expect(mounted.current.lanes.running.cards.map((card) => card.id)).not.toContain("child");
       expect(gate.plainSubscribes).toBe(plain);
       accept = true;
@@ -11584,7 +11636,7 @@ describe("Tasks data store, archived lane", () => {
       const requests = () => fake.calls.filter((call) => call.method === "agents.ref.refresh").map(({ input }) => (input as { agentId: string }).agentId);
       expect(requests()).toHaveLength(4);
       expect(requests()[3]).toBe("live-parent");
-      expect(mounted.current.byId.get("live-parent")?.lane).toBe("running");
+      expect(mounted.current.byId.get("live-parent")?.lane).toBe("waiting");
       await act(async () => { release(); });
     } finally {
       release();
