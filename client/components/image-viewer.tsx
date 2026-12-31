@@ -13,6 +13,7 @@ import {
   type LayoutChangeEvent,
   type PanResponderGestureState,
 } from "react-native";
+import { useNaturalImageSize } from "./use-natural-image-size";
 import { Glyph } from "./glyph";
 import { SafeInset } from "../ui/safe-inset";
 import { useCopy } from "../ui/use-copy";
@@ -148,9 +149,7 @@ function distance([a, b]: Pair): number {
 }
 
 function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal, message, navigation }: ImageViewerProps) {
-  const [decoded, setDecoded] = useState<{ uri: string; size: ViewportSize } | null>(null);
-  const natural = useMemo(() => width && height ? { width, height } : decoded?.uri === uri ? decoded.size : null,
-    [width, height, decoded, uri]);
+  const natural = useNaturalImageSize(uri, width, height);
   const { language } = useEnhancerPreferences();
   const [viewport, setViewport] = useState<ViewportSize | null>(null);
   const [transform, setTransform] = useState<ViewportTransform>(FIT_TRANSFORM);
@@ -161,22 +160,6 @@ function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal
   const dismissOffset = useRef(new Animated.Value(0)).current;
   const capabilities = useInputCapabilities();
   const touchFirst = capabilities.touch && !capabilities.hover;
-
-  // A header that gave no size still leaves the decoded image to ask.
-  useEffect(() => {
-    if (!uri || natural) return;
-    let live = true;
-    Image.getSize(
-      uri,
-      (w, h) => {
-        if (live && w > 0 && h > 0) setDecoded({ uri, size: { width: w, height: h } });
-      },
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [natural, uri]);
 
   const fitPadding = navigation ? (IS_WEB ? 40 : 52) : GUTTER;
   const fitted = useMemo(

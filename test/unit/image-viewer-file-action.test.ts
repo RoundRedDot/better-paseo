@@ -78,8 +78,8 @@ vi.mock("../../client/image-file", async (importOriginal) => {
     },
   };
 });
-import { StyleSheet } from "react-native";
-import { LocalImage } from "../../client/components/markdown/render/local-image";
+import { Image, StyleSheet } from "react-native";
+import { LocalImage, ThumbnailPixelScale } from "../../client/components/markdown/render/local-image";
 import { buildThemeTokens, radiusV2, space } from "../../client/components/theme-tokens";
 import { PathContext } from "../../client/ui/path-text";
 import { ImageViewer } from "../../client/components/image-viewer";
@@ -324,6 +324,36 @@ describe("a timeline reply gallery", () => {
     await press(viewerButton(renderer, "Close the image"));
     expect(keydown.size).toBe(0);
     act(() => renderer.unmount());
+  });
+
+  it.each([1, 2])("caps the sidebar thumbnail at one display pixel per source pixel at %sx", (scale) => {
+    const element = React.createElement(LocalImage, { path: PATH, context: { tokens, imagePaths: [PATH] } });
+    const renderer = render(React.createElement(ThumbnailPixelScale.Provider, { value: scale }, element));
+    const wrapper = renderer.root.find((node) => node.props.testID === "timeline-image-wrapper");
+    expect(StyleSheet.flatten(wrapper.props.style)).toMatchObject({
+      width: "100%", maxWidth: file.width / scale, maxHeight: file.height / scale,
+    });
+    openViewer(renderer);
+    expect(renderer.root.findByType(ImageViewer).props).toMatchObject({ width: file.width, height: file.height });
+    act(() => renderer.unmount());
+  });
+
+  it("caps a sidebar image using its decoded size when its header has no dimensions", () => {
+    const path = "/tmp/shots/no-size.webp";
+    imageRead.mockImplementation((requested) => requested === path ? { ...file, width: null, height: null } : undefined);
+    const getSize = vi.fn((_uri, success) => success(600, 240));
+    Object.assign(Image, { getSize });
+    try {
+      const element = React.createElement(LocalImage, { path, context: { tokens, imagePaths: [path] } });
+      const renderer = render(React.createElement(ThumbnailPixelScale.Provider, { value: 2 }, element));
+      const wrapper = renderer.root.find((node) => node.props.testID === "timeline-image-wrapper");
+      expect(StyleSheet.flatten(wrapper.props.style)).toMatchObject({ maxWidth: 300, maxHeight: 120 });
+      expect(getSize).toHaveBeenCalledOnce();
+      act(() => renderer.unmount());
+    } finally {
+      Reflect.deleteProperty(Image, "getSize");
+      imageRead.mockReset();
+    }
   });
 
   it("omits navigation for one image", () => {

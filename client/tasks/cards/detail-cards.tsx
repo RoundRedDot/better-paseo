@@ -47,6 +47,7 @@ import { TodoRow } from "./todo-row";
 import type { FirstPrompt } from "../data/first-prompt";
 import type { LastHumanMessage } from "../data/last-human-message";
 import type { LastMessage } from "../data/last-message";
+import { ThumbnailPixelScale } from "../../components/markdown/render/local-image";
 import { renderPromptImages } from "../../components/prompt-images";
 import { bridgeOwnText, parseBridgePrompt } from "../../components/bridge-prompt";
 import { BridgeNote } from "../../components/bridge-note";
@@ -2188,7 +2189,9 @@ function TimelineTextBody(props: Inner & {
   const attachedImages = id !== "detail-message" ? prompt.images : undefined;
   const uploads = Boolean((userText && text.includes("Uploaded file:")) || attachedImages?.length);
   const markdown = <PathContext.Provider value={uploads ? { ...paths, agentId: props.card.id } : imagePaths}>
-    {uploads ? renderPromptImages(text, prose, renderBody, attachedImages) : renderBody(text)}
+    <ThumbnailPixelScale.Provider value={window.scale}>
+      {uploads ? renderPromptImages(text, prose, renderBody, attachedImages) : renderBody(text)}
+    </ThumbnailPixelScale.Provider>
   </PathContext.Provider>;
   return (
     <View style={{ paddingHorizontal: 6, paddingTop: 4 }}>

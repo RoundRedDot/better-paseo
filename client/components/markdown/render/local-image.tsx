@@ -1,6 +1,7 @@
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { ImagePreview, MAX_IMAGE_THUMBNAIL_HEIGHT, thumbnailFrame } from "../../image-preview";
+import { useNaturalImageSize } from "../../use-natural-image-size";
 import { ImageViewer } from "../../image-viewer";
 import { Glyph } from "../../glyph";
 import { useImageFile, type ImageFile } from "../../../image-file";
@@ -26,6 +27,9 @@ import { dismissSelections, holdSelection } from "./selection-taps";
 import { resolveLanguage } from "../../../i18n/settings-strings";
 import { nativeMenuProps } from "../../use-block-context-menu";
 import { useShownImageUri } from "../../shown-image-uri";
+
+export const ThumbnailPixelScale = createContext<number | null>(null);
+
 type ImageContext = Pick<RenderContext, "tokens" | "imagePaths" | "onRevealPath">;
 
 /** In place of an image on another machine: its path, which this machine cannot read. */
@@ -140,8 +144,12 @@ function TimelineImage({ path, file, gallery, context }: {
     });
   }
 
-  const frame = file?.width && file.height
-    ? thumbnailFrame(file.width, file.height, MAX_IMAGE_THUMBNAIL_HEIGHT)
+  const scale = useContext(ThumbnailPixelScale);
+  const natural = useNaturalImageSize(scale === null ? undefined : shownUri, file?.width, file?.height);
+  const pixelScale = scale ?? 1;
+  const measuring = scale !== null && !natural;
+  const frame = natural
+    ? thumbnailFrame(natural.width / pixelScale, natural.height / pixelScale, MAX_IMAGE_THUMBNAIL_HEIGHT)
     : styles.unmeasured;
   const [frameSize, setFrameSize] = useState<{ width: number; height: number } | null>(null);
   const tightWidth = Boolean((file?.width && file.width < EXPAND_FIT_SIZE) || (frameSize && frameSize.width < EXPAND_FIT_SIZE));
@@ -181,7 +189,8 @@ function TimelineImage({ path, file, gallery, context }: {
                   setKeyFocused(node.matches(":focus-visible"));
                 } : undefined}
                 onBlur={() => setKeyFocused(false)} style={[styles.fill, Platform.OS === "web" && styles.zoomCursor]}>
-                <Image source={{ uri: shownUri }} resizeMode="contain" style={styles.fill} accessibilityLabel={path} />
+                <Image source={{ uri: shownUri }} resizeMode={measuring ? "center" : "contain"}
+                  style={[styles.fill, measuring && { transform: [{ scale: 1 / pixelScale }] }]} accessibilityLabel={path} />
               </Pressable>
             </View>
             {showExpand ? (
