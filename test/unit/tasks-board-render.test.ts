@@ -6840,7 +6840,7 @@ describe("Tasks board, toolbar tips", () => {
       removeEventListener: (type: string) => listeners.delete(type),
     };
     const mark = (text: string, box: { left: number; top: number; width: number; height: number }) => {
-      const element = { isConnected: true, getAttribute: (name: string) => (name === "data-bctip" ? text : null), getBoundingClientRect: () => box, closest: () => element };
+      const element = { isConnected: true, matches: (selector: string) => selector === ":hover", getAttribute: (name: string) => (name === "data-bctip" ? text : null), getBoundingClientRect: () => box, closest: () => element };
       return element;
     };
     act(() => {
@@ -6850,11 +6850,12 @@ describe("Tasks board, toolbar tips", () => {
     });
     layOut(1600);
     const tip = () => hostsById("board-tip");
-    act(() => listeners.get("pointerover")!({ pointerType: "mouse", target: mark("Lane width", { left: 1700, top: 100, width: 80, height: 28 }) }));
+    act(() => listeners.get("pointerover")!({ pointerType: "mouse", target: mark(BOARD_STRINGS.en.markFilteredRead, { left: 1700, top: 100, width: 80, height: 28 }) }));
+    act(() => listeners.get("scroll")!({}));
     act(() => { vi.advanceTimersByTime(399); });
     expect(tip()).toHaveLength(0);
     act(() => { vi.advanceTimersByTime(1); });
-    expect(textOf(tip()[0]!)).toBe("Lane width");
+    expect(textOf(tip()[0]!)).toBe(BOARD_STRINGS.en.markFilteredRead);
     // Below the button, ending at its right edge: the bar's right end keeps it on the board.
     expect(StyleSheet.flatten(tip()[0]!.props.style)).toMatchObject({ top: 92, right: 20, zIndex: 40 });
     act(() => listeners.get("pointerdown")!({}));

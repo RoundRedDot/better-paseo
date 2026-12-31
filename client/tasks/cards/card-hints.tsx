@@ -253,6 +253,9 @@ function HintLayer(props: {
       close();
     };
     const onScroll = (event: Event) => {
+      // A lane can settle its scroll after pointerover. A pending board tip
+      // measures on opening, so it can still open if the pointer stayed put.
+      if (attribute === "bctip" && !shownRef.current && targetRef.current?.matches(":hover")) return;
       if (shownRef.current?.scrollable && insideTitleLayer(event.target)) return;
       close();
     };
