@@ -33,7 +33,7 @@ const SETTING_PREVIEW_TITLES: Record<string, string> = {
 /** The sample cards by lane, in the board's order, the stopped one saying so in the board's words. */
 export function previewLanes(now: number, language: TasksLanguage): Record<LaneId, TaskCard[]> {
   const stopped = BOARD_STRINGS[language].stoppedManually;
-  const lanes = { needs_input: [], running: [], review: [], done: [], archived: [] } as Record<LaneId, TaskCard[]>;
+  const lanes = { needs_input: [], running: [], waiting: [], review: [], done: [], archived: [] } as Record<LaneId, TaskCard[]>;
   for (const card of previewSampleCards(now)) {
     const title = SETTING_PREVIEW_TITLES[card.id];
     const sample = title ? { ...card, title } : card;

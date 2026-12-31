@@ -1390,15 +1390,15 @@ describe("TaskCardView rows", () => {
     expect(texts(tree.root).some((text) => text.includes("未提交"))).toBe(false);
   });
 
-  it("draws a card waiting on its subtasks with their start and length, as a running turn's", async () => {
+  it("shows a waiting worker count and update age without a running turn clock", async () => {
     const running = sample("sample-running");
     const child: TaskChild = { id: "child", title: "child", status: "running", lane: "running", timing: running.timing };
-    const card: TaskCard = { ...sample("sample-done"), lane: "running", status: "running", waitingOnSubtasks: true, children: [child] };
+    const card: TaskCard = { ...sample("sample-done"), lane: "waiting", status: "waiting", waitingOnSubtasks: true, children: [child] };
     const tree = await render(cardElement(card));
     const footer = hostByTestId(tree.root, "task-card-footer");
-    expect(texts(footer)).toEqual([RUNNING_START, "12m 30s"]);
-    expect(icons(hostByTestId(footer, "task-card-started"))).toEqual(["Clock"]);
-    expect(icons(hostByTestId(footer, "task-card-timer"))).toEqual(["Hourglass"]);
+    expect(texts(footer)).toEqual(["1 个子智能体 · 2 分钟前"]);
+    expect(footer.findAllByProps({ testID: "task-card-started" })).toHaveLength(0);
+    expect(icons(hostByTestId(tree.root, "status-waiting"))).toEqual(["Hourglass"]);
   });
 
   it("draws pills fully rounded and outlined, with a solid tag in the label colour", async () => {
@@ -3508,6 +3508,20 @@ describe("TaskCardView actions", () => {
     expect(hostByTestId(groups[1]!, "status-done")).toBeDefined();
     expect(pill.props.accessibilityLabel).toBe("3 个子任务：2 运行中 · 1 已完成");
   });
+
+  it.each([false, true])("shows the waiting count in the subtask pill (mixed=%s)", async (mixed) => {
+    const parent = sample("sample-running");
+    const waiting: TaskChild = { id: "waiting", title: "Await worker", lane: "waiting", status: "waiting" };
+    const children = mixed ? [...parent.children, waiting] : [waiting];
+    const tree = await render(cardElement({ ...parent, children }));
+    const pill = hostByTestId(tree.root, "pill-subtasks");
+    const groups = pill.findAll((node) => typeof node.type === "string" && String(node.props.testID ?? "").startsWith("subtask-count-"));
+    expect(groups.map((group) => [group.props.testID, texts(group)])).toEqual(mixed
+      ? [["subtask-count-running", ["2"]], ["subtask-count-waiting", ["1"]], ["subtask-count-done", ["1"]]]
+      : [["subtask-count-waiting", ["1"]]]);
+    expect(hostByTestId(pill, "status-waiting")).toBeDefined();
+    expect(pill.props.accessibilityLabel).toContain("1 等待中");
+  });
 });
 
 describe("TaskCardView memo", () => {
@@ -3603,16 +3617,22 @@ describe("TaskDetailCards", () => {
     React.createElement(TaskDetailCards, { card, theme: LIGHT, now: NOW, language, strings: BOARD_STRINGS[language].sidebar, ...more });
 
   it.each([
-    ["zh", 2, "等待 2 项完成"],
-    ["en", 1, "Waiting on 1 item"],
-  ] as const)("shares the waiting count between the card and details without adding its children (%s)", async (language, waitingOn, expected) => {
-    const card: TaskCard = { ...sample("sample-done"), lane: "running", status: "running", waitingOnSubtasks: true, children: sample("sample-running").children, waitingOn };
+    ["zh", 2, "2 个子智能体", "2 分钟前"],
+    ["en", 1, "Waiting on 1 item", "2m ago"],
+  ] as const)("shares the waiting count between the card and details without adding its children (%s)", async (language, waitingOn, expected, age) => {
+    const card: TaskCard = { ...sample("sample-done"), lane: "waiting", status: "waiting", waitingOnSubtasks: true, children: sample("sample-running").children, waitingOn };
     const tree = await render(cardElement(card, { language, compact: true }));
     expect(hostByTestId(tree.root, `task-card-${card.id}`).props.accessibilityHint).toBe(expected);
     // The card's footer says it too, before its timer, as the details' status line does: a phone has no hover.
-    expect(texts(hostByTestId(tree.root, "task-card-timer"))).toEqual([`${expected} · 5m 12s`]);
+    expect(texts(hostByTestId(tree.root, "task-card-timer"))).toEqual([`${expected} · ${age}`]);
     await act(async () => tree.update(details(card, { touch: true }, language)));
-    expect(texts(hostByTestId(tree.root, "detail-status-row"))).toEqual([cardStrings(language).status.running, `${expected} · 5m 12s`]);
+    expect(texts(hostByTestId(tree.root, "detail-status-row"))).toEqual([cardStrings(language).status.waiting, `${expected} · ${age}`]);
+  });
+
+  it("names counted background work without inventing a process type", async () => {
+    const card: TaskCard = { ...sample("sample-done"), lane: "waiting", status: "waiting", waitingOnSubtasks: true, waitingOn: 51, backgroundCount: 51 };
+    const tree = await render(cardElement(card, { language: "en" }));
+    expect(texts(hostByTestId(tree.root, "task-card-timer"))).toEqual(["51 background items · 2m ago"]);
   });
 
   it("hides the waiting count behind a higher-priority status or a manual stop", async () => {

@@ -22,7 +22,7 @@ import { sampleCards } from "../sample-cards";
 const CARRY = "__betterPaseoTasksCarry";
 
 /** Bump when the carried snapshot changes shape outside a card (lanes, workspaces, counts). */
-const SNAPSHOT_VERSION = 1;
+const SNAPSHOT_VERSION = 2;
 
 /** The snapshot's data, without the store methods: those would keep the disposed store alive. */
 export type CarriedBoard = Pick<TasksSnapshot, "lanes" | "counts" | "byId" | "workspaces" | "providers" | "labels">;

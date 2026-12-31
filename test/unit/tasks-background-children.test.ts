@@ -27,15 +27,15 @@ describe("background child tasks", () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
     await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
     try {
-      expect(counts).toEqual({ needsInput: 0, running: 1, review: 0, ready: true });
+      expect(counts).toEqual({ needsInput: 0, running: 0, waiting: 1, review: 0, ready: true });
       await act(async () => { fake.upsertAgent(makeAgent({ id: "child", status: "idle", workspaceId: "hidden", updatedAt: at(11), labels: { "paseo.parent-agent-id": "parent" } })); });
-      expect(counts.running).toBe(0);
+      expect(counts.waiting).toBe(0);
     } finally {
       act(() => renderer.unmount());
     }
   });
 
-  it.each([false, true])("keeps the visible parent running while its hidden child runs, including stale updates and reconnects (failed: %s)", async (failed) => {
+  it.each([false, true])("keeps the visible parent waiting while its hidden child runs, including stale updates and reconnects (failed: %s)", async (failed) => {
     const parent = makeAgent({ id: "parent", workspaceId: "visible", updatedAt: at(10), ...(failed ? { status: "error" as const, lastError: "boom" } : {}) });
     const child = makeAgent({ id: "child", workspaceId: "background", status: "running", updatedAt: at(20), labels: { "paseo.parent-agent-id": "parent" } });
     const fake = createFakePaseo({
@@ -53,12 +53,12 @@ describe("background child tasks", () => {
     await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
     try {
       const assertRunning = () => {
-        expect(tasks.lanes.running.cards.map((card) => card.id)).toEqual(["parent"]);
+        expect(tasks.lanes.waiting.cards.map((card) => card.id)).toEqual(["parent"]);
         expect(tasks.lanes.done.cards).toEqual([]);
         expect(tasks.byId.get("parent")).toMatchObject({ waitingOnSubtasks: true, children: [expect.objectContaining({ id: "child", status: "running" })] });
         expect(tasks.byId.has("unrelated")).toBe(false);
         expect(tasks.workspaces.map((workspace) => workspace.id)).toEqual(["visible"]);
-        expect(counts).toMatchObject({ running: 1, review: 0 });
+        expect(counts).toMatchObject({ running: 0, waiting: 1, review: 0 });
         expect(stopTargets(tasks.byId.get("parent")!, true, (id) => tasks.byId.get(id))).toEqual(["child"]);
       };
       assertRunning();
@@ -67,13 +67,13 @@ describe("background child tasks", () => {
       await act(async () => { fake.reconnectSubscriptions(); });
       assertRunning();
       await act(async () => { fake.upsertAgent({ ...child, status: "idle", updatedAt: at(21) }); });
-      expect(tasks.lanes.running.cards).toEqual([]);
+      expect(tasks.lanes.waiting.cards).toEqual([]);
       expect(tasks.lanes[failed ? "review" : "done"].cards.map((card) => card.id)).toEqual(["parent"]);
-      expect(counts.running).toBe(0);
+      expect(counts.waiting).toBe(0);
       await act(async () => { fake.upsertAgent({ ...child, updatedAt: at(22) }); });
       assertRunning();
       await act(async () => { fake.removeWorkspace("background"); });
-      expect(tasks.lanes.running.cards).toEqual([]);
+      expect(tasks.lanes.waiting.cards).toEqual([]);
       expect(tasks.lanes[failed ? "review" : "done"].cards.map((card) => card.id)).toEqual(["parent"]);
     } finally {
       act(() => renderer.unmount());
@@ -98,13 +98,13 @@ describe("background child tasks", () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
     await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
     try {
-      expect(tasks.lanes.running.cards.map((card) => card.id)).toEqual(["parent"]);
+      expect(tasks.lanes.waiting.cards.map((card) => card.id)).toEqual(["parent"]);
       expect(stopTargets(tasks.byId.get("parent")!, true, (id) => tasks.byId.get(id))).toEqual(["grandchild"]);
     } finally {
       act(() => renderer.unmount());
     }
   });
-  it("hides a background agent of a visible workspace and keeps its parent running (Paseo 0.16)", async () => {
+  it("hides a background agent of a visible workspace and keeps its parent waiting (Paseo 0.16)", async () => {
     const parent = makeAgent({ id: "parent", workspaceId: "visible", updatedAt: at(10) });
     const helper = makeAgent({ id: "helper", workspaceId: "visible", status: "running", background: true, updatedAt: at(20), labels: { "paseo.parent-agent-id": "parent" } });
     const fake = createFakePaseo({
@@ -123,14 +123,14 @@ describe("background child tasks", () => {
     try {
       const shown = () => Object.values(tasks.lanes).flatMap((lane) => lane.cards.map((card) => card.id));
       expect(shown()).toEqual(["parent"]);
-      expect(tasks.lanes.running.cards.map((card) => card.id)).toEqual(["parent"]);
+      expect(tasks.lanes.waiting.cards.map((card) => card.id)).toEqual(["parent"]);
       expect(tasks.byId.has("orphan")).toBe(false);
-      expect(counts).toMatchObject({ running: 1, review: 0 });
+      expect(counts).toMatchObject({ running: 0, waiting: 1, review: 0 });
       expect(stopTargets(tasks.byId.get("parent")!, true, (id) => tasks.byId.get(id))).toEqual(["helper"]);
       await act(async () => { fake.upsertAgent({ ...helper, status: "idle", updatedAt: at(22) }); });
       expect(shown()).toEqual(["parent"]);
       expect(tasks.lanes.done.cards.map((card) => card.id)).toEqual(["parent"]);
-      expect(counts.running).toBe(0);
+      expect(counts.waiting).toBe(0);
     } finally {
       act(() => renderer.unmount());
     }

@@ -44,7 +44,7 @@ const SCREEN_ID = "tasks";
 
 /**
  * The sidebar's Tasks row (prototype 03): highlighted while the board is
- * open, with "input · running · review" counts on the right per `sidebar.count`.
+ * open, with "input · running · waiting · review" counts on the right per `sidebar.count`.
  * Opens the board with the filters it showed last in this session.
  *
  * While the settings load it draws `placeholder` (the bundle's plain row,
@@ -275,7 +275,7 @@ function useSidebarQuestionsAndHidden(
   return { dialog, cards, hidden, hiddenControl, questionDialog, language };
 }
 
-/** Needs input, running and review, in the board's lane order, as the board's filters leave them; needs input in the warning colour. */
+/** Active counts in lane order, as the board's filters leave them; needs input in the warning colour. */
 function CountedTasksRow(props: PluginSidebarItemProps & { label: string; mode: Exclude<SidebarCount, "none">; settings: TasksSettings; dialog: QuestionDialogStore; beforeRelease: (paseo: PaseoApi) => void; sharedRemoteSeen: Map<string, PaseoApi>; committedQuestionsRef: React.MutableRefObject<readonly TaskCard[]> }) {
   const paseo = usePaseo();
   const scope = useBoardCountScope(paseo, props.host.id, props.settings);
@@ -390,6 +390,7 @@ function OverviewTasksEntry(props: PluginSidebarItemProps & { settings: TasksSet
             counts={{
               needs_input: ready ? lanes.needs_input.cards.length : null,
               running: ready ? lanes.running.cards.length : null,
+              waiting: ready ? lanes.waiting.cards.length : null,
               review: ready ? lanes.review.cards.length : null,
               done: history && !lanes.done.initialLoading ? lanes.done.cards.length : null,
               archived: options.includeArchived ? (history && !lanes.archived.initialLoading ? lanes.archived.cards.length : null) : undefined,

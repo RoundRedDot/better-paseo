@@ -31,7 +31,7 @@ function handle(cards: TaskCard[], patch: Partial<TasksHandle> = {}): TasksHandl
   }
   return {
     lanes,
-    counts: { needsInput: 0, running: 0, review: 0, done: 0, archived: 0 },
+    counts: { needsInput: 0, running: 0, waiting: 0, review: 0, done: 0, archived: 0 },
     byId: new Map(cards.map((card) => [card.id, card])),
     workspaces: [],
     providers: [],
@@ -172,6 +172,7 @@ describe("mergeHosts", () => {
     expect(merged.counts).toEqual({
       needsInput: merged.lanes.needs_input.cards.length,
       running: merged.lanes.running.cards.length,
+      waiting: merged.lanes.waiting.cards.length,
       review: merged.lanes.review.cards.length,
       done: merged.lanes.done.cards.length,
       archived: merged.lanes.archived.cards.length,

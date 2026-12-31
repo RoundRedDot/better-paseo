@@ -161,12 +161,14 @@ function OverviewRow({ lanes, history, ...props }: OverviewProps & { lanes: Lane
   const [contentWidth, setContentWidth] = useState(0);
   const gap = history ? 8 : 4;
   const cellWidth = (rowWidth - gap * (lanes.length - 1)) / lanes.length;
-  const hideLabel = rowWidth > 0 && contentWidth + ICON_SIZE + LABEL_GAP > cellWidth;
+  const required = contentWidth + ICON_SIZE + LABEL_GAP;
+  const crowded = rowWidth > 0 && required > cellWidth;
+  const wrap = !history && crowded && 2 * required + gap <= rowWidth;
   return (
     <View
       pointerEvents="box-none"
       onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}
-      style={{ flexDirection: "row", gap, marginTop: history ? 8 : 0 }}
+      style={{ flexDirection: "row", flexWrap: wrap ? "wrap" : "nowrap", gap, marginTop: history ? 8 : 0 }}
     >
       {/* Only history counts share the label line. Measure each pair even when labels are hidden. */}
       <View
@@ -184,12 +186,12 @@ function OverviewRow({ lanes, history, ...props }: OverviewProps & { lanes: Lane
           </View>
         ))}
       </View>
-      {lanes.map((lane) => <OverviewCell key={lane} {...props} lane={lane} hideLabel={hideLabel} />)}
+      {lanes.map((lane) => <OverviewCell key={lane} {...props} lane={lane} wrap={wrap} hideLabel={crowded && !wrap} />)}
     </View>
   );
 }
 
-function OverviewCell({ lane, hideLabel, labelColor, theme, language, counts, compact, onOpen }: OverviewProps & { lane: LaneId; hideLabel: boolean; labelColor: string }) {
+function OverviewCell({ lane, wrap, hideLabel, labelColor, theme, language, counts, compact, onOpen }: OverviewProps & { lane: LaneId; wrap: boolean; hideLabel: boolean; labelColor: string }) {
   const { hovered, hoverProps } = useHover();
   const { foreground, foregroundMuted, card } = useTaskTokens(theme);
   const history = isHistoryLane(lane);
@@ -205,7 +207,8 @@ function OverviewCell({ lane, hideLabel, labelColor, theme, language, counts, co
       onPress={() => onOpen?.(lane)}
       style={({ pressed }) => ({
         ...overviewOutline(foregroundMuted),
-        flexBasis: 0, flexGrow: 1, minHeight: compact ? 44 : 32,
+        // Fit two but never three per line, then share the space left after the gap.
+        flexBasis: wrap ? "40%" : 0, flexGrow: 1, minHeight: compact ? 44 : 32,
         flexDirection: history ? "row" : "column",
         alignItems: "center", justifyContent: "center", paddingVertical: 4,
         columnGap: COUNT_GAP, rowGap: 2, borderRadius: 8,

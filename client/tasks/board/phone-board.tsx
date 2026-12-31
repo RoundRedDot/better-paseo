@@ -119,7 +119,7 @@ export function PhoneBoard(props: {
   const badge = activeFilterCount(board.params, board.defaults);
   const { doneWindow, filters } = resolveBoardParams(board.params, board.defaults);
 
-  // The tabs: a quarter of the bar each (a fifth with the archived lane), or
+  // The tabs: a fifth of the bar each (a sixth with the archived lane), or
   // as wide as their content when a large system font outgrows that share,
   // the bar then scrolling sideways. The active tab is raised as a card.
   const [barWidth, setBarWidth] = useState(0);

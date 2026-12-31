@@ -4,18 +4,25 @@ import { NAME_KEYS, type BoardSort, type SortDirection, type SortKey } from "./s
 import type { TasksLanguage } from "../i18n";
 import { createLocaleRecord, remotePlural, remoteText } from "../../i18n/overlay";
 
+const enLanes: Record<LaneId, string> = {
+  needs_input: "Needs input", running: "Running", waiting: "Waiting", review: "Review", done: "Done", archived: "Archived",
+};
+const zhLanes: Record<LaneId, string> = {
+  needs_input: "待输入", running: "运行中", waiting: "等待中", review: "待查看", done: "已完成", archived: "已归档",
+};
+
 /** The board's own words; Chinese follows the prototype. */
 const en = {
   /** The board's name: screen title, sidebar row, settings page. */
   name: "Tasks",
   /** The Command Center item. */
   openBoard: "Open Tasks",
-  lanes: { needs_input: "Waiting", running: "Running", review: "Review", done: "Done", archived: "Archived" } as Record<LaneId, string>,
-  /** The phone's tabs: a quarter of 390 each. */
-  tabs: { needs_input: "Waiting", running: "Running", review: "Review", done: "Done", archived: "Archived" } as Record<LaneId, string>,
+  lanes: enLanes,
+  tabs: enLanes,
   laneEmpty: {
     needs_input: "No tasks waiting for you",
     running: "No tasks running",
+    waiting: "No tasks waiting on work",
     review: "Nothing to review",
     done: "No finished tasks in this window",
     archived: "No archived tasks in this window",
@@ -23,6 +30,7 @@ const en = {
   laneEmptyHint: {
     needs_input: "Tasks that need permission or an answer show up here",
     running: "Start a task in any workspace and it shows up here",
+    waiting: "Tasks waiting for background work or other agents after their turn show up here",
     review: "Finished or failed tasks wait here until you look",
     done: "Switch to 7 days or All to see older tasks",
     archived: "Archived tasks, and those of archived workspaces, show up here. Switch to 7 days or All to see older ones",
@@ -87,7 +95,7 @@ const en = {
   hideSubtasks: "Hide subtasks",
   /** The board's switch: on shows every subtask. */
   showSubtasks: "Show subtasks",
-  showSubtasksHint: "When off, running, waiting and failed subtasks still show, unless their parent's card is in the same lane",
+  showSubtasksHint: "When off, running and waiting subtasks fold into a visible parent. Subtasks that need input or failed stay unless listed in the same lane.",
   searchContains: "Contains",
   doneWindowLabel: "Done",
   clear: "Clear",
@@ -232,11 +240,12 @@ const en = {
 const zh: typeof en = {
   name: "任务",
   openBoard: "打开任务",
-  lanes: { needs_input: "待输入", running: "运行中", review: "待查看", done: "已完成", archived: "已归档" },
-  tabs: { needs_input: "待输入", running: "运行中", review: "待查看", done: "已完成", archived: "已归档" },
+  lanes: zhLanes,
+  tabs: zhLanes,
   laneEmpty: {
     needs_input: "没有等待你处理的任务",
     running: "当前没有运行中的任务",
+    waiting: "当前没有等待中的任务",
     review: "没有未查看的结果",
     done: "这个时间范围内没有已完成的任务",
     archived: "这个时间范围内没有已归档的任务",
@@ -244,6 +253,7 @@ const zh: typeof en = {
   laneEmptyHint: {
     needs_input: "运行中的任务需要权限或回答时会出现在这里",
     running: "在任一工作区启动任务后会出现在这里",
+    waiting: "回合结束后，等待后台工作或其他代理完成的任务会出现在这里",
     review: "跑完或失败的任务会先到这里等你查看",
     done: "可以切换到「7 天」或「全部」查看更早的任务",
     archived: "已归档的任务和已归档工作区里的任务会出现在这里。切换到「7 天」或「全部」可以看更早的",
@@ -300,7 +310,7 @@ const zh: typeof en = {
   labels: "标签",
   hideSubtasks: "隐藏子任务",
   showSubtasks: "显示子任务",
-  showSubtasksHint: "关闭时，运行中、待输入和失败的子任务仍会显示，父任务在同一泳道时除外",
+  showSubtasksHint: "关闭后，运行中和等待中的子任务收起到可见的父卡片。待输入和失败的子任务仅在同一泳道的父卡片中列出时收起。",
   searchContains: "包含",
   doneWindowLabel: "已完成",
   clear: "清除",
@@ -492,6 +502,7 @@ export const BOARD_STRINGS: Readonly<Record<TasksLanguage, BoardStrings>> = crea
 export const LANE_EMPTY_ICON: Readonly<Record<LaneId, string>> = {
   needs_input: "CircleCheck",
   running: "CircleDashed",
+  waiting: "Hourglass",
   review: "Inbox",
   done: "Archive",
   archived: "Archive",

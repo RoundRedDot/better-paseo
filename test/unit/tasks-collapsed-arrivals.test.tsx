@@ -2,7 +2,7 @@ import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act } from "react-test-renderer";
 import type { PluginTheme } from "@getpaseo/plugin";
-import type { LaneId, LaneModel, TaskCard } from "../../client/tasks/model";
+import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
 
 vi.mock("react-native", async () => import("./helpers/rn-mock"));
 const motion = vi.hoisted(() => ({ reduced: false }));
@@ -15,7 +15,7 @@ import { withAlpha } from "../../client/components/theme-tokens";
 
 const now = Date.parse("2026-11-10T12:00:00Z");
 const card = (id: string, lane: LaneId, age = 0) => ({ id, lane, timing: { createdAt: new Date(now - age).toISOString() } }) as TaskCard;
-const lanes = (cards: TaskCard[]) => Object.fromEntries(["needs_input", "running", "review", "done", "archived"].map((lane) => [lane, { cards: cards.filter((item) => item.lane === lane) }])) as Record<LaneId, LaneModel>;
+const lanes = (cards: TaskCard[]) => Object.fromEntries(LANE_ORDER.map((lane) => [lane, { cards: cards.filter((item) => item.lane === lane) }])) as Record<LaneId, LaneModel>;
 const theme = { colors: { surface0: "#ffffff", surface1: "#fafafa", surface2: "#f4f4f5", border: "#e4e4e7", foreground: "#09090b", foregroundMuted: "#71717a", accent: "#2563eb", accentForeground: "#ffffff", statusSuccess: "#16a34a", statusWarning: "#d97706", statusDanger: "#dc2626" } } as PluginTheme;
 
 beforeEach(() => { motion.reduced = false; });
@@ -47,9 +47,9 @@ describe("collapsed lane arrivals", () => {
     act(() => renderer.unmount());
   });
 
-  it.each(["needs_input", "running", "review", "done", "archived"] as const)("uses a soft %s status color", (lane) => {
+  it.each(LANE_ORDER)("uses a soft %s status color", (lane) => {
     const tokens = taskTokens(theme);
-    const colors = { needs_input: tokens.status.warning, running: tokens.status.running, review: tokens.status.success, done: tokens.status.success, archived: tokens.foregroundMuted };
+    const colors = { needs_input: tokens.status.warning, running: tokens.status.running, waiting: tokens.foregroundMuted, review: tokens.status.success, done: tokens.status.success, archived: tokens.foregroundMuted };
     let renderer!: TestRenderer.ReactTestRenderer;
     act(() => { renderer = TestRenderer.create(<CollapsedArrivalMarker ids={["a"]} lane={lane} theme={theme} />); });
     const marker = renderer.root.findByProps({ testID: `lane-new-marker-${lane}` }).findByType(Animated.View);

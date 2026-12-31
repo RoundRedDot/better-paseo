@@ -25,7 +25,11 @@ describe("stable tablet lane widths", () => {
     expect(boardLaneLayout(1024, LANE_ORDER, collapsed, "default", 1024, "stable").laneWidth).toBe(300);
     expect(boardLaneLayout(600, LANE_ORDER, collapsed, "default", 600, "stable").laneWidth).toBe(284);
     expect(boardLaneLayout(1024, LANE_ORDER, collapsed, "wide", 1024, "stable").laneWidth).toBe(340);
-    // Desktop retains its existing redistribution of the freed space.
-    expect(boardLaneLayout(1024, LANE_ORDER, collapsed).laneWidth).toBe(340);
+    // Three active lanes still need the minimum width. Folding one more lets
+    // desktop redistribute the space while tablet lanes keep their width.
+    expect(boardLaneLayout(1024, LANE_ORDER, collapsed).laneWidth).toBe(300);
+    const threeFolded = [...collapsed, "waiting"] as const;
+    expect(boardLaneLayout(1024, LANE_ORDER, threeFolded).laneWidth).toBe(340);
+    expect(boardLaneLayout(1024, LANE_ORDER, threeFolded, "default", 1024, "stable").laneWidth).toBe(300);
   });
 });

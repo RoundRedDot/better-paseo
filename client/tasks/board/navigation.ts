@@ -106,8 +106,8 @@ export interface TabBox {
   row?: { x: number; width: number };
 }
 
-/** True when some tab's content is wider than its share of the bar (a quarter, a fifth with the archived lane): the tabs then size to content and scroll. */
-export function tabsOverflow(boxes: Partial<Record<LaneId, TabBox>>, barWidth: number, tabs = ACTIVE_LANE_ORDER.length): boolean {
+/** True when some tab is wider than its share of the bar: tabs then size to content and scroll. */
+export function tabsOverflow(boxes: Partial<Record<LaneId, TabBox>>, barWidth: number, tabs: number = ACTIVE_LANE_ORDER.length): boolean {
   if (barWidth <= 0) return false;
   return Object.values(boxes).some((box) => (box?.row?.width ?? 0) > barWidth / tabs + 0.5);
 }
@@ -130,7 +130,7 @@ export function defaultLane(needsInput: number, remembered: LaneId | null): Lane
   return needsInput > 0 ? "needs_input" : "running";
 }
 
-/** One trailing count of the sidebar row, in lane order: needs input, running, review. */
+/** One trailing count of the sidebar row, in lane order. */
 export interface SidebarCountPart {
   lane: Exclude<LaneId, "done" | "archived">;
   count: number;
@@ -138,13 +138,13 @@ export interface SidebarCountPart {
 
 /** The sidebar row's trailing counts; a zero count is left out, so it disappears. */
 export function sidebarCountParts(
-  counts: Pick<BoardCounts, "needsInput" | "running" | "review">,
+  counts: Pick<BoardCounts, "needsInput" | "running" | "waiting" | "review">,
   mode: SidebarCount,
 ): SidebarCountPart[] {
   if (mode === "none") return [];
   const all: SidebarCountPart[] = [
     { lane: "needs_input", count: counts.needsInput },
-    ...(mode === "all" ? [{ lane: "running", count: counts.running }, { lane: "review", count: counts.review }] as const : []),
+    ...(mode === "all" ? [{ lane: "running", count: counts.running }, { lane: "waiting", count: counts.waiting }, { lane: "review", count: counts.review }] as const : []),
   ];
   return all.filter((part) => part.count > 0);
 }
@@ -153,8 +153,8 @@ import type { SupportedLocale } from "../../../shared/i18n";
 import { remotePlural, remoteText } from "../../i18n/overlay";
 
 const SIDEBAR_COUNT_TEXT: Record<"en" | "zh", Record<SidebarCountPart["lane"], (count: number) => string>> = {
-  en: { needs_input: (n) => `${n} need input`, running: (n) => `${n} running`, review: (n) => `${n} to review` },
-  zh: { needs_input: (n) => `${n} 个待输入`, running: (n) => `${n} 个运行中`, review: (n) => `${n} 个待查看` },
+  en: { needs_input: (n) => `${n} need input`, running: (n) => `${n} running`, waiting: (n) => `${n} waiting`, review: (n) => `${n} to review` },
+  zh: { needs_input: (n) => `${n} 个待输入`, running: (n) => `${n} 个运行中`, waiting: (n) => `${n} 个等待中`, review: (n) => `${n} 个待查看` },
 };
 
 /** The counts as the row's accessibility text, "" when nothing shows. */
@@ -192,9 +192,9 @@ export const LANES = {
 } as const;
 
 /**
- * Each `board.laneWidth`'s scroll width and widest lane. Four lanes stop
- * scrolling on a board 1088 wide at narrow (4 x 260 + 48), 1248 at default
- * and 1408 at wide; the widest cards are 262, 322 and 382. On a narrower
+ * Each `board.laneWidth`'s scroll width and widest lane. Five expanded lanes
+ * fit a board 1356 wide at narrow (5 x 260 + 56), 1556 at default
+ * and 1756 at wide; the widest cards are 262, 322 and 382. On a narrower
  * board default lanes adapt down to 260 and narrow lanes down to 220, keeping
  * a 40 pt difference while scrolling. Wide lanes use 300 below a 632 pt board.
  */
@@ -253,7 +253,7 @@ export function laneLayout(viewport: number, expanded: number, collapsed: number
 }
 
 /**
- * Size lanes from the four active lanes; archived only adds to the row's
+ * Size lanes from the five active lanes; archived only adds to the row's
  * extent. When all active lanes are folded, size the archived lane as the
  * sole expanded lane beside their strips. The sidebar only reduces the
  * scroll viewport; lane sizing uses the full board width. Stable sizing on
@@ -264,7 +264,8 @@ export function boardLaneLayout(boardWidth: number, order: readonly LaneId[], co
   const activeCollapsed = sizing === "stable" ? 0 : ACTIVE_LANE_ORDER.filter((id) => collapsed.includes(id)).length;
   const activeExpanded = ACTIVE_LANE_ORDER.length - activeCollapsed;
   const { laneWidth } = laneLayout(boardWidth, Math.max(1, activeExpanded), activeCollapsed, size);
-  const lanesWidth = order.reduce((sum, id) => sum + (collapsed.includes(id) ? LANES.collapsed : laneWidth), 0);
-  const contentWidth = Math.max(viewport, 2 * LANES.edge + Math.max(0, order.length - 1) * LANES.gap + lanesWidth);
+  const folded = order.filter((id) => collapsed.includes(id)).length;
+  const fixed = 2 * LANES.edge + Math.max(0, order.length - 1) * LANES.gap + folded * LANES.collapsed;
+  const contentWidth = Math.max(viewport, fixed + (order.length - folded) * laneWidth);
   return { laneWidth, contentWidth, scroll: contentWidth > viewport };
 }

@@ -88,7 +88,10 @@ export function CollapsedArrivalMarker(props: { ids: readonly string[]; theme: P
   if (!props.ids.length) return null;
   const diameter = Math.round((props.ids.length > 99 ? 32 : props.ids.length > 9 ? 26 : 22) * Math.max(1, fontScale));
   const tokens = taskTokens(props.theme);
-  const background = props.lane === "needs_input" ? tokens.status.warning : props.lane === "running" ? tokens.status.running : props.lane === "archived" ? tokens.foregroundMuted : tokens.status.success;
+  const background = props.lane === "needs_input" ? tokens.status.warning
+    : props.lane === "running" ? tokens.status.running
+    : props.lane === "waiting" || props.lane === "archived" ? tokens.foregroundMuted
+    : tokens.status.success;
   return (
     <View pointerEvents="none" testID={`lane-new-marker-${props.lane}`} style={{ alignItems: "center", justifyContent: "center" }}>
       <Animated.View style={{ opacity: scale, transform: [{ scale: scale.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] }) }], width: diameter, height: diameter, borderRadius: diameter / 2, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(background, tokens.isDark ? 0.25 : 0.2) }}>

@@ -19,7 +19,7 @@ import { cardOnHost } from "../data/all-hosts";
 import { useSearchFirstPrompts, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { tasksI18nRevision, useTasksLanguage, type TasksLanguage } from "../i18n";
-import { LANE_ORDER, boardLaneOrder, hostKeyOf, opensInPaseo, openOnHost, readKey, remoteCard, remoteUnarchiveBlocked, searchMessageKey, searchMessageKeyOn, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
+import { LANE_ORDER, PENDING_LANES, boardLaneOrder, hostKeyOf, opensInPaseo, openOnHost, readKey, remoteCard, remoteUnarchiveBlocked, searchMessageKey, searchMessageKeyOn, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
 
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { DEFAULT_CARD_TITLE_LINES, type CardTitleLineCount } from "../device-store";
@@ -115,11 +115,11 @@ export interface BoardController {
   cardOn(id: string, host: string | null, subagentParentId?: string | null): TaskCard | undefined;
   /** Per lane, the cards the filters leave out, so the lane can say why its count is below the sidebar's. */
   hidden: Record<LaneId, number>;
-  /** While subtasks are hidden: the waiting, running and review cards that leaves out, for the subtasks switch's badge. */
+  /** Hidden Needs input, Running, Waiting and Review cards for the subtasks switch's badge. */
   hiddenSubtasks: number;
   /** Whether a card is present in the unfiltered lanes for the current history window (stable callback). */
   inUnfilteredWindow(card: TaskCard): boolean;
-  /** The lanes the board draws, left to right: the four, and archived after done when `board.showArchived` is on. */
+  /** The five lanes in display order, plus Archived after Done when `board.showArchived` is on. */
   laneOrder: readonly LaneId[];
 
 
@@ -1110,9 +1110,6 @@ export function hiddenCounts(all: Record<LaneId, LaneModel>, shown: Record<LaneI
   for (const id of LANE_ORDER) out[id] = Math.max(0, all[id].cards.length - shown[id].cards.length);
   return out;
 }
-
-/** The lanes still waiting on someone: the sidebar's counts. */
-const PENDING_LANES: readonly LaneId[] = ["needs_input", "running", "review"];
 
 /**
  * The pending cards hiding subtasks leaves out of `shown`: the same filters

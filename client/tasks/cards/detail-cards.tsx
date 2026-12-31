@@ -1167,7 +1167,7 @@ function StatusSub(props: Inner & { small: number }) {
   const text = useTime(props.time, (time) => {
     const ran = running ? since(card.timing.turnStartedAt, time) : null;
     if (ran !== null) return strings.details.turnClock(formatTurnClock(ran));
-    return cardTimer(card, props.now, props.language)?.text ?? "";
+    return cardTimer(card, time, props.language)?.text ?? "";
   });
   if (!text && !waiting) return null;
   return (

@@ -385,15 +385,18 @@ describe("phone lanes", () => {
     expect(swipeStep(0, 200)).toBe(0);
   });
 
-  it("lets the tabs size to content only when one outgrows its quarter", () => {
+  it("lets the tabs size to content only when one outgrows its fifth", () => {
     expect(tabsOverflow({}, 400)).toBe(false);
-    expect(tabsOverflow({ running: { row: { x: 0, width: 100 } } }, 400)).toBe(false);
+    expect(tabsOverflow({ running: { row: { x: 0, width: 80 } } }, 400)).toBe(false);
+    expect(tabsOverflow({ waiting: { row: { x: 0, width: 81 } } }, 400)).toBe(true);
     expect(tabsOverflow({ running: { row: { x: 0, width: 112 } } }, 400)).toBe(true);
     expect(tabsOverflow({ running: { row: { x: 0, width: 112 } } }, 0)).toBe(false);
   });
 
   it("does not wrap past either end", () => {
     expect(laneAfter("needs_input", 1)).toBe("running");
+    expect(laneAfter("running", 1)).toBe("waiting");
+    expect(laneAfter("waiting", 1)).toBe("review");
     expect(laneAfter("needs_input", -1)).toBeNull();
     expect(laneAfter("done", 1)).toBeNull();
     expect(laneAfter("review", 0)).toBeNull();
@@ -413,12 +416,12 @@ describe("phone lanes", () => {
 });
 
 describe("sidebar counts", () => {
-  const counts = { needsInput: 2, running: 3, review: 4 };
+  const counts = { needsInput: 2, running: 3, waiting: 55, review: 4 };
   const input = (count: number) => ({ lane: "needs_input", count });
   const running = (count: number) => ({ lane: "running", count });
   const review = (count: number) => ({ lane: "review", count });
   it.each([
-    ["all", counts, [input(2), running(3), review(4)], "2 need input, 3 running, 4 to review", "2 个待输入，3 个运行中，4 个待查看"],
+    ["all", counts, [input(2), running(3), { lane: "waiting", count: 55 }, review(4)], "2 need input, 3 running, 55 waiting, 4 to review", "2 个待输入，3 个运行中，55 个等待中，4 个待查看"],
     ["input-only", counts, [input(2)], "2 need input", "2 个待输入"],
     ["none", counts, [], "", ""],
     ["all", { needsInput: 1, running: 0, review: 0 }, [input(1)], "1 need input", "1 个待输入"],
@@ -427,7 +430,7 @@ describe("sidebar counts", () => {
     ["input-only", { needsInput: 0, running: 4, review: 1 }, [], "", ""],
     ["all", { needsInput: 0, running: 0, review: 0 }, [], "", ""],
   ] as const)("%s with %j", (mode, value, parts, en, zh) => {
-    const result = sidebarCountParts(value, mode);
+    const result = sidebarCountParts({ waiting: 0, ...value }, mode);
     expect(result).toEqual(parts);
     expect(sidebarCountText(result, "en")).toBe(en);
     expect(sidebarCountText(result, "zh")).toBe(zh);
@@ -441,7 +444,7 @@ function handle(): TasksHandle {
   ) as Record<LaneId, LaneModel>;
   return {
     lanes,
-    counts: { needsInput: 1, running: 2, review: 2, done: 1, archived: 0 },
+    counts: { needsInput: 1, running: 2, waiting: 0, review: 2, done: 1, archived: 0 },
     byId: new Map(cards.map((card) => [card.id, card])),
     workspaces: [
       { id: "wks_sample", name: "tasks-board", projectId: "prj_sample", projectName: "better-paseo", projectPath: "/Users/alice/better-paseo" },
@@ -845,11 +848,11 @@ describe("lane widths", () => {
       for (let count = 0; count < ACTIVE_LANE_ORDER.length; count++) {
         const collapsed = ACTIVE_LANE_ORDER.slice(0, count);
         const hidden = boardLaneLayout(viewport, ACTIVE_LANE_ORDER, collapsed, size);
-        expect(hidden).toEqual(laneLayout(viewport, 4 - count, count, size));
+        expect(hidden).toEqual(laneLayout(viewport, 5 - count, count, size));
         for (const folded of [false, true]) {
           const shown = boardLaneLayout(viewport, LANE_ORDER, folded ? [...collapsed, "archived"] : collapsed, size);
           expect(shown.laneWidth).toBe(hidden.laneWidth);
-          const extent = fixed(5, count + Number(folded)) + (5 - count - Number(folded)) * hidden.laneWidth;
+          const extent = fixed(6, count + Number(folded)) + (6 - count - Number(folded)) * hidden.laneWidth;
           expect(shown.contentWidth).toBe(Math.max(viewport, extent));
           expect(shown.scroll).toBe(extent > viewport);
         }
@@ -858,11 +861,11 @@ describe("lane widths", () => {
     }
   });
 
-  it("sizes archived beside four folded lanes and accounts for a row of only strips", () => {
+  it("sizes archived beside five folded lanes and accounts for a row of only strips", () => {
     const shown = boardLaneLayout(540, LANE_ORDER, ACTIVE_LANE_ORDER);
-    expect(shown).toEqual({ laneWidth: 324, contentWidth: 540, scroll: false });
-    expect(boardLaneLayout(200, LANE_ORDER, LANE_ORDER)).toMatchObject({ contentWidth: 256, scroll: true });
-    expect(boardLaneLayout(200, ACTIVE_LANE_ORDER, LANE_ORDER)).toMatchObject({ contentWidth: 208, scroll: true });
+    expect(shown).toEqual({ laneWidth: 276, contentWidth: 540, scroll: false });
+    expect(boardLaneLayout(200, LANE_ORDER, LANE_ORDER)).toMatchObject({ contentWidth: 304, scroll: true });
+    expect(boardLaneLayout(200, ACTIVE_LANE_ORDER, LANE_ORDER)).toMatchObject({ contentWidth: 256, scroll: true });
   });
 
   it("shares a window among four lanes with no scrolling, up to the maximum", () => {

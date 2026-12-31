@@ -118,6 +118,7 @@ function sortValue(card: TaskCard, key: SortKey, now: number): string | number |
     case "duration":
       if (turnRunning(card)) return since(card.timing.turnStartedAt, now);
       if (card.lane === "needs_input") return since(card.timing.attentionAt, now);
+      if (card.lane === "waiting") return since(card.timing.updatedAt, now);
       return card.timing.lastTurnMs;
   }
 }

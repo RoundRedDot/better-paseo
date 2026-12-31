@@ -20,7 +20,7 @@ export function ChildMark(props: { child: TaskChild; tokens: TaskTokens; theme: 
   const { child, tokens } = props;
   const status = child.status;
   let corner: React.ReactNode = null;
-  if (status === "running" || status === "needs_input") {
+  if (status === "running" || status === "waiting" || status === "needs_input") {
     corner = (
       <View style={{ position: "absolute", right: -5, bottom: -5, width: 14, height: 14, borderRadius: 7, backgroundColor: props.backdrop, alignItems: "center", justifyContent: "center" }}>
         <View style={{ margin: -1 }}>

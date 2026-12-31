@@ -184,6 +184,10 @@ describe("Tasks board preview", () => {
     expect(new Set(all.map((card) => card.provider))).toEqual(new Set(["claude", "codex", "gemini", "pi"]));
     expect(lanes.needs_input.map((card) => card.permission?.kind)).toEqual(["tool", "question"]);
     expect(lanes.running.some((card) => card.parent !== null)).toBe(true);
+    expect(lanes.waiting).toMatchObject([
+      { status: "waiting", waitingOn: 2, backgroundCount: 2, stoppable: false },
+      { status: "waiting", waitingOn: 1, children: [{ status: "running" }], stoppable: false },
+    ]);
     expect(lanes.review.some((card) => card.status === "failed")).toBe(true);
     const stopped = lanes.done.find((card) => card.stoppedManually)!;
     expect(stopped.error).toBe("Stopped manually");
@@ -203,7 +207,7 @@ describe("Tasks board preview", () => {
     ]);
   });
 
-  it("wide, draws the four lanes side by side in the board's order", () => {
+  it("wide, draws the five lanes side by side in the board's order", () => {
     const r = draw({}, 1400);
     expect(byTestID(r.root, "tasks-preview-lanes")).toHaveLength(1);
     const lanes = LANE_ORDER.map((id) => byTestID(r.root, `tasks-preview-lane-${id}`)[0]!);
@@ -215,12 +219,12 @@ describe("Tasks board preview", () => {
   });
 
   it.each([
-    [600, "narrow", 244, 1024],
-    [600, "default", 284, 1184],
-    [600, "wide", 300, 1248],
-    [800, "narrow", 260, 1088],
-    [800, "default", 300, 1248],
-    [800, "wide", 340, 1408],
+    [600, "narrow", 244, 1276],
+    [600, "default", 284, 1476],
+    [600, "wide", 300, 1556],
+    [800, "narrow", 260, 1356],
+    [800, "default", 300, 1556],
+    [800, "wide", 340, 1756],
   ] as const)("tablet preview at %i uses %s lanes (%i pt) and scrolls the whole row", (width, laneWidth, expectedWidth, contentWidth) => {
     const r = draw({ values: { ...DEFAULT_TASKS_SETTINGS, board: { ...DEFAULT_TASKS_SETTINGS.board, laneWidth } } }, width);
     expect(byTestID(r.root, "tasks-preview-tabs")).toHaveLength(0);
@@ -234,6 +238,8 @@ describe("Tasks board preview", () => {
     // Resizing and editing a lane preset never change the chosen device mode.
     draw({ values: DEFAULT_TASKS_SETTINGS }, 1600);
     expect(byTestID(r.root, "tasks-preview-tabs")).toHaveLength(0);
+    expect(StyleSheet.flatten(byTestID(r.root, "tasks-preview-lane-running")[0]!.props.style).width).toBe(308.8);
+    draw({ values: DEFAULT_TASKS_SETTINGS }, 1800);
     expect(StyleSheet.flatten(byTestID(r.root, "tasks-preview-lane-running")[0]!.props.style).width).toBe(340);
   });
 
@@ -246,7 +252,7 @@ describe("Tasks board preview", () => {
       }));
     });
     const lane = byTestID(renderer!.root, "tasks-preview-lane-needs_input")[0]!;
-    const heading = hosts(lane, (node) => (node.type as unknown) === "Text" && textOf(node) === "Waiting")[0]!;
+    const heading = hosts(lane, (node) => (node.type as unknown) === "Text" && textOf(node) === "Needs input")[0]!;
     expect(StyleSheet.flatten(heading.props.style).fontSize).toBe(Math.round(12 * base / 14));
     const title = byTestID(lane, "task-card-title")[0]!;
     expect(StyleSheet.flatten(title.props.style).fontSize).toBe(Math.round(12 * base / 14));
@@ -257,8 +263,12 @@ describe("Tasks board preview", () => {
     expect(byTestID(r.root, "tasks-preview-tabs")).toHaveLength(1);
     expect(cardIds(r.root)).toEqual(["sample-input", "sample-question"]);
     const tabs = hosts(r.root, (node) => node.props.accessibilityRole === "tab");
-    expect(tabs).toHaveLength(4);
-    act(() => tabs[3]!.props.onPress());
+    expect(tabs).toHaveLength(5);
+    act(() => tabs[2]!.props.onPress());
+    expect(cardIds(r.root)).toEqual(["sample-background", "sample-worker"]);
+    expect(textOf(r.root)).toContain("2 background items");
+    expect(textOf(r.root)).toContain("1 worker");
+    act(() => tabs[4]!.props.onPress());
     expect(cardIds(r.root)).toEqual(["sample-done", "sample-stopped"]);
     expect(textOf(r.root)).toContain("Stopped manually");
   });
@@ -285,13 +295,13 @@ describe("Tasks board preview", () => {
     expect(byTestID(r.root, "tasks-preview-lane-archived")).toHaveLength(0);
     draw({ values: on });
     const ids = hosts(r.root, (node) => typeof node.props.testID === "string" && /^tasks-preview-lane-/.test(node.props.testID)).map((node) => node.props.testID.slice(19));
-    expect(ids).toEqual(["needs_input", "running", "review", "done", "archived"]);
+    expect(ids).toEqual(["needs_input", "running", "waiting", "review", "done", "archived"]);
     const archived = byTestID(r.root, "tasks-preview-lane-archived")[0]!;
     expect(cardIds(archived)).toEqual(["sample-archived", "sample-archived-workspace"]);
     expect(textOf(archived)).toContain("Archived");
     expect(textOf(archived)).toContain("7 days");
     expect(hosts(archived, (node) => node.props.testID === "status-archived").length).toBeGreaterThan(0);
-    // Narrow tablet previews keep all five lanes and scroll instead of switching to phone tabs.
+    // Narrow tablet previews keep all six lanes and scroll instead of switching to phone tabs.
     draw({ values: on }, 800);
     expect(byTestID(r.root, "tasks-preview-tabs")).toHaveLength(0);
     expect(byTestID(r.root, "tasks-preview-lane-archived")).toHaveLength(1);
@@ -301,10 +311,10 @@ describe("Tasks board preview", () => {
     expect(byTestID(r.root, "tasks-preview-lane-archived")).toHaveLength(0);
     // On a phone, turned off while its tab shows: back to the first lane.
     draw({ values: on, phone: true }, 390);
-    act(() => tabs()[4]!.props.onPress());
+    act(() => tabs()[5]!.props.onPress());
     expect(cardIds(r.root)).toEqual(["sample-archived", "sample-archived-workspace"]);
     draw({ values: DEFAULT_TASKS_SETTINGS, phone: true });
-    expect(tabs()).toHaveLength(4);
+    expect(tabs()).toHaveLength(5);
     expect(cardIds(r.root)).toEqual(["sample-input", "sample-question"]);
   });
 

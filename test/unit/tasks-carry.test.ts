@@ -4,6 +4,7 @@ import { setBoardAccess } from "../../client/tasks/board/access";
 import { cardShape, carriedBoard, carriedSettings, carryBoard, carrySettings, forgetCarried } from "../../client/tasks/board/carry";
 import type { TasksSnapshot } from "../../client/tasks/data";
 import { sampleCards } from "../../client/tasks/sample-cards";
+import type { TaskCard } from "../../client/tasks/model";
 
 // What the board keeps on the JS global across a reconnect (`carry.ts`).
 
@@ -16,10 +17,10 @@ const options = { doneWindow: "24h", includeDone: true } as const;
 
 function snapshot(): TasksSnapshot {
   const cards = sampleCards(0);
-  const lane = (id: "needs_input" | "running" | "review" | "done" | "archived") => ({ id, cards: cards.filter((card) => card.lane === id), hasMore: false, loading: false });
+  const lane = (id: TaskCard["lane"]) => ({ id, cards: cards.filter((card) => card.lane === id), hasMore: false, loading: false });
   return {
-    lanes: { needs_input: lane("needs_input"), running: lane("running"), review: lane("review"), done: lane("done"), archived: lane("archived") },
-    counts: { needsInput: 0, running: 0, review: 0, done: 0, archived: 0 },
+    lanes: { needs_input: lane("needs_input"), running: lane("running"), waiting: lane("waiting"), review: lane("review"), done: lane("done"), archived: lane("archived") },
+    counts: { needsInput: 0, running: 0, waiting: 0, review: 0, done: 0, archived: 0 },
     byId: new Map(cards.map((card) => [card.id, card])),
     workspaces: [],
     providers: [],

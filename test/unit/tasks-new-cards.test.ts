@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act } from "react-test-renderer";
-import type { LaneId, LaneModel, TaskCard } from "../../client/tasks/model";
+import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
 
 vi.mock("react-native", async () => import("./helpers/rn-mock"));
 
@@ -11,7 +11,7 @@ import { FRESH_MS, useFreshIds } from "../../client/tasks/board/board-parts";
 const NOW = Date.parse("2026-11-04T12:00:00Z");
 const card = (id: string, lane: LaneId, createdAgo = 0, extra: Partial<TaskCard> = {}) => ({ id, lane, timing: { createdAt: new Date(NOW - createdAgo).toISOString() }, ...extra }) as unknown as TaskCard;
 function lanes(cards: TaskCard[]): Record<LaneId, LaneModel> {
-  return Object.fromEntries(["needs_input", "running", "review", "done", "archived"].map((id) => [id, { cards: cards.filter((item) => item.lane === id) }])) as Record<LaneId, LaneModel>;
+  return Object.fromEntries(LANE_ORDER.map((id) => [id, { cards: cards.filter((item) => item.lane === id) }])) as Record<LaneId, LaneModel>;
 }
 
 beforeEach(() => vi.useFakeTimers({ now: NOW }));

@@ -1,6 +1,7 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act } from "react-test-renderer";
+import { LANE_ORDER, type LaneId } from "../../client/tasks/model";
 import "./helpers/quiet-renderer";
 
 vi.mock("react-native", async () => import("./helpers/rn-mock"));
@@ -47,11 +48,10 @@ describe("useOffscreenLanes", () => {
   afterEach(() => vi.useRealTimers());
 
   type Lanes = Parameters<typeof import("../../client/tasks/board/desktop-board").useOffscreenLanes>[0];
-  const IDS = ["needs_input", "running", "review", "done", "archived"] as const;
   /** Lanes holding `count` cards each, named by lane and index. */
-  function lanes(counts: Partial<Record<(typeof IDS)[number], number>>): Lanes {
+  function lanes(counts: Partial<Record<LaneId, number>>): Lanes {
     return Object.fromEntries(
-      IDS.map((id) => [id, { id, cards: Array.from({ length: counts[id] ?? 0 }, (_, index) => ({ id: `${id}-${index}` })) }]),
+      LANE_ORDER.map((id) => [id, { id, cards: Array.from({ length: counts[id] ?? 0 }, (_, index) => ({ id: `${id}-${index}` })) }]),
     ) as unknown as Lanes;
   }
 
@@ -74,7 +74,7 @@ describe("useOffscreenLanes", () => {
   it("shows a switch's many new cards in the lanes in view at once and in the others 800 ms later", async () => {
     const before = lanes({ review: 3, done: 3 });
     const after = lanes({ review: 8, done: 9 });
-    const probe = await mount(before, "|needs_input|running|review|");
+    const probe = await mount(before, "|needs_input|running|waiting|review|");
     probe.update(after);
     expect(probe.seen.at(-1)!.review).toBe(after.review);
     expect(probe.seen.at(-1)!.done).toBe(before.done);
@@ -86,6 +86,17 @@ describe("useOffscreenLanes", () => {
     const renders = probe.seen.length;
     act(() => { vi.advanceTimersByTime(2000); });
     expect(probe.seen.length).toBe(renders);
+    probe.unmount();
+  });
+
+  it("counts Waiting alone toward the churn limit and catches it up when scrolled into view", async () => {
+    const before = lanes({ waiting: 1 });
+    const after = lanes({ waiting: 8 });
+    const probe = await mount(before, "|needs_input|running|");
+    probe.update(after);
+    expect(probe.seen.at(-1)!.waiting).toBe(before.waiting);
+    probe.update(after, "|running|waiting|");
+    expect(probe.seen.at(-1)!.waiting).toBe(after.waiting);
     probe.unmount();
   });
 

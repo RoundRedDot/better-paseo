@@ -283,6 +283,7 @@
     "lanes": {
       "needs_input": "待輸入",
       "running": "執行中",
+      "waiting": "等待中",
       "review": "待檢視",
       "done": "已完成",
       "archived": "已封存"
@@ -290,6 +291,7 @@
     "tabs": {
       "needs_input": "待輸入",
       "running": "執行中",
+      "waiting": "等待中",
       "review": "待檢視",
       "done": "已完成",
       "archived": "已封存"
@@ -297,6 +299,7 @@
     "laneEmpty": {
       "needs_input": "沒有等待你處理的任務",
       "running": "目前沒有執行中的任務",
+      "waiting": "目前沒有等待中的任務",
       "review": "沒有未檢視的結果",
       "done": "這個時間範圍內沒有已完成的任務",
       "archived": "這個時間範圍內沒有已封存的任務"
@@ -304,6 +307,7 @@
     "laneEmptyHint": {
       "needs_input": "執行中的任務需要權限或回答時會出現在這裡",
       "running": "在任一工作區啟動任務後會出現在這裡",
+      "waiting": "回合結束後，等待背景工作或其他代理完成的任務會出現在這裡",
       "review": "執行完或失敗的任務會先到這裡等你檢視",
       "done": "可以切換到「7 天」或「全部」檢視更早的任務",
       "archived": "已封存的任務和已封存工作區裡的任務會出現在這裡。切換到「7 天」或「全部」可以看更早的"
@@ -378,7 +382,7 @@
     "labels": "標籤",
     "hideSubtasks": "隱藏子任務",
     "showSubtasks": "顯示子任務",
-    "showSubtasksHint": "關閉時，執行中、待輸入和失敗的子任務仍會顯示，父任務在同一欄時除外",
+    "showSubtasksHint": "關閉後，執行中和等待中的子任務會收合到可見的父卡片。待輸入和失敗的子任務只在同一欄的父卡片列出時收合。",
     "searchContains": "包含",
     "doneWindowLabel": "已完成",
     "clear": "清除",
@@ -689,6 +693,8 @@
     "contextTokens": "{{used}} / {{max}} tokens",
     "sessionCost": "對話費用 {{cost}}",
     "starting": "啟動中",
+    "backgroundCount": { "other": "{{count}} 項背景工作" },
+    "workerCount": { "other": "{{count}} 個工作代理" },
     "waitingOn": {
       "other": "等待 {{count}} 項完成"
     },
@@ -700,6 +706,7 @@
     "status": {
       "needs_input": "待輸入",
       "running": "執行中",
+      "waiting": "等待中",
       "unread": "待檢視",
       "failed": "失敗",
       "done": "已完成",
@@ -738,8 +745,6 @@
       "pr": "PR",
       "turnStarted": "本回合開始",
       "turnRunning": "本回合已執行",
-      "subtasksStarted": "子任務開始",
-      "subtasksRunning": "子任務已執行",
       "waitingSince": "開始等待輸入",
       "waitStarted": "開始等待",
       "lastTurn": "上一回合耗時",
@@ -970,11 +975,11 @@
       "all": "全部"
     },
     "showSubtasks": "顯示子任務",
-    "showSubtasksHint": "關閉後，執行中、待輸入和失敗的子任務仍會顯示，除非父任務在同一欄。僅儲存在目前裝置。",
+    "showSubtasksHint": "關閉後，執行中和等待中的子任務會收合到可見的父卡片。待輸入和失敗的子任務只在同一欄的父卡片列出時收合。僅儲存在目前裝置。",
     "showSubtasksTips": [
       {
         "label": "顯示範圍",
-        "text": "關閉後，執行中、待輸入和失敗的子任務仍會顯示，除非父任務在同一欄。"
+        "text": "關閉後，執行中和等待中的子任務會收合到可見的父卡片。待輸入和失敗的子任務只在同一欄的父卡片列出時收合。"
       },
       {
         "label": "儲存位置",
@@ -1014,7 +1019,7 @@
     "sidebarCount": "側邊欄入口計數",
     "sidebarCountHint": "僅儲存在目前裝置。手機版預設不顯示，以減少看板關閉時的背景訂閱流量。",
     "sidebarCounts": {
-      "all": "待輸入 · 執行中 · 待檢視",
+      "all": "待輸入 · 執行中 · 等待中 · 待檢視",
       "input-only": "只顯示待輸入",
       "none": "不顯示"
     },
@@ -1758,6 +1763,7 @@
     "running": {
       "other": "{{count}} 個執行中"
     },
+    "waiting": { "other": "{{count}} 個等待中" },
     "review": {
       "other": "{{count}} 個待檢視"
     }

@@ -1,6 +1,6 @@
 import { remoteCancel } from "./route-owner";
 import { labelKey } from "../label-colors";
-import { LANE_ORDER, hostKeyOf, type BoardCounts, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskLabel } from "../model";
+import { LANE_ORDER, PENDING_LANES, hostKeyOf, isHistoryLane, type BoardCounts, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskLabel } from "../model";
 import { laneCompare, subagentCardsOf, summarizeCountLanes, type CountLanesSnapshot, type CountScope, type SidebarCounts, type TasksHandle, type TasksRefreshResult, type WorkspaceOption } from "./index";
 
 /**
@@ -228,6 +228,7 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
   const counts: BoardCounts = {
     needsInput: lanes.needs_input.cards.length,
     running: lanes.running.cards.length,
+    waiting: lanes.waiting.cards.length,
     review: lanes.review.cards.length,
     done: lanes.done.cards.length,
     archived: lanes.archived.cards.length,
@@ -290,8 +291,6 @@ export interface CountHostPart {
   hidden?: boolean;
 }
 
-const ACTIVE_COUNT_LANES = ["needs_input", "running", "review"] as const;
-
 /**
  * Merge real agent cards across `subset` using `mergeHosts`'s `byId` ownership
  * (host precedence order, including `knownIds` from loaded history / background
@@ -306,7 +305,7 @@ function mergeCountSubset(subset: readonly CountHostPart[]): Record<LaneId, Lane
     for (const id of part.counts.knownIds) {
       if (!ownerById.has(id)) ownerById.set(id, part);
     }
-    for (const laneId of ACTIVE_COUNT_LANES) {
+    for (const laneId of PENDING_LANES) {
       for (const card of part.counts.lanes[laneId].cards) {
         if (!ownerById.has(card.id)) ownerById.set(card.id, part);
       }
@@ -319,7 +318,7 @@ function mergeCountSubset(subset: readonly CountHostPart[]): Record<LaneId, Lane
   }
   const extraParents: TaskCard[] = [];
   for (const part of subset) {
-    for (const laneId of ACTIVE_COUNT_LANES) {
+    for (const laneId of PENDING_LANES) {
       for (const card of part.counts.lanes[laneId].cards) {
         if (ownerById.get(card.id) === part) lanes[laneId].cards.push(tagHost(card, part.host));
       }
@@ -337,10 +336,10 @@ function mergeCountSubset(subset: readonly CountHostPart[]): Record<LaneId, Lane
     if (parent.lane === "archived" || !parent.children.some((child) => child.kind === "provider")) return;
     const reviewKnown = parent.host ? reviewKnownByHost.get(parent.host) === true : false;
     for (const sub of subagentCardsOf(parent)) {
-      if (sub.lane === "needs_input" || sub.lane === "running" || (sub.lane === "review" && reviewKnown)) expanded[sub.lane].cards.push(sub);
+      if (!isHistoryLane(sub.lane) && (sub.lane !== "review" || reviewKnown)) expanded[sub.lane].cards.push(sub);
     }
   };
-  for (const id of ACTIVE_COUNT_LANES) for (const card of lanes[id].cards) expandHostParent(card);
+  for (const id of PENDING_LANES) for (const card of lanes[id].cards) expandHostParent(card);
   for (const parent of extraParents) expandHostParent(parent);
   return expanded;
 }
@@ -357,7 +356,7 @@ export function mergeHostCounts(
   previousQuestions?: readonly TaskCard[],
 ): SidebarCounts {
   const [own] = parts;
-  if (!own) return { needsInput: 0, running: 0, review: 0, ready: false, questions: [] };
+  if (!own) return { needsInput: 0, running: 0, waiting: 0, review: 0, ready: false, questions: [] };
   const hostFilter = scope?.filters.hosts ?? null;
   const hostIncluded = (part: CountHostPart) => {
     if (part.hidden) return false;

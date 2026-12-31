@@ -281,15 +281,17 @@
     "name": "タスク",
     "openBoard": "タスクを開く",
     "lanes": {
-      "needs_input": "待機中",
+      "needs_input": "入力待ち",
       "running": "実行中",
+      "waiting": "完了待ち",
       "review": "確認待ち",
       "done": "完了",
       "archived": "アーカイブ"
     },
     "tabs": {
-      "needs_input": "待機中",
+      "needs_input": "入力待ち",
       "running": "実行中",
+      "waiting": "完了待ち",
       "review": "確認待ち",
       "done": "完了",
       "archived": "アーカイブ"
@@ -297,6 +299,7 @@
     "laneEmpty": {
       "needs_input": "対応待ちのタスクはありません",
       "running": "実行中のタスクはありません",
+      "waiting": "完了待ちのタスクはありません",
       "review": "確認待ちのタスクはありません",
       "done": "この期間に完了したタスクはありません",
       "archived": "この期間にアーカイブされたタスクはありません"
@@ -304,6 +307,7 @@
     "laneEmptyHint": {
       "needs_input": "許可や回答が必要なタスクがここに表示されます",
       "running": "任意のワークスペースでタスクを開始するとここに表示されます",
+      "waiting": "ターン終了後にバックグラウンド処理や他のエージェントの完了を待つタスクが表示されます",
       "review": "完了または失敗したタスクが確認されるまでここで待機します",
       "done": "古いタスクを見るには「7 日間」または「すべて」に切り替えてください",
       "archived": "アーカイブ済みタスクやアーカイブ済みワークスペースのタスクがここに表示されます。古いものは「7 日間」または「すべて」で確認できます"
@@ -378,7 +382,7 @@
     "labels": "ラベル",
     "hideSubtasks": "サブタスクを隠す",
     "showSubtasks": "サブタスクを表示",
-    "showSubtasksHint": "オフの場合でも、実行中・待機中・失敗のサブタスクは親カードが同じレーンにない限り表示されます",
+    "showSubtasksHint": "オフにすると、実行中と完了待ちのサブタスクは表示中の親カードにまとまります。入力待ちと失敗は同じレーンの親カードにあるときだけまとまります。",
     "searchContains": "次を含む",
     "doneWindowLabel": "完了",
     "clear": "クリア",
@@ -692,14 +696,17 @@
     "waitingOn": {
       "other": "{{count}} 件を待機中"
     },
+    "backgroundCount": { "other": "バックグラウンド処理 {{count}} 件" },
+    "workerCount": { "other": "ワーカー {{count}} 件" },
     "todoHintCollapse": "{{label}} · クリックで折りたたむ",
     "todoHintExpand": "{{label}} · クリックで一覧を展開",
     "subtasks": {
       "other": "サブタスク {{total}} 件：{{parts}}"
     },
     "status": {
-      "needs_input": "待機中",
+      "needs_input": "入力待ち",
       "running": "実行中",
+      "waiting": "完了待ち",
       "unread": "確認待ち",
       "failed": "失敗",
       "done": "完了",
@@ -738,8 +745,6 @@
       "pr": "PR",
       "turnStarted": "このターン開始",
       "turnRunning": "このターン経過",
-      "subtasksStarted": "サブタスク開始",
-      "subtasksRunning": "サブタスク経過",
       "waitingSince": "入力待ち開始",
       "waitStarted": "待機開始",
       "lastTurn": "前回のターン所要時間",
@@ -970,11 +975,11 @@
       "all": "すべて"
     },
     "showSubtasks": "サブタスクを表示",
-    "showSubtasksHint": "オフの場合でも、実行中・待機中・失敗のサブタスクは親カードが同じレーンにない限り表示されます。このデバイスのみに保存されます。",
+    "showSubtasksHint": "オフにすると、実行中と完了待ちのサブタスクは表示中の親カードにまとまります。入力待ちと失敗は同じレーンの親カードにあるときだけまとまります。このデバイスのみに保存されます。",
     "showSubtasksTips": [
       {
         "label": "表示範囲",
-        "text": "オフの場合でも、実行中・待機中・失敗のサブタスクは親カードが同じレーンにない限り表示されます。"
+        "text": "オフにすると、実行中と完了待ちのサブタスクは表示中の親カードにまとまります。入力待ちと失敗は同じレーンの親カードにあるときだけまとまります。"
       },
       {
         "label": "保存先",
@@ -1014,8 +1019,8 @@
     "sidebarCount": "サイドバー件数表示",
     "sidebarCountHint": "このデバイスのみに保存されます。ボード閉鎖時のバックグラウンド購読を抑えるため、スマートフォンではデフォルトで非表示です。",
     "sidebarCounts": {
-      "all": "待機中 · 実行中 · 確認待ち",
-      "input-only": "待機中のみ",
+      "all": "入力待ち · 実行中 · 完了待ち · 確認待ち",
+      "input-only": "入力待ちのみ",
       "none": "非表示"
     },
     "resetTitle": "リセット",
@@ -1753,11 +1758,12 @@
   },
   "sidebarCount": {
     "needs_input": {
-      "other": "待機中 {{count}} 件"
+      "other": "入力待ち {{count}} 件"
     },
     "running": {
       "other": "実行中 {{count}} 件"
     },
+    "waiting": { "other": "完了待ち {{count}} 件" },
     "review": {
       "other": "確認待ち {{count}} 件"
     }

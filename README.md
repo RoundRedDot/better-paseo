@@ -72,7 +72,7 @@ Requires Paseo app and daemon 0.20.0 or later.
   [Block details](#block-details).
 - **Block-by-block streaming replies.** Finished Markdown blocks are cached while growing code and
   tables are repaired.
-- **Tasks board.** Agents from selected hosts by state (waiting, running, to review, done and
+- **Tasks board.** Agents from selected hosts by state (needs input, running, waiting, to review, done and
   archived), with Paseo's label colours and project icons, Stop, Mark as read, Archive and
   permission buttons on the card, and a details view with the running turn's clock and tokens, the
   first prompt, the last reply, subtasks and usage. See [Tasks board](#tasks-board).
@@ -130,7 +130,7 @@ plugin treats that session as having a pointer as well.
   the path into the message box, where the agent can read the file, and copies it where there is
   no message box.
 - **Tasks in one hand.** The board shows one lane at a time under tabs with each lane's count
-  (Input, Running, Review, Done and, while the archived lane is on, Archived); swipe or tap to
+  (Needs input, Running, Waiting, Review, Done and, while the archived lane is on, Archived); swipe or tap to
   switch. The lanes are native pages, so past the first lane a sideways swipe changes lane instead
   of opening Paseo's agent list. A card ends in its buttons, with Open last at the right. A tap opens
   a details sheet that steps through the lane's cards, with Open or Open to answer and the card's
@@ -821,11 +821,13 @@ For regular tasks on a remote host (excluding sub-agents), write actions require
 
 When a remote host goes offline, task state already verified in the current session may stay visible for read-only viewing.
 
-The board groups tasks by state: **waiting** (oldest wait first), **running** (longest first),
+The board groups tasks by state: **needs input** (oldest request first), **running** (longest first),
+**waiting** (turn ended, work still pending, oldest update first),
 **to review** (finished unread, or failed), **done** (last 7 days by default, 50 at a time) and
-**archived** (archived agents, and those of archived workspaces, in the same window). A parent
-whose own turn has ended stays in running while a subtask still runs or waits, timed by their work;
-a failed parent stays in to review.
+**archived** (archived agents, and those of archived workspaces, in the same window).
+Waiting covers background work and other agents, including nested subtasks. A pending
+request always goes to Needs input. An active turn otherwise stays in Running. The card shows the last update, not when
+the wait began. A count alone does not identify a process or give the board a turn to stop.
 
 The board is on by default. Its switch heads both tabs of the settings page, and the Tasks tab
 follows it with a live preview of the board. Turned off, there is no sidebar entry or Command Center item, no agent
@@ -857,7 +859,7 @@ until you choose **Manage in Paseo**. Older clients keep the built-in recorder. 
   it lists up to eight rows at a time. Scroll for more or select a row to locate the child’s card.
 - **Stop**, behind a Power icon, leads the buttons. It asks
   for a second press on web and in the system dialog on iOS and Android. A parent can stop alone or
-  with its running children. On a waiting desktop card Stop moves to the menu and the details,
+  with its running children. On a desktop card that needs input Stop moves to the menu and the details,
   leaving the footer to the request: tool, plan and mode requests can be allowed or denied on the
   card; a structured question request shows its prompt text in the card summary and opens the tab to
   answer.
@@ -897,8 +899,9 @@ until you choose **Manage in Paseo**. Older clients keep the built-in recorder. 
   double-tap an empty lane to collapse it.
 - The bar ends with the done window (24h, 7d, ∞), switches for subtasks, the archived lane and
   groups with no tasks, the sort and the lane width; a pointer resting on a control shows
-  what it does. With subtasks hidden, a subtask folds into its parent's card, but running, waiting
-  and failed ones keep their own card unless the parent's card is in the same lane. Sort by
+  what it does. With subtasks hidden, a subtask folds into its parent's card, if listed there.
+  Running and waiting subtasks stay visible when the parent is missing or filtered out.
+  Failed subtasks and those needing input keep their cards unless listed in the same lane. Sort by
   workspace, project, branch, folder, title, created, updated, context or duration; the sort covers
   the cards already loaded.
 - Keys on desktop and web: J/K or ↑/↓ within a lane, H/L or ←/→ across lanes, Enter opens the
@@ -923,7 +926,7 @@ Open (or Open to answer for a question, first on desktop and last on touch), Sto
 or Keep unread, and Archive or Unarchive. Then comes what the card needs first: the running turn (its clock ticking each second,
 the session's total tokens with
 the cached share for Claude Code and Codex, and the context), the pending permission, the error of
-a failed run, or a summary of the last turn's time, cost and tokens. Then, with a waiting or failed
+a failed run, or a summary of the last turn's time, cost and tokens. Then, with a needs-input or failed
 card putting Properties first:
 
 - **First prompt** and the agent's **Last reply**, drawn as Markdown, each with Copy; a long
@@ -1080,10 +1083,10 @@ agent API is required.
 | Cards | Title lines | 2 | 1–4 lines or all of a card's title. Saved on this device only. |
 | Cards | Use minimal cards on phones | Off | On, phones draw the Minimal card whatever the density. |
 | Sidebar | Sidebar style | Overview | Supported clients show lane counts and keep loading task history while the board is closed. Switch to Classic for a single row. Saved on this device only. |
-| Sidebar | Sidebar entry count | Waiting · Running · Review | In Classic, show all three counts, Waiting only or none. Hidden by default on native phones. Saved on this device only. |
+| Sidebar | Sidebar entry count | Needs input · Running · Waiting · Review | In Classic, show all four counts, Needs input only or none. Hidden by default on native phones. Saved on this device only. |
 | Board | Done lane window | Last 7 days | Last 24 hours, last 7 days or all, for Done and Archived. The board's own window control changes only that board. |
 | Board | Lane width | Default | Narrow (260–280pt), Default (300–340pt) or Wide (340–400pt) on desktop, web and tablets, the same choice as the board's lane width menu; a board too narrow for them scrolls the lanes sideways. Phones show one lane at a time and hide this option. Saved on this device only. |
-| Board | Show subtasks | On | Off, subtasks fold into their parent's card; running, waiting and failed ones keep their own card unless the parent's card is in the same lane. Saved on this device only. |
+| Board | Show subtasks | On | Off, running and waiting subtasks fold into a visible parent. Failed subtasks and those needing input stay unless listed in the same lane. Saved on this device only. |
 | Board | Show all | On | The filters and the sidebar list every agent, label, project and workspace in Paseo, with 0 where the board has none, including Done and Archived. Also a switch on the toolbar. Saved on this device only. |
 | Reset | Restore the Tasks defaults | — | Puts the card, board and sidebar options back; the board switch and automatic titles stay. Asks for confirmation. |
 

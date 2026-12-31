@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LaneId, LaneModel, TaskCard } from "../../client/tasks/model";
+import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
 
 vi.mock("react-native", async () => import("./helpers/rn-mock"));
 
 const card = (id: string, lane: LaneId = "running") => ({ id, title: id, lane }) as TaskCard;
 function lanes(cards: TaskCard[]): Record<LaneId, LaneModel> {
-  return Object.fromEntries(["needs_input", "running", "review", "done", "archived"].map((id) => [id, { cards: cards.filter((card) => card.lane === id) }])) as Record<LaneId, LaneModel>;
+  return Object.fromEntries(LANE_ORDER.map((id) => [id, { cards: cards.filter((card) => card.lane === id) }])) as Record<LaneId, LaneModel>;
 }
 
 afterEach(() => {
