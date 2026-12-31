@@ -120,12 +120,12 @@ export function AgentStatusView({ data, tokens, raw = false, compact = false, tr
   data: AgentStatusData; tokens: ExtendedThemeTokens; raw?: boolean; compact?: boolean; translationAgentId?: string;
 }) {
   const mobile = useCardMobile(compact);
-  const live = useLiveAgent(data.agentId);
-  const codex = useCodexProvider(data.status === "finished" ? live.provider : undefined);
   const permission = !raw && data.status === "needs permission" ? readPermissionRequest(data.body) : undefined;
+  const live = useLiveAgent(data.agentId, permission?.requestId);
+  const codex = useCodexProvider(data.status === "finished" ? live.provider : undefined);
   const reply = permission ? permission.rest : data.body;
   const fields: AgentField[] = live.model ? [{ key: "model", icon: "Cpu", label: live.model }] : [];
-  const state = data.status === "needs permission" ? "waiting" : data.status === "errored" ? "error" : live.status;
+  const state = data.status === "errored" ? "error" : live.status;
   const hasIdentity = Boolean(live.provider || fields.length || state || data.agentId);
   const errorLine = !raw && data.status === "errored" ? reply.split("\n").map((line) => line.trim()).find(Boolean) : undefined;
   const rest = errorLine ? reply.slice(reply.indexOf(errorLine) + errorLine.length).trim() : reply;
@@ -137,7 +137,7 @@ export function AgentStatusView({ data, tokens, raw = false, compact = false, tr
     {permission?.questions ? <PermissionQuestions questions={permission.questions} tokens={tokens} mobile={mobile} translationAgentId={translationAgentId} /> : null}
     {permission && !permission.questions ? <PermissionRequest testID="agent-status-permission" title={permission.title}
       description={permission.description} command={permission.command} plan={permission.plan} tokens={tokens} mobile={mobile} translationAgentId={translationAgentId} /> : null}
-    {permission ? <PermissionAnswerNote tokens={tokens} /> : null}
+    {permission && (!state || state === "waiting") ? <PermissionAnswerNote tokens={tokens} /> : null}
     {permission?.requestId ? <PermissionRequestId requestId={permission.requestId} tokens={tokens} /> : null}
     {rest ? <AgentSection label={data.status === "finished" && !raw ? "Reply" : undefined} tokens={tokens}>
       <AgentMarkdown testID="agent-status-body" text={rest} tokens={tokens} raw={raw} mobile={mobile} codexDirectives={codex} assistantReply={data.status === "finished" && !raw} /></AgentSection> : null}

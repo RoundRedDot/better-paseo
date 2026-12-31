@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { classifyTool, type ToolCallPayload } from "../../client/tools/classify";
 import { summarizeTool } from "../../client/tools/summarize";
 import { providerName, shortAgentId, shouldFold } from "../../client/tools/agent-row";
-import { readPermissionRequest } from "../../client/tools/agent-status";
+import { readPermission, readPermissionRequest } from "../../client/tools/agent-status";
 import { toolbarLabel } from "../../client/i18n/toolbar-strings";
 
 /** The shape Codex's async question takes in a needs-permission notification. */
@@ -76,6 +76,27 @@ describe("agent row grammar", () => {
     const summary = summarizeTool(classifyTool({ name: "Task", status: "running", detail: { type: "sub_agent",
       subAgentType: "explore", description: "Map the store", log: "", actions: [{ index: 0, toolName: "Grep" }] } }));
     expect(summary).toMatchObject({ verb: "Running subtask", target: "Map the store", meta: ["Explore · 1 action"] });
+  });
+});
+
+describe("Codex MCP approval input", () => {
+  const request = { provider: "codex", kind: "tool", mcp: { server: "demo", tool: "run" } };
+  const form = { mode: "form", requestedSchema: { type: "object", properties: {} }, url: null };
+
+  it("keeps the original input and only omits the empty form from display", () => {
+    const input = { ...form, mode: "openai/form" };
+    expect(readPermission({ ...request, input })).toMatchObject({ command: undefined, input });
+    expect(readPermission({ input: form }).command).toBe(JSON.stringify(form, null, 2));
+    expect(readPermission({ ...request, input: { ...form, command: "pwd" } }).command).toBe("pwd");
+  });
+
+  it.each([
+    { ...form, requestedSchema: { type: "object", properties: { path: { type: "string" } } } },
+    { ...form, requestedSchema: { ...form.requestedSchema, description: "Check access" } },
+    { ...form, url: "https://example.org/" },
+    { ...form, args: { path: "out" } },
+  ])("keeps meaningful input visible (%j)", (input) => {
+    expect(readPermission({ ...request, input }).command).toBe(JSON.stringify(input, null, 2));
   });
 });
 
