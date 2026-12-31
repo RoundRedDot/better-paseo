@@ -42,6 +42,8 @@ export function ReleaseReader({ version, details, language, colors, onClose }: P
   const { width } = useWindowDimensions();
   const wide = width >= 900;
   const nativeMacChrome = (globalThis as { paseoDesktop?: { windowChromeMode?: string } }).paseoDesktop?.windowChromeMode === "native-mac";
+  // On macOS the host places the 14pt window buttons 10pt below the window edge.
+  const toolbarContentHeight = nativeMacChrome ? 34 : 51;
   const zh = language === "zh";
   const contentLang = resolveReleaseContentLanguage(language);
   const scroll = useRef<ScrollView>(null);
@@ -53,9 +55,9 @@ export function ReleaseReader({ version, details, language, colors, onClose }: P
   const secondary = { color: colors.foregroundMuted, fontSize: 13, lineHeight: 20 };
   return <Modal visible presentationStyle="fullScreen" onRequestClose={close}>
     <SafeInset testID="release-reader" style={{ flex: 1, backgroundColor: colors.surface0 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: nativeMacChrome ? 90 : 20, paddingRight: 8, minHeight: 52, borderBottomWidth: 1, borderColor: colors.border }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: nativeMacChrome ? 90 : 20, paddingRight: 8, minHeight: toolbarContentHeight + 1, borderBottomWidth: 1, borderColor: colors.border }}>
         <Text testID="release-window-title" numberOfLines={1} style={{ ...secondary, flexShrink: 1, fontWeight: "600" }}>{zoom ? zoom.alt[contentLang] : zh ? "Better Paseo 更新内容" : remoteText(language, "releaseChrome.updatesTitle", "Better Paseo updates")}</Text>
-        <Pressable accessibilityRole="button" testID="release-close" accessibilityLabel={zh ? "关闭" : remoteText(language, "releaseChrome.close", "Close")} onPress={close} style={{ width: 44, height: 44, flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
+        <Pressable accessibilityRole="button" testID="release-close" accessibilityLabel={zh ? "关闭" : remoteText(language, "releaseChrome.close", "Close")} onPress={close} style={{ width: 44, height: nativeMacChrome ? toolbarContentHeight : 44, flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
           <Text style={{ color: colors.foreground, fontSize: 24 }}>×</Text>
         </Pressable>
       </View>
