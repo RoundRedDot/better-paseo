@@ -220,15 +220,21 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   const panelWidth = form === "side" ? sideWidth(layout.stage, fullscreen)
     : form === "floating" ? floatingWidth(layout.stage.width, layout.stage.gutter, layout.sidebarChat ? Number.POSITIVE_INFINITY : undefined)
       : layout.stage.width;
+  // A docked panel reaches the sidebar surface beyond the inset chat viewport.
+  const window = useWindowDimensions();
+  const surface = layout.stage.scrimFrame;
+  const rightBleed = form === "side" && surface
+    ? Math.max(0, Math.min(window.width - layout.left, surface.left + surface.width) - layout.stage.width)
+    : 0;
   const timelineSpace = useRef<ReturnType<typeof bindTimelineSpace> | null>(null);
   useLayoutEffect(() => {
     if (Platform.OS !== "web" || !pointer || !reserveTimeline || form !== "side" || leaving || !layout.ready) return;
     const reservation = bindTimelineSpace(paneRef.current);
     timelineSpace.current = reservation;
-    reservation.setWidth(panelWidth);
+    reservation.setWidth(panelWidth - rightBleed);
     return () => { timelineSpace.current = null; reservation.release(); };
   }, [reserveTimeline, form, leaving, layout.ready, pointer]);
-  useLayoutEffect(() => { timelineSpace.current?.setWidth(panelWidth); }, [panelWidth]);
+  useLayoutEffect(() => { timelineSpace.current?.setWidth(panelWidth - rightBleed); }, [panelWidth, rightBleed]);
   const navRef = useRef({ nav, canStep, panelWidth });
   navRef.current = { nav, canStep, panelWidth };
   const slideTo = useCallback((direction: -1 | 1) => {
@@ -358,7 +364,6 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
 
   const { detailsZoomPercent } = useEnhancerPreferences();
   const [liveZoom, setLiveZoom] = useState<number | null>(null);
-  const window = useWindowDimensions();
   const tabletSize = Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter;
   const percent = liveZoom ?? detailsZoomPercent;
   const textZoom = useMemo(() => ({ scale: percent / 100, source: tokens }), [percent, tokens]);
@@ -507,7 +512,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
       resizable={pointer && Platform.OS === "web" || Platform.OS === "ios" && Platform.isPad
         || Platform.OS === "android" && tabletSize}
       onResizeStart={() => { if (fullscreen) detailsApi.setFullscreen(agentId, false); }}
-      onWidthChange={(width) => timelineSpace.current?.setWidth(width)}
+      onWidthChange={(width) => timelineSpace.current?.setWidth(width - rightBleed)}
       onOutside={close}
     >
       {content}
@@ -539,7 +544,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   // pane so the panel never draws over a split pane beside it.
   const stage = (
     <Animated.View testID="details-stage" pointerEvents="box-none" style={[StyleSheet.absoluteFill,
-      { left: phoneDrawer ? 0 : layout.left, width: panelStage.width, opacity: formFade },
+      { left: phoneDrawer ? 0 : layout.left, width: panelStage.width + rightBleed, opacity: formFade },
       layout.boardTop !== undefined && { top: layout.boardTop, height: panelStage.height, bottom: undefined },
       form === "side" ? styles.clip : null] as never}>
       {frame}

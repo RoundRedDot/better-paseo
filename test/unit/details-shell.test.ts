@@ -704,6 +704,20 @@ describe("form", () => {
     expect(web.timelinePadding).toBe("16px");
   });
 
+  it("aligns docked work details with the sidebar edge in a split window", async () => {
+    webDesktop();
+    web.preview = true;
+    web.reserveHost = true;
+    web.pane = { left: 200, right: 1200, contentRight: 1200 };
+    fake.box.blocks = [block("work", 1, { reserveTimeline: true })];
+    const renderer = render(slot());
+    await act(async () => fake.api.open(AGENT, "work"));
+    const stage = flat(byTestId(renderer, "details-stage")!.props.style);
+    expect(Number(stage.left) + Number(stage.width)).toBe(1216);
+    const panel = flat(byTestId(renderer, "details-side")!.props.style);
+    expect(web.timelinePadding).toBe(`calc(16px + ${Number(panel.width) - 16}px)`);
+  });
+
   it("docks an ordinary detail opened in the panel beside the timeline even without an empty gutter", async () => {
     webDesktop();
     screen.width = 1280;
