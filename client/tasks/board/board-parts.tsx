@@ -360,16 +360,18 @@ export function HoverPressable(
     lift?: boolean | LiftSize;
     /** `pressed` is the press cue: at once for a pointer, after a still 100 ms for a finger (`usePressCue`). */
     hoverTheme: PluginTheme;
+    /** Stronger feedback for icon controls over a tinted lane panel. */
+    panelBackground?: string;
     style(hovered: boolean, pressed: boolean, input: PressInput): StyleProp<ViewStyle>;
   },
 ) {
-  const { style, onPress, onLongPress, onPressIn, onPressOut, onTouchStart, onTouchMove, onTouchEnd, onTouchCancel, lift: _lift, hoverTheme, ...rest } = props;
+  const { style, onPress, onLongPress, onPressIn, onPressOut, onTouchStart, onTouchMove, onTouchEnd, onTouchCancel, lift: _lift, hoverTheme, panelBackground, ...rest } = props;
   const { hovered, hoverProps } = useHover();
   const press = usePressCue(hovered, !rest.disabled);
   const visual = StyleSheet.flatten(style(false, false, press.input));
   const resting = visual.backgroundColor as string | undefined;
-  const base = resting && resting !== "transparent" ? resting : hoverTheme.colors.surface0;
-  const flat = { ...visual, backgroundColor: hoverFill(base, hoverTheme.colors.foreground, hovered && !rest.disabled, press.pressed, resting ?? "transparent") };
+  const base = panelBackground ?? (resting && resting !== "transparent" ? resting : hoverTheme.colors.surface0);
+  const flat = { ...visual, backgroundColor: hoverFill(base, hoverTheme.colors.foreground, hovered && !rest.disabled, press.pressed, resting ?? "transparent", panelBackground ? "strong" : "normal") };
   return (
     <Pressable
       {...rest}

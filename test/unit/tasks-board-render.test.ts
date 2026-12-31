@@ -245,6 +245,8 @@ import { HOST_FONT, HOST_LINE } from "../../client/tasks/type-ramp";
 import { MOTION } from "../../client/tasks/board/board-style";
 import { ACTIVE_LANE_ORDER as LANE_ORDER, type TaskCard } from "../../client/tasks/model";
 import { BrandMark, DetailActionBar, PiMark, TagMark, TaskCardView, TaskDetailCards, taskTokens } from "../../client/tasks/cards";
+import { boardPalette } from "../../client/tasks/board/board-style";
+import { mix } from "../../client/components/theme-tokens";
 import { hoverFill } from "../../client/tasks/hover-fill";
 import { deviceTasksStore } from "../../client/tasks/device-preferences";
 import { DEFAULT_TASKS_SETTINGS as STOCK_SETTINGS } from "../../shared/tasks-settings";
@@ -11892,7 +11894,7 @@ describe("the host filter on the desktop bar", () => {
         act(() => control.props.onHoverIn());
         const face = StyleSheet.flatten(control.props.style);
         expect(face.borderRadius).toBe(face.width / 2);
-        expect(face.backgroundColor).not.toBe("transparent");
+        expect(face.backgroundColor).toBe(mix(boardPalette(theme).panel, taskTokens(theme).foreground, 0.16));
         act(() => control.props.onHoverOut());
         expect(StyleSheet.flatten(control.props.style).backgroundColor).toBe("transparent");
       }

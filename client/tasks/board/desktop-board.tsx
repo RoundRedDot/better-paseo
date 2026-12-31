@@ -1962,6 +1962,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
             onPress={markReadTap.tap(() => {
               for (const card of readableCards) cardActions(card, callbacks).onRead?.(card);
             })}
+            panelBackground={palette.panel}
             style={laneHeaderButtonStyle}
           >
             <Icon name="CheckCheck" size={14} color={colors.foregroundMuted} />
@@ -1973,6 +1974,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
           {...tipProps(strings.collapseTip)}
           {...collapseTap.pressIn}
           onPress={collapseTap.tap(props.onToggle)}
+          panelBackground={palette.panel}
           style={laneHeaderButtonStyle}
         >
           <Icon name="FoldHorizontal" size={14} color={colors.foregroundMuted} />
