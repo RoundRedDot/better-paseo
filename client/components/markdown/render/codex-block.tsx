@@ -8,7 +8,7 @@ import { ProseSpan, ProseText } from "../../../ui/prose-text";
 import { PathText } from "../../../ui/path-text";
 import { selectionColorProps } from "../../text-selection";
 import type { Token } from "../../../vendor/marked";
-import type { CodexToken } from "../codex";
+import { codexFileName, type CodexToken } from "../codex";
 import type { RenderContext } from "./context";
 import { MarkdownProse } from "./prose";
 import { CodexFileGroup, CodexFollowups, CodexThreadNote, CodexWritingCard } from "./codex-cards";
@@ -55,6 +55,16 @@ export function CodexBlock({ token, context, renderBody, renderTokens, open = fa
         ...(Platform.OS === "web" ? { overflowWrap: "anywhere" } : {}) }]}>
         {list ? (zh ? "请在 ChatGPT 中查看" : "View in ChatGPT") : token.attrs.id}
       </Text>}
+    </View>;
+  }
+  if (token.kind === "git-stage" || token.kind === "git-commit") {
+    const stage = token.kind === "git-stage";
+    const label = stage ? (zh ? "Git 暂存" : "Git stage") : (zh ? "Git 提交" : "Git commit");
+    const directory = codexFileName(token.attrs.cwd!);
+    return <View testID={`codex-${token.kind}`} accessibilityLabel={`${label} · ${directory}`}
+      style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: BROWSER_ROW_PADDING }}>
+      <Icon name={stage ? "Layers" : "GitBranch"} size={15} color={tokens.foregroundMuted} />
+      <ProseText style={[muted, { flexShrink: 1 }]}>{`${label} · ${directory}`}</ProseText>
     </View>;
   }
   if (token.kind === "browser") {

@@ -68,6 +68,9 @@ describe("long reply history rows", () => {
     expect(assistantRows(footnotedList, "complete")).toHaveLength(1);
   });
   it("keeps directive-bearing long replies intact for provider-specific rendering", () => {
+    for (const op of ["stage", "commit"]) {
+      expect(assistantRows(`::git-${op}{cwd="/repo"}\n\n${longReply}`, "complete")).toHaveLength(1);
+    }
     const text = `Example:\n::browser-complete{title="Done"}\n\n${longReply}`;
     expect(assistantRows(text, "complete")).toHaveLength(1);
     expect(assistantRows(text, "complete")[0]!.data.text).toBe(text);

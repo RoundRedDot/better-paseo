@@ -33,7 +33,7 @@ export interface FirstLineLayout {
  * paragraph or fence keeps its block kind, and a streaming reply past it gives
  * a memo the same source and is not lexed again per chunk.
  */
-const CODEX_DIRECTIVE_START = /^ {0,3}(?:::browser-complete\{|::code-comment\{|::artifact-template\{|::created-thread\{|:::writing\{|:codex-file-citation\{|[-*+][ \t]+:codex-followup\[|<oai-mem-citation>)/;
+const CODEX_DIRECTIVE_START = /^ {0,3}(?:::browser-complete\{|::git-(?:stage|commit)\{|::code-comment\{|::artifact-template\{|::created-thread\{|:::writing\{|:codex-file-citation\{|[-*+][ \t]+:codex-followup\[|<oai-mem-citation>)/;
 const BROWSER_DIRECTIVE_START = /^ {0,3}::browser-complete\{/;
 
 export function firstLineSource(text: string, codexDirectives: boolean | DirectiveMode = true): string {
@@ -88,7 +88,7 @@ export function bleedsReplyGutter(token: Token): boolean {
   if (token.type === "code" || token.type === "table" || token.type === "blockquote" || token.type === "hr") return true;
   if (token.type === "codex") {
     const codex = token as unknown as CodexToken;
-    return codex.kind === "review" || codex.kind === "template" || codex.kind === "citation" || codex.kind === "browser";
+    return codex.kind === "review" || codex.kind === "template" || codex.kind === "citation" || codex.kind === "browser" || codex.kind === "git-stage" || codex.kind === "git-commit";
   }
   return false;
 }
@@ -183,7 +183,7 @@ function centerIn(tokens: readonly Token[], layout: FirstLineLayout, gap: number
         if (codex.kind === "citation") return offset + fileRowFirstLineCenter(metrics.bodyLineHeight);
         if (codex.kind === "followups") return offset + FOLLOWUP_HEIGHT / 2;
         if (codex.kind === "thread") return offset + THREAD_NOTE_HEIGHT / 2;
-        if (codex.kind === "browser") return offset + BROWSER_ROW_PADDING + metrics.bodyLineHeight / 2;
+        if (codex.kind === "browser" || codex.kind === "git-stage" || codex.kind === "git-commit") return offset + BROWSER_ROW_PADDING + metrics.bodyLineHeight / 2;
         return offset + 13 + metrics.bodyLineHeight / 2;
       }
       default:

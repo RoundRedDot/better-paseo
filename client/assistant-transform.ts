@@ -97,7 +97,7 @@ export function hasBrowserPromptFence(text: string): boolean {
   return false;
 }
 
-const DIRECTIVE_MARKER = /\uE200(?:visualize|genui)\uE202\{|::(?:browser-complete|code-comment|artifact-template|created-thread)\{|:::writing\{|:codex-file-citation\{|:codex-followup\[/;
+const DIRECTIVE_MARKER = /\uE200(?:visualize|genui)\uE202\{|::(?:browser-complete|git-stage|git-commit|code-comment|artifact-template|created-thread)\{|:::writing\{|:codex-file-citation\{|:codex-followup\[/;
 
 /**
  * Whether the Codex lexer read a block directive (a card, a review, an output
@@ -116,7 +116,7 @@ const CODE_OR_HTML = /^(?: {4}|\t)|^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])[ \t])*(?:`{3
 // A table delimiter row, with or without pipes, or a rule: the line before or after may be a table cell.
 const TABLE_OR_RULE = /\||^[ \t]*[-:][-: \t]*$/;
 // Every block directive carries attributes; an empty one is plain text.
-const TOP_DIRECTIVE = /^ {0,3}(?:::(?:browser-complete|code-comment|artifact-template|created-thread)\{\s*[\w-]+=|:::writing\{\s*[\w-]+=|:codex-file-citation\{[^\n]*purpose=["']?output)/;
+const TOP_DIRECTIVE = /^ {0,3}(?:::(?:browser-complete|git-stage|git-commit|code-comment|artifact-template|created-thread)\{\s*[\w-]+=|:::writing\{\s*[\w-]+=|:codex-file-citation\{[^\n]*purpose=["']?output)/;
 
 /**
  * A top-level directive line before anything that could open code or raw

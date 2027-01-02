@@ -451,8 +451,8 @@ function mergeTokensIntoBlocks(tokens: readonly Token[]): string[] {
 }
 
 const CODEX_DIRECTIVE_APPEND = /(?:^|\n)::|}/;
-const CODEX_DIRECTIVE_INPUT = /::(?:code-comment|browser-complete|artifact-template|created-thread)\{|:codex-file-citation\{/;
-const CODEX_DIRECTIVE_MARKERS = /(?:^|\n) {0,3}::(?:code-comment|browser-complete|artifact-template|created-thread)\{|:codex-file-citation\{/g;
+const CODEX_DIRECTIVE_INPUT = /::(?:code-comment|browser-complete|artifact-template|created-thread|git-stage|git-commit)\{|:codex-file-citation\{/;
+const CODEX_DIRECTIVE_MARKERS = /(?:^|\n) {0,3}::(?:code-comment|browser-complete|artifact-template|created-thread|git-stage|git-commit)\{|:codex-file-citation\{/g;
 const BROWSER_DIRECTIVE_INPUT = /::browser-complete\{/;
 const BROWSER_DIRECTIVE_MARKERS = /(?:^|\n) {0,3}::browser-complete\{/g;
 

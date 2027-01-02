@@ -18,7 +18,7 @@ export interface CodexToken {
   type: "codex";
   raw: string;
   chart?: Chart;
-  kind: "chart" | "automation" | "automation-list" | "browser" | "review" | "template" | "citation" | "memory" | "writing" | "followups" | "followup" | "thread";
+  kind: "chart" | "automation" | "automation-list" | "browser" | "git-stage" | "git-commit" | "review" | "template" | "citation" | "memory" | "writing" | "followups" | "followup" | "thread";
   attrs: Record<string, string>;
   body?: string;
   entries?: Array<{ source: string; note: string }>;
@@ -103,7 +103,7 @@ function legacyBody(following: string, allowBlank: boolean): LegacyBody {
 
 /** Whether an append completed an earlier directive or its legacy review body. */
 export function directiveChanged(before: string, after: string): boolean {
-  const prefix = ["::code-comment", "::browser-complete", "::artifact-template", "::created-thread", ":codex-file-citation"]
+  const prefix = ["::code-comment", "::browser-complete", "::artifact-template", "::created-thread", "::git-stage", "::git-commit", ":codex-file-citation"]
     .find((item) => before.startsWith(item + "{"));
   if (!prefix) return false;
   const old = directive(before, prefix);
@@ -325,7 +325,7 @@ function widget(src: string): CodexToken | undefined {
   return { type: "codex", kind: "citation", raw: match[0], target: "local", attrs: { path, purpose: "output" } };
 }
 
-const BLOCK_START = /(?:^|\n) {0,3}(?:\uE200(?:visualize|genui)\uE202\{|::browser-complete\{|::code-comment\{|::artifact-template\{|::created-thread\{|:::writing\{|:codex-file-citation\{|[-*+][ \t]+:codex-followup\[|<oai-mem-citation>)/;
+const BLOCK_START = /(?:^|\n) {0,3}(?:\uE200(?:visualize|genui)\uE202\{|::browser-complete\{|::git-(?:stage|commit)\{|::code-comment\{|::artifact-template\{|::created-thread\{|:::writing\{|:codex-file-citation\{|[-*+][ \t]+:codex-followup\[|<oai-mem-citation>)/;
 export function codexBlockStart(src: string): number | undefined {
   const match = BLOCK_START.exec(src);
   return match ? match.index + (match[0].startsWith("\n") ? 1 : 0) : undefined;
@@ -362,10 +362,12 @@ export function codexBlockTokenizer(this: TokenizerThis, src: string): CodexToke
     const token = browserComplete(text, true);
     return token ? { ...token, raw: indent + token.raw } : undefined;
   }
-  for (const [prefix, kind] of [["::code-comment", "review"], ["::artifact-template", "template"], ["::created-thread", "thread"]] as const) {
+  for (const [prefix, kind] of [["::code-comment", "review"], ["::artifact-template", "template"], ["::created-thread", "thread"],
+    ["::git-stage", "git-stage"], ["::git-commit", "git-commit"]] as const) {
     const parsed = directive(text, prefix);
     if (!parsed) continue;
     const attrs = parsed.attrs;
+    if ((kind === "git-stage" || kind === "git-commit") && (!attrs.cwd?.trim() || parsed.raw.includes("\n"))) return undefined;
     if (kind === "thread" && !attrs.threadId && !attrs.clientThreadId) return undefined;
     if (kind === "template" && (!attrs.display_name || !attrs.artifact_kind || !attrs.skill_name)) return undefined;
     if (kind === "review" && !attrs.file) return undefined;

@@ -33,6 +33,18 @@ const source = [
 ].join("\n\n");
 
 describe("Codex messages", () => {
+  it.each(["web", "ios", "android"])("shows only the Git operation and directory on %s", platform => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    const text = '::git-stage{cwd="/repo/acme-web/"}\n::git-commit{cwd="C:\\repo\\acme-app"}';
+    const tokens = buildThemeTokens(colors);
+    let tree!: ReturnType<typeof TestRenderer.create>;
+    act(() => { tree = TestRenderer.create(<MarkdownView codexDirectives text={text} tokens={tokens} variant="document" />); });
+    try {
+      const rendered = JSON.stringify(tree.toJSON());
+      for (const label of ["codex-git-stage", "codex-git-commit", "acme-web", "acme-app"]) expect(rendered).toContain(label);
+      expect(rendered).not.toMatch(/repo|::git-|cwd=/);
+    } finally { act(() => tree.unmount()); }
+  });
   it("keeps quoted directives literal and preserves ordinary surrounding text", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const tokens = buildThemeTokens(colors);

@@ -10,6 +10,20 @@ const template = '::artifact-template{skill_name="artifact-template-report" skil
 const memory = '<oai-mem-citation>\n<citation_entries>\nMEMORY.md:10-12|note=[Relevant context]\n</citation_entries>\n<rollout_ids>\nid\n</rollout_ids>\n</oai-mem-citation>';
 
 describe("Codex directives", () => {
+  it.each(["git-stage", "git-commit"])("recognizes standalone %s only in Codex replies", kind => {
+    const source = `::${kind}{cwd="/repo/project"}`;
+    expect(lexBlock(source)[0]).toMatchObject({ type: "codex", kind, raw: source });
+    expect(lexBlock(source, false, "browser")[0]?.type).not.toBe("codex");
+    for (const invalid of [source.slice(0, -1), `::${kind}{}`, `::${kind}{cwd=" "}`, source + " text",
+      "text " + source, "~~~\n" + source + "\n~~~", source.replace("{", "{\n")]) {
+      expect(lexBlock(invalid).some(t => t.type === "codex")).toBe(false);
+    }
+    const cache = createBlockCache();
+    const reply = "Before\n" + source + "\nAfter";
+    for (let i = 1; i <= reply.length; i++) {
+      expect(splitBlocks(reply.slice(0, i), cache, true, true)).toEqual(splitBlocks(reply.slice(0, i)));
+    }
+  });
   it("recognizes only complete standalone automation widgets", () => {
     const task = '\uE200genui\uE202{"automation":{"id":"Automation_test"}}\uE201';
     const list = '\uE200genui\uE202{"list_automations":{}}\uE201';
