@@ -26,7 +26,7 @@ const ago = (ms: number) => new Date(NOW - ms).toISOString();
 const sample = (id: string): TaskCard => previewSampleCards(NOW).find((card) => card.id === id)!;
 
 describe("details card model", () => {
-  it("answers every waiting request kind in its section once it has buttons, so the board leaves its bottom bar out", () => {
+  it("answers every waiting request kind in its section once it has buttons", () => {
     const input = sample("sample-input");
     const buttons: PermissionButton[] = [{ key: "allow", label: "Allow", variant: "primary", kind: "respond", action: { behavior: "allow", id: null } }];
     for (const kind of ["tool", "plan", "mode", "question", "other"] as const) {

@@ -27,14 +27,9 @@ export function detailHero(card: TaskCard): DetailHero {
 }
 
 /**
- * Whether a waiting request's answers sit in its own section, under the
- * details' header and the task's controls (Stop, Open, Close), instead of in
- * the sheet's bottom bar. Every kind does: a tool's or a mode change's Allow
- * and Deny and a plan's Implement and Reject answer in place as a question's
- * options do, and an unknown request's "Answer" opens the tab from there. The
- * board leaves its bottom bar out for the same cards the details draw the
- * section for. A request outside the waiting lane leads nothing, so its
- * buttons stay with the bar.
+ * Waiting requests own their answers. Desktop questions keep the task's
+ * controls in the footer even when the answers are in the request section.
+ * Outside the waiting lane, the buttons stay with the bar.
  */
 export function requestInSection(card: TaskCard, buttons: readonly PermissionButton[]): boolean {
   return detailHero(card) === "permission" && buttons.length > 0;

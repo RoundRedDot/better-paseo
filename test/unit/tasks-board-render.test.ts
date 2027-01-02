@@ -729,6 +729,7 @@ describe("card question dialog integration", () => {
     ["desktop", "web", false, 1600],
   ] as const)("answers a question from %s details", async (_surface, os, phone, width) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    host.canStop = true;
     const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;
     const saved = { lanes: handle.lanes, byId: handle.byId };
     const card: TaskCard = { ...handle.lanes.needs_input.cards[0]!, id: `detail-dialog-${os}-${width}`, permission: {
@@ -751,6 +752,18 @@ describe("card question dialog integration", () => {
       const buttons = section.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button");
       expect(buttons.map((button) => button.props.accessibilityLabel)).toEqual(os === "web" ? ["Keep", "Reject", "View questions"] : ["View questions"]);
       expect(hostsById("detail-pending-questions").length).toBe(os === "web" ? 1 : 0);
+      if (os === "web") {
+        expect(hostsById("detail-question-controls")).toHaveLength(0);
+        const bar = hostsById("detail-action-bar")[0]!;
+        expect(bar.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button").map((node) => node.props.testID))
+          .toEqual(["detail-bar-stop", "detail-chat-open", "detail-bar-open"]);
+        await act(async () => hostsById("detail-tab-info")[0]!.props.onPress());
+        expect(hostsById("detail-action-bar")[0]).toBe(bar);
+        await act(async () => hostsById("detail-tab-messages")[0]!.props.onPress());
+      } else {
+        expect(hostsById("detail-action-bar")).toHaveLength(0);
+        expect(hostsById("detail-question-controls")).toHaveLength(1);
+      }
       await act(async () => buttons.at(-1)!.props.onPress());
       const dialog = () => hostsById("task-question-dialog").at(-1)!;
       expect(hostsById("task-question-dialog")).toHaveLength(os === "web" ? 2 : 1);

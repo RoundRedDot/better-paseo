@@ -489,7 +489,8 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
   const edgeListener = useRef(props.onScrollEdge);
   edgeListener.current = props.onScrollEdge;
   const questionInHeader = !!props.onPermission && requestInSection(card, props.permissionButtons ?? []) && (props.questionActionsInHeader === true || props.tabs === true && props.actions !== false);
-  const touchQuestion = props.touch === true && questionInHeader && card.permission?.kind === "question" && props.permissionButtons?.some((button) => button.kind === "question") === true;
+  const hasQuestionDialog = questionInHeader && card.permission?.kind === "question" && props.permissionButtons?.some((button) => button.kind === "question") === true;
+  const touchQuestion = props.touch === true && hasQuestionDialog;
   const pendingQuestions = touchQuestion ? null : <PendingQuestions padH={m.padH} card={card} tokens={tokens} language={props.language} theme={props.theme} compact={props.compact} submit={props.submitQuestions} source={props.questionDialog} context={props.questionContext} />;
   const tabs = props.tabs === true;
   const scrollHeader = props.scrollHeader === true;
@@ -504,6 +505,9 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
     });
   }, [chrome, tabs, scrollHeader]);
   if (props.tabs) {
+    // Desktop answers stay in the request and Messages. Keep task controls outside the scroller.
+    const controlsInFooter = !props.touch && hasQuestionDialog;
+    const header = { ...props, questionActionsInHeader: questionInHeader, controlsInFooter, actions: false, m, tokens, now, time };
     const chat = props.chat?.preview && chatHost ? (
       <DetailChat theme={props.theme} card={card} hostId={chatHost} tokens={tokens} zh={props.language === "zh"} phone={!!props.compact}
         onClose={props.compact ? props.onClose : tabletSheet ? props.onSheetClose : undefined}
@@ -579,7 +583,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
             {...detailScrollProps("inset")}
             testID="detail-tab-short-scroll"
           >
-            <DetailHeader {...props} questionActionsInHeader={questionInHeader} actions={false} m={m} tokens={tokens} now={now} time={time} gutter={gutter} hideStatus />
+            <DetailHeader {...header} gutter={gutter} hideStatus />
             {tabBar}
             {(["info", "messages"] as const).map((id) => (
               <DetailTabPage
@@ -611,7 +615,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
           </>
         ) : (
           <>
-            <DetailHeader {...props} questionActionsInHeader={questionInHeader} actions={false} m={m} tokens={tokens} now={now} time={time} />
+            <DetailHeader {...header} />
             {tabBar}
             <TabPages {...(!props.touch ? { style: { flex: 1, minHeight: 0 } } : {})}>
               <View style={props.touch ? { flex: 1, minHeight: 0, display: tab === "info" ? "flex" : "none" } : { position: "absolute", inset: 0, ...({ visibility: tab === "info" ? "visible" : "hidden" } as object) }}>
@@ -634,11 +638,12 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
         )}
         </SummaryBody>
         {sidebarChat}
-        {props.actions !== false && !sidebarChat && !questionInHeader ? (
+        {props.actions !== false && !sidebarChat && (!questionInHeader || controlsInFooter) ? (
           <SheetFoot card={tabletSheet ? undefined : { background: tokens.card.background, border: tokens.card.border, radius: DETAIL_CARD.radius }}>
             <View testID="detail-action-bar-frame" style={{ paddingBottom: tabletSheet && Platform.OS === "android" ? 6 : 10 }}>
               <EdgeActionBar
                 {...props}
+                permissionButtons={controlsInFooter ? undefined : props.permissionButtons}
                 chrome={chrome}
                 scrollHeader={scrollHeader}
                 sidebar
@@ -852,7 +857,7 @@ function DetailStatusRow(props: Inner & { fixed?: boolean }) {
   );
 }
 
-function DetailHeader(props: Inner & { hideStatus?: boolean }) {
+function DetailHeader(props: Inner & { hideStatus?: boolean; controlsInFooter?: boolean }) {
   const { card, m, tokens, touch = false } = props;
   const { hovered: backHovered, hoverProps: backHoverProps } = useHover();
   const effectiveTitleUpdates = card.subagent ? undefined : props.titleUpdates;
@@ -1147,7 +1152,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
           {touch ? lead : null}
         </ActionRow>
       ) : null}
-      {questionInHeader ? <DetailActionBar {...props} controlsOnly onClose={props.onSheetClose} /> : null}
+      {questionInHeader && !props.controlsInFooter ? <DetailActionBar {...props} controlsOnly onClose={props.onSheetClose} /> : null}
       {/* A waiting request, of any kind, starts a section under a rule, as on its card. */}
       <View testID={hero === "permission" ? "detail-question-section" : undefined} style={{ marginTop: 12, ...(hero === "permission" ? { paddingTop: 12, borderTopWidth: 0.5, borderTopColor: tokens.border } : null) }}>
         {hero === "turn" ? <RunningTurn {...props} /> : null}
