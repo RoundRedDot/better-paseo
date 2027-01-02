@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-native", async () => import("./helpers/rn-mock"));
 
@@ -39,6 +39,8 @@ describe("placeTip", () => {
 
 describe("footer time hints", () => {
   const NOW = Date.parse("2026-10-23T08:00:00.000Z");
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: NOW }); });
+  afterEach(() => { vi.useRealTimers(); });
   const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
   const timing = { attentionAt: null, turnStartedAt: null, lastTurnMs: null, updatedAt: null } as unknown as Timed["timing"];
   const stamp = (msAgo: number) => formatFullStamp(new Date(NOW - msAgo));

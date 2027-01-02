@@ -998,6 +998,7 @@ describe("detail message times", () => {
 
   it.each(["web", "ios", "android"])("shows each message's local time beside its title, including when folded, on %s", async (os) => {
     vi.stubGlobal("__rnMockOS", os);
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
     const first = new Date(NOW);
     first.setHours(8, 13, 7, 0);
     const last = new Date(first);

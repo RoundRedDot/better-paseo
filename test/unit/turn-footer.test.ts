@@ -166,6 +166,7 @@ describe("assistant footer", () => {
     vi.useRealTimers();
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     const startedAt = new Date(2026, 9, 15, 21, 2, 3).getTime();
+    vi.setSystemTime(startedAt + 82000);
     updateEnhancerPreferences({ language: "zh" });
     let renderer!: ReturnType<typeof TestRenderer.create>;
     act(() => { renderer = TestRenderer.create(React.createElement(AssistantFooter, {
