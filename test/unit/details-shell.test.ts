@@ -901,13 +901,13 @@ describe("form", () => {
       expect(byTestId(renderer, "content-a")).not.toBeNull();
     },
   );
-  it.each(["ios", "android"])("resizes the %s tablet side panel and keeps its side shadow", (os) => {
+  it.each(["ios", "android"])("resizes the %s tablet side panel and keeps its side shadow", async (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = os === "ios";
     screen.width = 1194;
     screen.height = 834;
     const renderer = render(slot());
-    open("a");
+    await act(async () => fake.api.open(AGENT, "a"));
     const handle = byTestId(renderer, "details-side-native-edge")!.props;
     expect(byTestId(renderer, "details-side-grabber")).not.toBeNull();
     expect(flat(byTestId(renderer, "details-side-grabber")!.props.style)).toMatchObject({ opacity: 0.45, backgroundColor: tokens.foregroundMuted });
@@ -1045,6 +1045,25 @@ describe("form", () => {
     } finally {
       nativeViewport.current = null;
       nativePane.current = null;
+    }
+  });
+
+  it.each(["ios", "android"])("waits for the %s tablet chat width before starting the first entrance", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 1200;
+    screen.height = 850;
+    nativeSidebar.current = { left: 484, right: 1200 };
+    nativeViewport.current = { left: 496, width: 694, top: 225 };
+    try {
+      const renderer = render(slot());
+      open("a");
+      expect(byTestId(renderer, "details-side")).toBeNull();
+      await act(async () => {});
+      expect(byTestId(renderer, "details-floating")).not.toBeNull();
+      expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 484, width: 716 });
+    } finally {
+      nativeSidebar.current = null;
+      nativeViewport.current = null;
     }
   });
 
@@ -1586,12 +1605,12 @@ describe("tablet swipe hints", () => {
     ["ios", 1194, 834, "side", 1],
     ["android", 834, 1194, "floating", -1],
     ["android", 1194, 834, "side", 1],
-  ] as const)("shows the correct hint on %s %i×%i %s and steps in direction %i", (os, width, height, form, direction) => {
+  ] as const)("shows the correct hint on %s %i×%i %s and steps in direction %i", async (os, width, height, form, direction) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     screen.width = width;
     screen.height = height;
     const renderer = render(slot());
-    open("b");
+    await act(async () => fake.api.open(AGENT, "b"));
     expect(seen.shell!.form).toBe(form);
     const handlers = seen.shell!.headerHandlers as Record<string, (...args: unknown[]) => unknown>;
     const opacity = (name: string) => value(flat(byTestId(renderer, `details-swipe-${name}`)!.props.style).opacity);
@@ -2015,11 +2034,11 @@ describe("title bar drag on desktop web", () => {
     expect(web.appRegion.get("details-side")).toBe("no-drag important");
   });
 
-  it("sets nothing on native", () => {
+  it("sets nothing on native", async () => {
     screen.width = 1194;
     screen.height = 834;
     const renderer = render(slot());
-    open("a");
+    await act(async () => fake.api.open(AGENT, "a"));
     expect(byTestId(renderer, "details-side")).not.toBeNull();
     expect(web.appRegion.size).toBe(0);
   });
@@ -2456,12 +2475,12 @@ describe("a phone body at its top", () => {
     expect(panel.onTouchMoveCapture!(event(100, 520, 2030))).toBe(false);
   });
 
-  it("scrolls natively in the side panel, which takes no pulls", () => {
+  it("scrolls natively in the side panel, which takes no pulls", async () => {
     screen.width = 1194;
     screen.height = 834;
     fake.box.blocks = [block("side-body", 1, { render: output })];
     const renderer = render(slot());
-    open("side-body");
+    await act(async () => fake.api.open(AGENT, "side-body"));
     expect(byTestId(renderer, "hover-preview-body")!.props).toMatchObject({ scrollEnabled: true, bounces: true, disableScrollViewPanResponder: false });
   });
 });
@@ -2743,7 +2762,7 @@ describe("a pinch in the phone drawer", () => {
     { os: "android", width: 844, height: 390 },
     { os: "android", width: 826, height: 889 },
     { os: "android", width: 1194, height: 834 },
-  ])("sizes panel prose and code relative to the timeline on $os at $width×$height", ({ os, width, height }) => {
+  ])("sizes panel prose and code relative to the timeline on $os at $width×$height", async ({ os, width, height }) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     screen.width = width;
     screen.height = height;
@@ -2759,7 +2778,7 @@ describe("a pinch in the phone drawer", () => {
       tokens: { ...tokens, typography: { ...tokens.typography, content: { size, lineHeight: Math.round(size * 1.5) } } },
     });
     const renderer = render(element(16));
-    open("relative-prose");
+    await act(async () => fake.api.open(AGENT, "relative-prose"));
     const shown = () => renderer.root.findAll((node) => typeof node.type === "string" && flat(node.props.style).fontSize !== undefined)
       .map((node) => flat(node.props.style).fontSize);
     const mono = tokens.typography.mono.size;
@@ -3021,7 +3040,7 @@ describe("a pinch in the phone drawer", () => {
     { os: "ios", width: 1194, height: 834, form: "side", hover: true },
     { os: "android", width: 1194, height: 834, form: "side", hover: false },
     { os: "android", width: 834, height: 1194, form: "floating", hover: false },
-  ])("supports saved zoom, pinch and badge controls in $os $form (hover $hover)", ({ os, width, height, form, hover }) => {
+  ])("supports saved zoom, pinch and badge controls in $os $form (hover $hover)", async ({ os, width, height, form, hover }) => {
     vi.useFakeTimers();
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     screen.width = width;
@@ -3031,7 +3050,7 @@ describe("a pinch in the phone drawer", () => {
     const id = `tablet-pinch-${os}-${form}-${hover}`;
     fake.box.blocks = [block(id, 1, { render: zoomed })];
     const renderer = render(slot());
-    open(id);
+    await act(async () => fake.api.open(AGENT, id));
     expect(byTestId(renderer, `details-${form}`)).not.toBeNull();
     const shown = () => byTestId(renderer, "zoom-probe")!.props.children;
     const body = () => byTestId(renderer, "hover-preview-body")!.props;
@@ -3125,13 +3144,13 @@ describe("a pinch in the phone drawer", () => {
     expect(getEnhancerPreferences().detailsZoomPercent).toBe(100);
   });
 
-  it("keeps tablet zoom across a side-to-floating layout change", () => {
+  it("keeps tablet zoom across a side-to-floating layout change", async () => {
     vi.useFakeTimers();
     screen.width = 1194;
     screen.height = 834;
     fake.box.blocks = [block("tablet-rotate", 1, { render: zoomed })];
     const renderer = render(slot());
-    open("tablet-rotate");
+    await act(async () => fake.api.open(AGENT, "tablet-rotate"));
     expect(byTestId(renderer, "details-side")).not.toBeNull();
     act(() => {
       byTestId(renderer, "details-body")!.props.onTouchStart(fingers(500, 600));

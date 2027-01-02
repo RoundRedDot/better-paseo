@@ -145,7 +145,12 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
     current.current = next;
     return next;
   }, [settled.width, settled.height, sidebar, pointer, sideSpace]);
-  const ready = !(Platform.OS === "web" && pointer && width >= DETAILS_BREAKPOINTS.sideEnter && host) || measurement.ready;
+  // A wide native window can still contain a narrow board chat. Do not start a
+  // side entrance until the pane has had a chance to select the floating form.
+  const needsPane = width >= DETAILS_BREAKPOINTS.sideEnter && (Platform.OS === "web"
+    ? pointer && !!host
+    : height >= DETAILS_BREAKPOINTS.landscapeEnterHeight);
+  const ready = !needsPane || measurement.ready;
   const gutter = bounds?.content || bounds?.sidebarChat ? 0 : Platform.OS === "web" ? undefined : TABLET_SHEET.sideGap;
   const board = form === "floating" && bounds?.boardTop !== undefined ? bounds : null;
   return { boardTop: board?.boardTop, stage: { width: paneWidth, height: board?.boardHeight ?? height, sideSpace, gutter, viewportTop: bounds?.viewportTop, viewportBottom: bounds?.viewportBottom, scrimTop: bounds?.scrimTop, scrimFrame: bounds?.scrimFrame }, left, form, ready, sidebarChat: bounds?.sidebarChat === true, measure };

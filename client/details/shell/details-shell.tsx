@@ -498,7 +498,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
 
   const phoneDrawer = Platform.OS !== "web" && form === "drawer";
   const panelStage = phoneDrawer ? { ...layout.stage, width: window.width } : layout.stage;
-  const ready = layout.ready && (shownPanel.current || form === layout.form);
+  const ready = shownPanel.current || (layout.ready && form === layout.form);
   if (ready && insets !== null) shownPanel.current = true;
   const frame = insets === null || !ready ? null : form === "side" ? (
     <SidePanel
