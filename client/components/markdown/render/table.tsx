@@ -145,7 +145,8 @@ export function MdTable({
   const limit = columnLimit(natural, containerWidth, metrics.columnMin + metrics.tableGap);
   const widths = natural.map((width, column) => resized[column] ?? Math.min(width, limit));
   // A proportional font or an inline attachment can exceed the estimate.
-  // Let the cell grow in the horizontal scroller, then align the whole column.
+  // Measure intrinsic widths on the first pass only. Once the viewport is known,
+  // even an uncapped column must use the same width in every row.
   const measure = (column: number, event: LayoutChangeEvent) => {
     const width = Math.ceil(event.nativeEvent.layout.width);
     if (width <= widths[column]!) return;
@@ -189,7 +190,7 @@ export function MdTable({
   // the row it grew and no other.
   const drawn = useRef<{ context: RenderContext; nodes: NodeReuse["next"] } | null>(null);
   const reuse = nextReuse(drawn, context, open);
-  const columns = `${limit}|${Object.keys(resized).join(",")}|${widths.join(",")}|${aligns.join(",")}|${cellText ? 1 : 0}`;
+  const columns = `${containerWidth === 0}|${limit}|${Object.keys(resized).join(",")}|${widths.join(",")}|${aligns.join(",")}|${cellText ? 1 : 0}`;
   const rowSource = (row: number, cells: readonly Tokens.TableCell[], last: boolean) =>
     `${columns}|${row <= completeRows}|${last ? 1 : 0}|${rowSpan(ranges, row)}|${JSON.stringify(cells.map((cell) => cell.text))}`;
   const cellTokens = (cells: readonly Tokens.TableCell[]) => () => cells.map((cell) => cell.tokens);
@@ -214,7 +215,7 @@ export function MdTable({
             <LocalImage path={image} context={context} />
           </View>;
         }
-        const automatic = row <= completeRows && resized[column] === undefined && limit === Infinity;
+        const automatic = containerWidth === 0 && row <= completeRows && resized[column] === undefined;
         // One Text per cell: on iOS and Android the frame takes the touches
         // and finds the cell from its rows and column starts.
         return (
@@ -252,9 +253,19 @@ export function MdTable({
   const handleOuterLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
     const nextWidth = Math.floor(width);
+    // Web can report the outer layout before the cells. Read their intrinsic
+    // widths together before the first fitted render removes max-content.
+    if (Platform.OS === "web" && containerWidth === 0 && nextWidth > 0 && typeof HTMLElement !== "undefined" && frameRef.current instanceof HTMLElement) {
+      const intrinsic: Record<number, number> = {};
+      for (const cell of frameRef.current.querySelectorAll<HTMLElement>("[data-table-cell-column]")) {
+        const column = Number(cell.dataset.tableCellColumn);
+        intrinsic[column] = Math.max(intrinsic[column] ?? 0, Math.ceil(cell.getBoundingClientRect().width));
+      }
+      setMeasured(intrinsic);
+    }
     if (nextWidth > 0) setContainerWidth(nextWidth);
     corner.onHeight?.(height);
-  }, [corner.onHeight]);
+  }, [containerWidth, corner.onHeight]);
   const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     setScrollX(event.nativeEvent.contentOffset.x);
   }, []);

@@ -104,6 +104,35 @@ function mountTable(table: Tokens.Table) {
 describe("Markdown table width fitting (#56)", () => {
   const metrics = variantMetrics("document", tokens.typography.content.size);
 
+  it.each(["ios", "android", "web"])("locks mixed-script cells to their column after layout on %s", (platform) => {
+    const os = globalThis as { __rnMockOS?: string };
+    const previousOS = os.__rnMockOS;
+    os.__rnMockOS = platform;
+    const table = parseTable([
+      "| 原有 6 类 | 新增 6 类 |",
+      "| --- | --- |",
+      "| 代工厂（OEM/ODM） | 电商代运营 |",
+      "| 包材 | KOL/KOC 达人（含 MCN） |",
+    ].join("\n"));
+    const { renderer, layout, natural } = mountTable(table);
+    try {
+      for (const width of [720, 300, 720]) {
+        layout(width);
+        const cells = renderer.root.findAll((node) => typeof node.type === "string" && node.props.testID === TABLE_CELL_TEST_ID);
+        const styles = cells.map((cell) => Object.assign({}, ...cell.props.style));
+        expect(styles).toHaveLength(6);
+        for (const [index, style] of styles.entries()) {
+          expect(style.width).toEqual(width === 720 ? natural[index % 2] : expect.any(Number));
+          expect(style.width).toBe(styles[index % 2].width);
+          expect(style.minWidth).not.toBe("max-content");
+        }
+      }
+    } finally {
+      act(() => renderer.unmount());
+      os.__rnMockOS = previousOS;
+    }
+  });
+
   it("keeps long cells at their full text width", () => {
     const table = parseTable(KOREAN_REPRO);
     expect(columnWidths(table, metrics)[2]).toBeGreaterThan(600);
@@ -182,9 +211,9 @@ describe("Markdown table width fitting (#56)", () => {
       const style = Object.assign({}, ...cells()[index]!.props.style);
       return style.width === "auto" ? style.minWidth : style.width;
     };
-    act(() => outer.props.onLayout({ nativeEvent: { layout: { width: 360, height: 120 } } }));
     expect(width(0)).toBe(columnWidths(table, context.metrics)[0]);
     act(() => cells()[8]!.props.onLayout({ nativeEvent: { layout: { width: 178.4 } } }));
+    act(() => outer.props.onLayout({ nativeEvent: { layout: { width: 360, height: 120 } } }));
     expect(width(0)).toBe(179);
     expect(width(8)).toBe(179);
     expect(hints()).toHaveLength(1);
