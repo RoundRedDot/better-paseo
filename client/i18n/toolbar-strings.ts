@@ -215,6 +215,8 @@ const ZH: Readonly<Record<string, string>> = {
   Dismissed: "已取消回答",
   "Select multiple": "多选",
   Answer: "回答",
+  Parameters: "参数",
+  Result: "结果",
   Response: "返回内容",
   "Waiting for answer…": "等待回答…",
   "No answer recorded": "未记录回答",

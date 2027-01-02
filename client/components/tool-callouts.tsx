@@ -272,6 +272,9 @@ function ToolCalloutContent({
   const indicator = Boolean(data.activity?.indicator);
   const card = timelineCard && !indicator;
   const verb = cursorPlan ? planTitle : summary.agent || data.tool === "activity" || summary.translateVerb ? toolbarLabel(summary.verb, language) : summary.verb;
+  const app = !groupCalls && data.mcp ? codexApp(data.mcp.server, data.mcp.tool) : undefined;
+  const servicePrefix = app && `${app.name} · `;
+  const action = servicePrefix && verb.startsWith(servicePrefix) ? verb.slice(servicePrefix.length) : verb;
   const summaryMeta = compaction ? summary.meta.map((entry) => toolbarLabel(entry, language)) : summary.meta;
   const iconName = useMemo(() => toolCallIconName(data), [data]);
   const agentTarget = useAgentRowTarget(summary);
@@ -439,7 +442,9 @@ function ToolCalloutContent({
   const fileRow = Boolean(summary.targetIsPath && (data.tool === "read" || data.tool === "write" || data.tool === "edit"));
   const TargetPath = fileRow ? FileTitlePath : PathText;
   const target =
-    summary.agent ? (
+    app?.name === "GitHub" && displayTarget?.includes("#") ? (
+      <RepositoryTarget target={displayTarget} tokens={tokens} />
+    ) : summary.agent ? (
       <AgentRowTarget summary={summary} tokens={tokens} />
     ) : webQuery ? (
       <WebLinkTarget href={webQuery} tokens={tokens} budget={budget}
@@ -486,9 +491,10 @@ function ToolCalloutContent({
       inert={!hasDetail}
       icon={statusIcon}
       iconIsStatus={running || failed}
-      verb={verb}
-      fitVerb={cursorPlan && Boolean(summary.target)}
-      keepVerb={Boolean(summary.agent || cursorPlan)}
+      verb={action}
+      serviceName={app?.name}
+      fitVerb={Boolean(app || (cursorPlan && summary.target))}
+      keepVerb={Boolean(app || summary.agent || cursorPlan)}
       verbColor={agentStateColor}
       metaFont={summary.agent ? "ui" : "mono"}
       target={target}
@@ -600,7 +606,7 @@ function ToolCalloutContent({
             styles.errorLine,
             leading && { marginLeft: leading.width },
             {
-              color: tokens.row.meta,
+              color: app && failed ? tokens.danger : tokens.row.meta,
               fontFamily: tokens.fontMono,
               fontSize: tokens.typography.block.meta.size,
               lineHeight: tokens.typography.block.target.lineHeight,
@@ -662,9 +668,13 @@ function GroupedToolDetails({ calls, ...rest }: GroupedBodyProps) {
   );
 }
 
-/** Agent cards put a failure's first line under their identity strip. */
+function isCodexAppCall(data: ToolCallView): boolean {
+  return Boolean(data.mcp && codexApp(data.mcp.server, data.mcp.tool));
+}
+
+/** These cards already show the error inside their body. */
 function drawsOwnError(data: ToolCallView): boolean {
-  return Boolean(data.paseo?.createAgent || data.paseo?.sendAgentPrompt || data.paseo?.agentOperation || data.paseo?.catalog);
+  return Boolean(isCodexAppCall(data) || data.paseo?.createAgent || data.paseo?.sendAgentPrompt || data.paseo?.agentOperation || data.paseo?.catalog);
 }
 
 function isMarkdownWrite(data: ToolCallView): boolean {
@@ -846,7 +856,7 @@ function GroupedCallBody({ call, preview, onViewImage, ...rest }: Omit<GroupedBo
   preview?: boolean;
   onViewImage?: () => void;
 }) {
-  const errorLine = summarizeToolCall(call).errorLine;
+  const errorLine = isCodexAppCall(call) ? undefined : summarizeToolCall(call).errorLine;
   return (
     <>
       <ToolBody data={call} {...rest} preview={preview} onViewImage={onViewImage} />
@@ -985,6 +995,22 @@ function ToolPreviewActions({ call, resolvePath, tokens, title, pager, toggle, t
   );
 }
 
+
+function RepositoryTarget({ target, tokens }: { target: string; tokens: ExtendedThemeTokens }) {
+  const separator = target.lastIndexOf("#");
+  const { size, lineHeight } = tokens.typography.block.target;
+  const font = { fontFamily: tokens.fontMono, fontSize: size, lineHeight };
+  return (
+    <View style={{ flexDirection: "row", flex: 1, minWidth: 0, alignItems: "center" }}>
+      <RowText part="target" selectable={false} numberOfLines={1} style={[font, { flexShrink: 1, minWidth: 0 }]}>
+        {target.slice(0, separator)}
+      </RowText>
+      <RowText part="target" selectable={false} numberOfLines={1} style={[font, { flexShrink: 0, fontWeight: "600" }]}>
+        {target.slice(separator)}
+      </RowText>
+    </View>
+  );
+}
 
 /** A path among the header's meta (a shell's cwd, a worktree's directory).
  * Shown only for a directory inside a known root: the root itself says
@@ -1177,12 +1203,47 @@ function ToolBody(props: ToolBodyProps) {
   return <ToolBodyInner {...props} />;
 }
 
+function CodexAppBody({ data, tokens, compact }: Pick<ToolBodyProps, "data" | "tokens" | "compact">) {
+  const mcp = data.mcp!;
+  const { language } = useEnhancerPreferences();
+  useHostLanguageVersion();
+  const styles = useBodyStyles(tokens, compact);
+  const [wide, setWide] = useState(false);
+  const columns = wide && !compact;
+  const error = data.error ?? mcp.error;
+  const field = (label: string, content: React.ReactNode) => (
+    <View style={{ flexDirection: columns ? "row" : "column", gap: columns ? space.sm : space.xs }}>
+      <Text style={[styles.sectionTitle, columns && { width: tokens.typography.block.meta.size * 6 }]}>
+        {toolbarLabel(label, language)}
+      </Text>
+      <View style={columns ? styles.flex : undefined}>{content}</View>
+    </View>
+  );
+  return (
+    <View style={{ gap: space.sm }} onLayout={event => setWide(event.nativeEvent.layout.width > 420)}>
+      {mcp.transport ? <Text style={styles.sectionTitle}>{mcp.transport}</Text> : null}
+      {Object.keys(mcp.arguments).length > 0 && field("Parameters",
+        <SyntaxHighlightBlock bare code={JSON.stringify(mcp.arguments, null, 2)} language="json" tokens={tokens} compact />)}
+      {mcp.result !== undefined && field("Result",
+        <SyntaxHighlightBlock bare code={typeof mcp.result === "string" ? mcp.result : JSON.stringify(mcp.result, null, 2)}
+          language={typeof mcp.result === "string" ? "typescript" : "json"} tokens={tokens} compact />)}
+      {error ? field("Error", <PreviewError text={error} tokens={tokens} quiet={data.rejected} />) : null}
+      <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: tokens.border, paddingTop: space.sm }}>
+        <SelectableText style={[styles.mutedText, { fontFamily: tokens.fontMono }]}>{mcp.server} / {mcp.tool}</SelectableText>
+      </View>
+    </View>
+  );
+}
+
 function ToolBodyInner({ data, tokens: given, compact, imageFile, revealFile, displayPath, preview = false, raw = false, inToggle = false, onViewImage, questionTranslationAgentId, questionView }: ToolBodyProps) {
   // In the phone drawer, its pinch zoom: the styles and every child below read these.
   const tokens = useZoomedTokens(given);
   const styles = useBodyStyles(tokens, compact);
   const isRunning = data.status === "running";
   const questions = useMemo(() => raw ? undefined : readUserQuestions(data), [data, raw]);
+  if (isCodexAppCall(data)) {
+    return <CodexAppBody data={data} tokens={tokens} compact={compact} />;
+  }
   if (data.tool === "sub_agent" && data.subAgent) return <SubAgentView data={data} tokens={tokens} compact={compact} raw={raw} />;
   if (data.agentStatus) return <AgentStatusView data={data.agentStatus} tokens={tokens} compact={compact} raw={raw} />;
   if (questions) {
@@ -1303,9 +1364,6 @@ function ToolBodyInner({ data, tokens: given, compact, imageFile, revealFile, di
 
       {data.tool === "mcp" && data.mcp && (
         <View style={styles.section}>
-          {codexApp(data.mcp.server, data.mcp.tool) && (
-            <SelectableText style={styles.plainText}>{data.mcp.server} / {data.mcp.tool}</SelectableText>
-          )}
           {data.mcp.transport ? <Text style={styles.sectionTitle}>{data.mcp.transport}</Text> : null}
           {/* No arguments reported (Antigravity sends none): no empty `{}` block. */}
           {Object.keys(data.mcp.arguments ?? {}).length > 0 ? <>

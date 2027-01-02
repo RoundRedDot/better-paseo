@@ -455,3 +455,53 @@ function shown(root: Node): string[] {
 function pagerButton(root: Node, label: string) {
   return root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === label);
 }
+
+describe("Codex app presentation", () => {
+  const data = classifyTool({
+    callId: "app-diff", name: "codex_apps.github_get_pr_diff", status: "completed", error: null,
+    detail: { type: "unknown", input: { repo_full_name: "acme/mobile-accessibility-components", pr_number: 1703 },
+      durationMs: 2300, output: { content: [{ type: "text", text: "Changed files" }] } },
+  });
+
+  it("keeps the number before the duration and hides the service in narrow columns", async () => {
+    const { settleHostLayout, estimateTextWidth } = await import("./helpers/yoga-host-layout");
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(React.createElement(ToolCallout, { data, tokens, compact: false })); });
+    const header = () => renderer.root.findByType(DisclosureHeader);
+    const row = () => header().findAllByType("Pressable" as never).find(node => node.props.accessibilityLabel?.includes("#1703"))!;
+    expect(header().props.verb).toBe("View diff");
+    expect(row().props.accessibilityLabel).toContain("GitHub");
+    for (const width of [580, 320, 390, 580]) {
+      const frames = await settleHostLayout(row, { width, textScale: 1.2 });
+      const text = (value: string) => row().findAllByType("Text" as never).find(node => node.children.join("") === value);
+      expect(Boolean(text("GitHub"))).toBe(width > 450);
+      const number = frames.get(text("#1703")!)!;
+      const duration = frames.get(text("2.3s")!)!;
+      expect(number.width).toBeGreaterThanOrEqual(estimateTextWidth("#1703", tokens.typography.block.target.size));
+      expect(number.left + number.width).toBeLessThanOrEqual(duration.left + 0.5);
+      expect(duration.left + duration.width).toBeLessThanOrEqual(width + 0.5);
+    }
+    act(() => renderer.unmount());
+  });
+
+  it("shows the failure once above the original name on a compact row", () => {
+    const failed = { ...data, status: "failed" as const, error: "Missing pull request" };
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(React.createElement(ToolCallout, { data: failed, tokens, compact: true, expanded: true })); });
+    const labels = renderer.root.findAllByType("Text" as never).map(node => node.children.join(""));
+    expect(labels).not.toContain("GitHub");
+    expect(labels.filter(label => label === "Missing pull request")).toHaveLength(1);
+    expect(labels.indexOf("codex_apps / github_get_pr_diff")).toBeGreaterThan(labels.indexOf("Missing pull request"));
+    act(() => renderer.unmount());
+  });
+
+  it("puts the original MCP name after the result", () => {
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(React.createElement(ToolCallout, { data, tokens, expanded: true })); });
+    const labels = renderer.root.findAllByType("Text" as never).map(node => node.children.join(""));
+    expect(labels.indexOf("Parameters")).toBeGreaterThanOrEqual(0);
+    expect(labels.indexOf("Result")).toBeGreaterThan(labels.indexOf("Parameters"));
+    expect(labels.indexOf("codex_apps / github_get_pr_diff")).toBeGreaterThan(labels.indexOf("Result"));
+    act(() => renderer.unmount());
+  });
+});

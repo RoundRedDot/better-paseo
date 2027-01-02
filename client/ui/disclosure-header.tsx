@@ -199,6 +199,8 @@ export interface DisclosureHeaderProps {
   meta?: ReadonlyArray<string | ReactNode>;
   /** A view before the meta Text that cannot be a span (a pressable path). */
   metaLead?: ReactNode;
+  /** Secondary service name, omitted when the row is narrow. */
+  serviceName?: string;
   /** A view after the meta Text that cannot be a span (a status icon). */
   metaTrail?: ReactNode;
   /** Row-end buttons keep their slots when hovering or tabbing into the row. */
@@ -319,6 +321,7 @@ export function DisclosureHeader({
   count,
   meta,
   metaLead,
+  serviceName,
   metaTrail,
   actions,
   overlayActions: overlayRowActions = false,
@@ -398,6 +401,8 @@ export function DisclosureHeader({
   const pointerHover = (hover.hovered || (actionFrame && actionHover.hovered)) && !indicator;
   const hovered = pointerHover && !inert;
   const { hoverProps } = hover;
+  const [wideRow, setWideRow] = useState(false);
+  const showService = serviceName && wideRow && !compact;
   const [pressed, setPressed] = useState(false);
   const pressIn = useCallback(() => {
     setPressed(true);
@@ -579,7 +584,7 @@ export function DisclosureHeader({
           styles.metaText,
           unselectable,
           { color: palette.meta, fontFamily: metaFont === "ui" ? tokens.fontUi : tokens.fontMono, fontSize: block.meta.size, lineHeight: block.meta.lineHeight },
-          target === undefined && metaLead === undefined ? styles.pushRight : null,
+          target === undefined && !showService && metaLead === undefined ? styles.pushRight : null,
         ]}
       >
         {metaEntries.map((entry, index) => (
@@ -619,6 +624,7 @@ export function DisclosureHeader({
             <RowLongPressContext.Provider value={detailsEnabled ? openMenu : pressPreview ? preview.press : longPress}>
               <Pressable
                 ref={button.ref}
+                onLayout={serviceName && !compact ? event => setWideRow(event.nativeEvent.layout.width > 450) : undefined}
                 {...(Platform.OS === "web" && (detailsMarker || detailsEnabled) ? { dataSet: { bcworkdetails: detailsMarker?.id ?? previewKey } } : {})}
                 accessibilityRole={button.accessibilityRole}
                 accessibilityLabel={label}
@@ -690,10 +696,16 @@ export function DisclosureHeader({
                   </Text>
                 ) : null}
                 {countedTarget}
+                {showService ? (
+                  <Text numberOfLines={1} selectable={false} style={[styles.pushRight, unselectable,
+                    { color: palette.meta, fontFamily: tokens.fontUi, fontSize: block.meta.size, lineHeight: block.meta.lineHeight }]}>
+                    {serviceName}
+                  </Text>
+                ) : null}
                 {metaLead}
                 {metaText}
                 {metaTrail !== null && metaTrail !== undefined ? (
-                  target === undefined && metaLead === undefined && metaText === null ? (
+                  target === undefined && !showService && metaLead === undefined && metaText === null ? (
                     <View style={styles.pushRight}>{metaTrail}</View>
                   ) : metaTrail
                 ) : null}
