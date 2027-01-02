@@ -88,7 +88,7 @@ const round = (n: number) => Math.round(n * 100) / 100;
 
 // The host draws square SVGs. Only the top 320 × 200 is visible.
 // All labels are native text. Never interpolate message strings into SVG.
-export function chartPlot(chart: Chart, dark: boolean) {
+export function chartPlot(chart: Chart, dark: boolean, selected = 0) {
   const { type, rows, horizontal } = chart;
   const colors = (i: number) => chartColor(i, dark);
   const values = rows.flatMap(row => row.values);
@@ -105,7 +105,7 @@ export function chartPlot(chart: Chart, dark: boolean) {
   const ends: number[] = [];
   if (type === "pie") {
     let sum = 0;
-    const edge = (t: number) => `${round(160 + 94 * Math.sin(t * 2 * Math.PI))} ${round(100 - 94 * Math.cos(t * 2 * Math.PI))}`;
+    const edge = (t: number) => `${round(160 + 78 * Math.sin(t * 2 * Math.PI))} ${round(100 - 78 * Math.cos(t * 2 * Math.PI))}`;
     if (!total) parts.push('<circle cx="160" cy="100" r="92" fill="none" stroke="#888888" stroke-width="2"/>');
     else values.forEach((value, i) => {
       const start = sum / total;
@@ -113,8 +113,9 @@ export function chartPlot(chart: Chart, dark: boolean) {
       const end = sum / total;
       ends.push(end);
       if (!value) return;
-      parts.push(value === total ? `<circle cx="160" cy="100" r="94" fill="${colors(i)}"/>` :
-        `<path fill="${colors(i)}" d="M160 100L${edge(start)}A94 94 0 ${end - start > .5 ? 1 : 0} 1 ${edge(end)}Z"/>`);
+      const stroke = `fill="none" stroke="${colors(i)}" stroke-width="${i === selected ? 32 : 23}"`;
+      parts.push(value === total ? `<circle cx="160" cy="100" r="78" ${stroke}/>` :
+        `<path ${stroke} d="M${edge(start)}A78 78 0 ${end - start > .5 ? 1 : 0} 1 ${edge(end)}"/>`);
     });
   } else {
     for (const t of [0, .25, .5, .75, 1, scale(0)]) {
@@ -135,7 +136,7 @@ export function chartPlot(chart: Chart, dark: boolean) {
           const end = horizontal ? 6 + 308 * value : 194 - 188 * value;
           const d = horizontal ? `M${round(start)} ${round(cross + width / 2)}H${round(end)}`
             : `M${round(cross + width / 2)} ${round(start)}V${round(end)}`;
-          parts.push(`<path d="${d}" stroke="${color}" stroke-width="${round(width * .93)}"/>`);
+          parts.push(`<path d="${d}" stroke="${color}" stroke-width="${round(width * .85)}"${i === selected ? "" : ' opacity=".45"'}/>`);
           return;
         }
         const position = type === "scatter" ? (maxX === minX ? .5 : (xs[i]! - minX) / (maxX - minX))
@@ -143,14 +144,22 @@ export function chartPlot(chart: Chart, dark: boolean) {
         const x = round(6 + 308 * position), y = round(194 - 188 * value);
         points.push({ x, y, row: i });
         line.push(`${x} ${y}`);
-        if (type === "scatter" || count <= 32) dots.push(`<circle cx="${x}" cy="${y}" r="3.5" fill="${color}"/>`);
+        if (i === selected && j === 0) parts.push(`<path d="M${x} 6V194" stroke="${color}" opacity=".45" stroke-dasharray="4 3"/>`);
+        if (type === "scatter" || count <= 32 || i === selected) {
+          dots.push(`<circle cx="${x}" cy="${y}" r="${i === selected ? 5 : 3.5}" fill="${color}"/>`);
+        }
       });
+      if (type === "line" && chart.series.length === 1 && count > 1 && count <= 128) {
+        const zero = round(194 - 188 * scale(0));
+        parts.push(`<path d="M6 ${zero}L${line.join("L")}V${zero}Z" fill="${color}" opacity=".09"/>`);
+      }
       if (type === "line") parts.push(`<path d="M${line.join("L")}" fill="none" stroke="${color}" stroke-width="2.5"/>`);
       parts.push(...dots);
     });
   }
   function pick(x: number, y: number) {
     if (type === "pie") {
+      if (Math.hypot(x - 160, y - 100) < 40) return -1;
       const angle = (Math.atan2(x - 160, 100 - y) / (2 * Math.PI) + 1) % 1;
       return ends.findIndex(end => angle < end);
     }
@@ -161,5 +170,5 @@ export function chartPlot(chart: Chart, dark: boolean) {
     const distance = (p: typeof points[number]) => (x - p.x) ** 2 + (type === "scatter" ? (y - p.y) ** 2 : 0);
     return points.reduce((a, b) => distance(a) < distance(b) ? a : b).row;
   }
-  return { svg: `<svg viewBox="0 0 320 320">${parts.join("")}</svg>`, pick, low, high: top, minX, maxX, total };
+  return { svg: `<svg viewBox="${type === "pie" ? "60 0 200 200" : "0 0 320 320"}">${parts.join("")}</svg>`, pick, low, high: top, minX, maxX, total };
 }

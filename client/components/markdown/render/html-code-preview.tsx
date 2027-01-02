@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { resolveLanguage } from "../../../i18n/settings-strings";
-import { Text, View } from "react-native";
-import { HtmlFrame, Markdown } from "@getpaseo/plugin/client/ui";
+import { Pressable, Text, View } from "react-native";
+import { HtmlFrame, Icon, Markdown } from "@getpaseo/plugin/client/ui";
 import { CODE_HEADER_HEIGHT, SyntaxHighlightBlock } from "../../syntax-highlight";
 import { space } from "../../theme-tokens";
 import type { RenderContext } from "./context";
@@ -29,7 +29,14 @@ export function isHtmlOrSvgFence(language: string): boolean {
 function AppFrame({ html, panel = false, color }: { html: string; panel?: boolean; color: string }) {
   const [failed, setFailed] = useState(false);
   const { language } = useEnhancerPreferences();
-  if (failed) return <Text style={{ color }}>{resolveLanguage(language) === "zh" ? "预览失败，请查看源码" : "Preview failed. View source for details."}</Text>;
+  const zh = resolveLanguage(language) === "zh";
+  if (failed) return <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 8 }}>
+    <Text style={{ color, flex: 1 }}>{zh ? "预览失败" : "Preview failed"}</Text>
+    <Pressable accessibilityRole="button" testID="codex-app-retry" onPress={() => setFailed(false)}
+      style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 8 }}>
+      <Text style={{ color, fontWeight: "600" }}>{zh ? "重新加载" : "Retry"}</Text>
+    </Pressable>
+  </View>;
   const policy = `<meta http-equiv="Content-Security-Policy" content="script-src 'unsafe-inline'; script-src-attr 'none'; worker-src 'none'">`;
   return <HtmlFrame html={policy + html} fill={panel} autoHeight={panel ? undefined : { min: 140, max: 560 }}
     onError={() => setFailed(true)} testID="codex-app-frame" />;
@@ -149,14 +156,28 @@ export function HtmlCodePreview({ code, language, context, closed, showLineNumbe
     }
   } : undefined;
 
+  const zh = resolveLanguage(preferences.language) === "zh";
+  const tabs = appTitle && [true, false].map(previewing => {
+    const active = previewing === rendered;
+    const color = active ? tokens.foreground : tokens.foregroundMuted;
+    return <Pressable key={String(previewing)} accessibilityRole="tab" accessibilityState={{ selected: active }}
+      testID={previewing ? "codex-app-preview" : "codex-app-source"} onPress={() => setRendered(previewing)}
+      style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, minHeight: 36,
+        flexShrink: 1, paddingHorizontal: 6, borderRadius: 6, backgroundColor: active ? tokens.v2.surface2 : undefined }}>
+      <Icon name={previewing ? "Eye" : "Code"} size={15} color={color} />
+      <Text numberOfLines={1} style={{ color, fontSize: 13, fontFamily: tokens.fontUi, fontWeight: "500", flexShrink: 1 }}>
+        {previewing ? zh ? "预览" : "Preview" : zh ? "源码" : "Source"}
+      </Text>
+    </Pressable>;
+  });
   const actions = closed ? (
     <>
       {!rendered ? (
         <ToolbarButton timelineAction icon={wrap ? "WrapText" : "AlignLeft"} label={wrap ? "Do not wrap lines" : "Wrap lines"}
           onPress={() => setWrap(!wrap)} tokens={tokens} />
       ) : null}
-      <ToolbarButton timelineAction icon={rendered ? "Code" : "Eye"} label={rendered ? "View source" : "View rendered"}
-        onPress={() => setRendered(!rendered)} tokens={tokens} />
+      {!appTitle && <ToolbarButton timelineAction icon={rendered ? "Code" : "Eye"} label={rendered ? "View source" : "View rendered"}
+        onPress={() => setRendered(!rendered)} tokens={tokens} />}
       {open ? <ToolbarButton timelineAction icon="Maximize2" label="Open preview in a window" onPress={open} tokens={tokens} /> : null}
       <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
     </>
@@ -164,8 +185,12 @@ export function HtmlCodePreview({ code, language, context, closed, showLineNumbe
 
   return (
     <View ref={preview.anchorRef}>
-      <View testID="html-code-card" style={[timelineCardSurface(tokens), { marginVertical: metrics.codeCompact ? space.xs : space.sm }]}>
-        <TimelineCardToolbar testID="html-code-toolbar" title={title} tokens={tokens} height={CODE_HEADER_HEIGHT}>{actions}</TimelineCardToolbar>
+      <View testID="html-code-card" style={[appTitle
+        ? { borderRadius: 12, borderColor: tokens.v2.border, borderWidth: 1, overflow: "hidden" }
+        : timelineCardSurface(tokens), { marginVertical: metrics.codeCompact ? space.xs : space.sm }]}>
+        {appTitle ? <View style={{ backgroundColor: tokens.v2.surface1, borderBottomWidth: 1, borderBottomColor: tokens.v2.border }}>
+          <TimelineCardToolbar testID="html-code-toolbar" title="" leading={tabs} tokens={tokens} height={44}>{actions}</TimelineCardToolbar>
+        </View> : <TimelineCardToolbar testID="html-code-toolbar" title={title} tokens={tokens} height={CODE_HEADER_HEIGHT}>{actions}</TimelineCardToolbar>}
         {rendered && closed ? (
           <View testID="html-code-inline-preview" style={{ padding: space.xs }}>
             {appTitle ? <AppFrame html={code} color={tokens.foreground} /> :

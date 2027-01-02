@@ -42,7 +42,7 @@ export function CodexBlock({ token, context, renderBody, renderTokens, open = fa
   const card = timeline ? timelineCardSurface(tokens) : { borderWidth: 1, borderColor: tokens.v2.border, borderRadius: 6, overflow: "hidden" as const };
   if (token.kind === "app") return <HtmlCodePreview key={token.body} code={token.body!} language="html"
     context={context} closed showLineNumbers={false} appTitle={zh ? "交互预览" : "Interactive preview"} />;
-  if (token.kind === "chart") return <View style={card}><CodexChart chart={token.chart!} tokens={tokens} zh={zh} /></View>;
+  if (token.kind === "chart") return <View style={{ borderWidth: 1, borderColor: tokens.v2.border, borderRadius: 12, overflow: "hidden" }}><CodexChart chart={token.chart!} tokens={tokens} zh={zh} /></View>;
   if (token.kind === "automation" || token.kind === "automation-list") {
     const list = token.kind === "automation-list";
     const title = list ? (zh ? "自动化任务列表" : "Automations") : (zh ? "自动化任务" : "Automation");

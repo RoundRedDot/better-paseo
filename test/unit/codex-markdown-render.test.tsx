@@ -61,6 +61,20 @@ describe("Codex messages", () => {
       expect(tree.root.findAll((node) => node.props.testID === "codex-browser")).toHaveLength(0);
     } finally { act(() => tree.unmount()); }
   });
+  it("shows the pie total and updates the share when selecting a long legend entry", () => {
+    const content = { chartType: "pie", meta: { title: "Channels" }, nameKey: "channel", valueKey: "count",
+      series: [{ dataKey: "count" }], data: [{ channel: "A", count: 10 }, { channel: "Long channel name", count: 30 }] };
+    const text = "【genui|" + JSON.stringify({ charts_widget_v2: { content } }) + "】";
+    let tree!: ReturnType<typeof TestRenderer.create>;
+    act(() => { tree = TestRenderer.create(<MarkdownView codexDirectives text={text} tokens={buildThemeTokens(colors)} variant="document" />); });
+    try {
+      expect(JSON.stringify(tree.toJSON())).toContain("25.0%");
+      expect(tree.root.findAll(n => n.props.children === "40").length).toBeGreaterThan(0);
+      act(() => tree.root.findByProps({ testID: "codex-chart-slice-1" }).props.onPress());
+      expect(JSON.stringify(tree.toJSON())).toContain("75.0%");
+    } finally { act(() => tree.unmount()); }
+  });
+
   it.each(["web", "ios", "android"])("streams a multi-series chart with selectable rows on %s", platform => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
     const tokens = buildThemeTokens(colors);
@@ -77,12 +91,17 @@ describe("Codex messages", () => {
       act(() => plot().parent!.props.onLayout({ nativeEvent: { layout: { width: 240 } } }));
       const rendered = () => JSON.stringify(tree.toJSON());
       expect(rendered()).not.toContain("charts_widget_v2");
-      for (const label of ["Before", "Traffic", "Sample", "$1.3K", "42%", "<svg"]) expect(rendered()).toContain(label);
-      const nativeEvent = platform === "web" ? { offsetX: 232, offsetY: 60 } : { locationX: 232, locationY: 60 };
+      for (const label of ["Before", "Traffic", "Sample", "$90", "-12%", "<svg"]) expect(rendered()).toContain(label);
+      const nativeEvent = platform === "web" ? { offsetX: 8, offsetY: 60 } : { locationX: 8, locationY: 60 };
       act(() => plot().props.onPress({ nativeEvent }));
-      expect(rendered()).toContain("-12%");
-      expect(rendered()).not.toContain("42%");
+      expect(rendered()).toContain("$1.3K");
+      expect(rendered()).toContain("42%");
+      expect(rendered()).not.toContain("-12%");
       act(() => tree.root.findByProps({ testID: "codex-chart-data" }).props.onPress());
+      const selected = () => tree.root.findByProps({ testID: "codex-chart-selected-row" }).findAll(n => n.props.children === "Tue");
+      expect(selected()).toHaveLength(0);
+      act(() => plot().props.onPress({ nativeEvent: { offsetX: 232, offsetY: 60, locationX: 232, locationY: 60 } }));
+      expect(selected().length).toBeGreaterThan(0);
       expect(rendered()).toContain("$1250");
       expect(rendered()).toContain("42%");
       expect(rendered()).toContain("-12%");

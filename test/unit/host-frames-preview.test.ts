@@ -94,9 +94,13 @@ describe("HtmlFrame code fences (html / svg)", () => {
       act(() => props.onError({ type: "script", message: "fixture" }));
       expect(frames()).toHaveLength(0);
       expect(JSON.stringify(renderer!.toJSON())).toMatch(/Preview failed|预览失败/);
-      for (const label of ["View source", "View rendered"]) {
-        act(() => renderer!.root.findAll(n => String(n.type) === "Pressable" && n.props.accessibilityLabel === label)[0]!.props.onPress());
-      }
+      const press = (testID: string) => act(() => renderer!.root.findByProps({ testID }).props.onPress());
+      press("codex-app-retry");
+      expect(frames()).toHaveLength(1);
+      press("codex-app-source");
+      expect(frames()).toHaveLength(0);
+      expect(renderer!.root.findByProps({ testID: "codex-app-source" }).props.accessibilityState.selected).toBe(true);
+      press("codex-app-preview");
       expect(frames()).toHaveLength(1);
     }
   });

@@ -48,6 +48,7 @@ describe("Codex chart widgets", () => {
   it("scales numeric scatter x values and keeps lines in row order", () => {
     const plot = (chartType: string) => chartPlot(parseChart({ content: { ...spec, chartType } })!, true);
     expect(plot("scatter").pick(83, 100)).toBe(1);
+    expect(plot("scatter").svg).toContain('stroke-dasharray="4 3"');
     expect(plot("scatter").svg).toContain('cx="83"');
     expect(plot("line").svg).toContain("M6 194L160 100L314 6");
   });
@@ -58,6 +59,8 @@ describe("Codex chart widgets", () => {
         data: amounts.map((amount, day) => ({ day, amount })) };
       const plot = chartPlot(parseChart({ content })!, true);
       expect(plot.svg).not.toMatch(/NaN|Infinity/);
+      if (plot.total) expect(plot.svg).toContain('fill="none"');
+      expect(plot.pick(160, 100)).toBe(-1);
       expect(plot.pick(100, 100)).toBe(plot.total ? 1 : -1);
       if (plot.total === 4) expect(plot.pick(190, 70)).toBe(0);
     }
