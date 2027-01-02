@@ -4717,7 +4717,7 @@ describe("Tasks board, desktop", () => {
         expect(handle().props.onStartShouldSetPanResponder()).toBe(true);
         handle().props.onPanResponderGrant();
       });
-      const max = Math.min(1200, viewport - 12 - 612);
+      const max = viewport * 0.75;
       expect(hostsById("floating-sidebar-resize")).toHaveLength(0);
       expect(StyleSheet.flatten(hostsById("sidebar-resize-grabber")[0]!.props.style)).toMatchObject({ width: 3, height: 36, opacity: 0.45 });
       expect(StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style).boxShadow).toBeUndefined();
@@ -4738,7 +4738,7 @@ describe("Tasks board, desktop", () => {
         expect(flushOperations).toHaveBeenCalledTimes(1);
       }
       expect(handle().props.onPanResponderTerminationRequest()).toBe(false);
-      act(() => handle().props.onPanResponderMove(event(0)));
+      act(() => handle().props.onPanResponderMove(event(-200)));
       expect(width()).toBe(max);
       act(() => handle().props.onPanResponderMove(event(1000)));
       expect(width()).toBe(240);
@@ -4883,7 +4883,7 @@ describe("Tasks board, desktop", () => {
     expect(StyleSheet.flatten(panel.props.style)).not.toHaveProperty("transform");
     expect(StyleSheet.flatten(motion.props.style)).not.toHaveProperty("width");
     const event = (pageX: number) => ({ nativeEvent: { pageX } });
-    expect(handle().props.accessibilityValue.min).toBe(240);
+    expect(handle().props.accessibilityValue).toEqual({ min: 240, max: 675, now: 340 });
     expect(handle().props.onMoveShouldSetPanResponder({}, { dx: 3, dy: 0 })).toBe(false);
     expect(handle().props.onMoveShouldSetPanResponder({}, { dx: 8, dy: 20 })).toBe(false);
     expect(handle().props.onMoveShouldSetPanResponder({}, { dx: 8, dy: 0 })).toBe(true);
@@ -4892,7 +4892,7 @@ describe("Tasks board, desktop", () => {
       handle().props.onPanResponderGrant();
     });
     act(() => handle().props.onPanResponderMove(event(0)));
-    expect(width()).toBe(480);
+    expect(width()).toBe(675);
     act(() => handle().props.onPanResponderMove(event(800)));
     expect(width()).toBe(240);
     act(() => handle().props.onPanResponderRelease(event(450)));
@@ -4903,7 +4903,7 @@ describe("Tasks board, desktop", () => {
       handle().props.onPanResponderGrant();
     });
     act(() => handle().props.onPanResponderMove(event(400)));
-    expect(width()).toBe(480);
+    expect(width()).toBe(490);
     act(() => handle().props.onPanResponderTerminate());
     expect(width()).toBe(390);
     toggleSidebarControl();
@@ -4916,7 +4916,17 @@ describe("Tasks board, desktop", () => {
     toggleSidebarControl();
     expect(width()).toBe(410);
     act(() => {
-      handle().props.onStartShouldSetPanResponderCapture(event(500));
+      handle().props.onStartShouldSetPanResponderCapture(event(490));
+      handle().props.onPanResponderGrant();
+    });
+    act(() => handle().props.onPanResponderRelease(event(0)));
+    expect(readSidebarPreference().floatingWidth).toBe(675);
+    layOut(800);
+    expect(width()).toBe(600);
+    layOut(900);
+    expect(width()).toBe(675);
+    act(() => {
+      handle().props.onStartShouldSetPanResponderCapture(event(225));
       handle().props.onPanResponderGrant();
     });
     act(() => handle().props.onPanResponderRelease(event(800)));

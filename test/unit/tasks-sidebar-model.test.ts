@@ -77,23 +77,27 @@ describe("sidebar width", () => {
   it("uses a separate compact tablet floating width and clamps its drag range", () => {
     expect(tabletSidebarWidth(900)).toBe(340);
     expect(tabletSidebarWidth(900, 100)).toBe(TABLET_SIDEBAR.min);
-    expect(tabletSidebarWidth(900, 900)).toBe(TABLET_SIDEBAR.max);
+    expect(tabletSidebarWidth(900, 900)).toBe(675);
     expect(tabletSidebarWidth(900, 410)).toBe(410);
-    expect(tabletSidebarWidth(460, 480)).toBe(436);
+    expect(tabletSidebarWidth(834, 800)).toBe(625);
   });
 
   it.each([240, 260, 280, 300, 319])("allows a %i pt tablet floating sidebar", (width) => {
     expect(tabletSidebarWidth(900, width)).toBe(width);
     expect(tabletSidebarWidth(900, 209)).toBe(240);
   });
-  it.each(["inline", "floating"] as const)("clamps a native %s sidebar at 240 without changing desktop", (mode) => {
-    expect(sidebarWidth(2000, 200, mode, 240)).toBe(240);
-    expect(sidebarWidth(2000, 240, mode, 240)).toBe(240);
+  it.each(["inline", "floating"] as const)("limits a native %s sidebar to 240 pt through 75% of the board without changing desktop", (mode) => {
+    expect(sidebarWidth(2000, 200, mode, true)).toBe(240);
+    expect(sidebarWidth(2000, 240, mode, true)).toBe(240);
+    expect(sidebarWidth(1100, 900, mode, true)).toBe(825);
+    expect(sidebarWidth(2000, 1600, mode, true)).toBe(1500);
     expect(sidebarWidth(2000, 240, mode)).toBe(260);
   });
   it.each(["ios", "android", "web"])("reads a saved narrow sidebar width for %s", (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     try {
+      expect(parseSidebarPreference({ open: true, width: 1500, floatingWidth: 675 }))
+        .toEqual({ open: true, width: os === "web" ? 1200 : 1500, floatingWidth: 675 });
       expect(parseSidebarPreference({ open: true, width: 240, floatingWidth: 210 }))
         .toEqual({ open: true, width: os === "web" ? 260 : 240, floatingWidth: 240 });
       expect(parseSidebarPreference({ open: true, width: 200, floatingWidth: 200 }))

@@ -241,7 +241,6 @@ export function DesktopBoard(props: {
   // the remembered open state stays the wide board's. Selecting a card
   // also shows a closed sidebar for the moment, as a floating panel.
   const touch = usesTouchBoardLayout();
-  const sidebarMin = touch ? TABLET_SIDEBAR.min : SIDEBAR.min;
   const [preference, setPreferenceState] = useState<SidebarPreference>(readSidebarPreference);
   const setPreference = useCallback((update: (current: SidebarPreference) => SidebarPreference) => {
     setPreferenceState((current) => {
@@ -296,7 +295,7 @@ export function DesktopBoard(props: {
   useLayoutEffect(() => laneRoom.set(sheetRoom), [laneRoom, sheetRoom]);
   const panelWidth = tabletFloating
     ? tabletSidebarWidth(boardWidth, floatingDragWidth ?? preference.floatingWidth)
-    : sidebarWidth(boardWidth, dragWidth ?? preference.width, narrow || floating ? "floating" : "inline", sidebarMin);
+    : sidebarWidth(boardWidth, dragWidth ?? preference.width, narrow || floating ? "floating" : "inline", touch);
   const lanesWidth = Math.max(0, boardWidth - (inline ? panelWidth + SIDEBAR.gap : 0));
   const laneSizing = touch ? "stable" : "fit";
   const laneWidth = boardLaneLayout(boardWidth, laneOrder, collapsed, board.laneWidth, lanesWidth, laneSizing).laneWidth;
@@ -374,8 +373,8 @@ export function DesktopBoard(props: {
   // not the sidebar's (`boardLaneLayout`).
   const dragViewRef = useRef<(width: number) => string>(() => "");
   dragViewRef.current = (width: number) => {
-    if (floating) return lanesInView(laneOrder, collapsed, layout.laneWidth, rowScrollX.current, lanesWidth - sidebarWidth(boardWidth, width, "floating", sidebarMin) - SIDEBAR.gap);
-    const viewport = Math.max(0, boardWidth - sidebarWidth(boardWidth, width, "inline", sidebarMin) - SIDEBAR.gap);
+    if (floating) return lanesInView(laneOrder, collapsed, layout.laneWidth, rowScrollX.current, lanesWidth - sidebarWidth(boardWidth, width, "floating", touch) - SIDEBAR.gap);
+    const viewport = Math.max(0, boardWidth - sidebarWidth(boardWidth, width, "inline", touch) - SIDEBAR.gap);
     const lanes = boardLaneLayout(boardWidth, archivedSwitch.drawn, collapsedState, board.laneWidth, viewport, laneSizing);
     return `${lanes.scroll}${lanesInView(laneOrder, collapsed, lanes.laneWidth, rowScrollX.current, viewport)}`;
   };
@@ -395,8 +394,8 @@ export function DesktopBoard(props: {
     floatingView.current = view;
     setFloatingDragWidth(width);
   }, []);
-  const fitInline = useCallback((width: number) => sidebarWidth(latest.current.boardWidth, width, "inline", sidebarMin), [sidebarMin]);
-  const fitFloating = useCallback((width: number) => sidebarWidth(latest.current.boardWidth, width, "floating", sidebarMin), [sidebarMin]);
+  const fitInline = useCallback((width: number) => sidebarWidth(latest.current.boardWidth, width, "inline", touch), [touch]);
+  const fitFloating = useCallback((width: number) => sidebarWidth(latest.current.boardWidth, width, "floating", touch), [touch]);
   // The view the board last drew for the dragged width.
   const dragView = useRef<string | null>(null);
   // `drawn`: the column already took the width on the page. The board then
@@ -1005,7 +1004,7 @@ export function DesktopBoard(props: {
             flushRight={tabletFloating}
             resize={tabletFloating ? {
               label: strings.sidebar.resize,
-              max: tabletSidebarWidth(boardWidth, TABLET_SIDEBAR.max),
+              max: tabletSidebarWidth(boardWidth, Number.POSITIVE_INFINITY),
               onDrag: dragFloating,
               onResize: (width) => setPreference((current) => ({ ...current, floatingWidth: width })),
             } : undefined}
@@ -1351,7 +1350,7 @@ function SidebarColumn(props: {
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel={props.label}
-      accessibilityValue={{ min: props.fit(0), max: props.fit(SIDEBAR.max), now: props.width }}
+      accessibilityValue={{ min: props.fit(0), max: props.fit(Number.POSITIVE_INFINITY), now: props.width }}
       accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
       onAccessibilityAction={(event) => {
         const action = event.nativeEvent.actionName;
@@ -1451,7 +1450,7 @@ function FloatingSidebar(props: {
     let touchX = 0;
     let startWidth = 0;
     const widthAt = (event: GestureResponderEvent) => {
-      const max = latest.current.resize?.max ?? TABLET_SIDEBAR.max;
+      const max = latest.current.resize?.max ?? startWidth;
       return Math.round(Math.max(TABLET_SIDEBAR.min, Math.min(max, startWidth + touchX - event.nativeEvent.pageX)));
     };
     return PanResponder.create({

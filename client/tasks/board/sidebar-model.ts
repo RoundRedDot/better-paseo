@@ -31,11 +31,12 @@ export const SIDEBAR = {
 
 export type SidebarMode = "inline" | "floating" | "sheet";
 
-/** The iPad floating panel has its own width, independent of the desktop column. */
-export const TABLET_SIDEBAR = { width: 340, min: 240, max: 480, fontScale: 0.9 } as const;
+/** Tablet panels share a drag range, but the floating panel has its own default width. */
+export const TABLET_SIDEBAR = { width: 340, min: 240, maxRatio: 0.75, fontScale: 0.9 } as const;
 
 export function tabletSidebarWidth(boardWidth: number, preferred: number = TABLET_SIDEBAR.width): number {
-  return Math.round(Math.max(TABLET_SIDEBAR.min, Math.min(TABLET_SIDEBAR.max, boardWidth - 2 * SIDEBAR.gap, preferred)));
+  const max = Math.floor(boardWidth * TABLET_SIDEBAR.maxRatio);
+  return Math.max(TABLET_SIDEBAR.min, Math.min(max, Math.round(preferred)));
 }
 
 /** Inline, floating or a bottom sheet for a board this wide, keeping the current mode inside each 24 px band. */
@@ -75,15 +76,16 @@ export function sheetRelease(detent: SheetDetent, dy: number, vy: number): Sheet
   return down ? "half" : "full";
 }
 
-/** The sidebar's width: the user's, made narrower (down to the minimum) when an inline one would squeeze the lanes. */
-export function sidebarWidth(boardWidth: number, preferred: number, mode: SidebarMode, min: number = SIDEBAR.min): number {
-  const wanted = clampWidth(preferred, min);
-  if (mode === "floating") return Math.min(wanted, Math.max(min, boardWidth - 2 * SIDEBAR.gap));
-  return Math.max(min, Math.min(wanted, boardWidth - SIDEBAR.gap - SIDEBAR.lanesMin));
+/** Desktop inline panels reserve two lanes. Tablet lanes scroll behind the narrower viewport. */
+export function sidebarWidth(boardWidth: number, preferred: number, mode: SidebarMode, touch = false): number {
+  if (touch) return tabletSidebarWidth(boardWidth, preferred);
+  const wanted = clampWidth(preferred);
+  if (mode === "floating") return Math.min(wanted, Math.max(SIDEBAR.min, boardWidth - 2 * SIDEBAR.gap));
+  return Math.max(SIDEBAR.min, Math.min(wanted, boardWidth - SIDEBAR.gap - SIDEBAR.lanesMin));
 }
 
-export function clampWidth(width: number, min: number = SIDEBAR.min): number {
-  return Math.round(Math.max(min, Math.min(SIDEBAR.max, width)));
+export function clampWidth(width: number): number {
+  return Math.round(Math.max(SIDEBAR.min, Math.min(SIDEBAR.max, width)));
 }
 
 /** Which card the sidebar shows, and the cards to go back to. */
@@ -210,7 +212,7 @@ export function parseSidebarPreference(raw: unknown): SidebarPreference | null {
   return {
     open: typeof parsed.open === "boolean" ? parsed.open : DEFAULT_PREFERENCE.open,
     width: typeof parsed.width === "number" && Number.isFinite(parsed.width)
-      ? clampWidth(parsed.width, Platform.OS === "web" ? SIDEBAR.min : TABLET_SIDEBAR.min) : DEFAULT_PREFERENCE.width,
+      ? (Platform.OS === "web" ? clampWidth(parsed.width) : tabletSidebarWidth(Number.POSITIVE_INFINITY, parsed.width)) : DEFAULT_PREFERENCE.width,
     ...(typeof parsed.floatingWidth === "number" && Number.isFinite(parsed.floatingWidth)
       ? { floatingWidth: tabletSidebarWidth(Number.POSITIVE_INFINITY, parsed.floatingWidth) }
       : {}),
