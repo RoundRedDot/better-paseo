@@ -181,3 +181,17 @@ describe("Claude Monitor", () => {
     expect(view.activity?.sections.map((s) => s.label)).toEqual(["Command", "Result"]);
   });
 });
+
+it("rounds only the outside corners of touching timeline surfaces", async () => {
+  const { timelineCardSurface } = await import("../../client/ui/timeline-card");
+  const radius = timelineCardSurface(tokens).borderRadius;
+  expect(radius).toBeGreaterThan(0);
+  for (const position of ["first", "middle", "last"] as const) {
+    const style = timelineCardSurface(tokens, position);
+    const top = position === "first" ? radius : 0;
+    const bottom = position === "last" ? radius : 0;
+    expect(style).toEqual({ backgroundColor: tokens.v2.surfaceCode,
+      borderTopLeftRadius: top, borderTopRightRadius: top,
+      borderBottomLeftRadius: bottom, borderBottomRightRadius: bottom });
+  }
+});

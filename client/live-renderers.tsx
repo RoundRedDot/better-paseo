@@ -57,7 +57,7 @@ import { HOST_FOOTER_SPACE, useIsImmediatelyBeforeHostFooter } from "./component
 import { SystemCard } from "./components/system-card";
 import { parseSystemEnvelope } from "./system-envelope";
 import { textItemTailKey, useIsTimelineTail, useNoteTimelineItem, useTextItemTailKey, useTimelineTailAt } from "./timeline-tail";
-import { useChecklistBelow, useHasEntryAfter, useHiddenQuestion, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, viewBox } from "./timeline-order";
+import { useCardPosition, useChecklistBelow, useHasEntryAfter, useHiddenQuestion, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, viewBox } from "./timeline-order";
 import { useHostRowGapKnown, useHostStacksRows } from "./host-row-gap";
 import { BlockPlacementContext, type BlockKind } from "./details/contracts";
 import { DetailsHostSlot } from "./details/shell/details-host-slot";
@@ -236,6 +236,7 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
     agentId, at, view, data.phase === "complete", rootRef, hostStacks && preferences.compactRowSpacing,
     timestamp.getTime(), stackedByHost,
   );
+  const cardPosition = useCardPosition(agentId, rootRef, hostStacks);
   const groupFailed = group?.some((call) => call.status === "failed") ?? false;
   // Keep the first empty member measurable until the host gap is known.
   // Taking 16pt from a stacked member pulls the next reply into this row.
@@ -334,6 +335,7 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
             <SelectionTranslationScope agentId={agentId} kind="tool_output" streaming={false}>
               <ToolCallout
                 timelineCard
+                cardPosition={cardPosition}
                 data={group.length === 1 ? group[0]! : view}
                 previewKey={`${disclosureKey}:preview`}
                 groupCalls={group.length > 1 ? group : undefined}
@@ -378,9 +380,11 @@ function LiveReasoningRendererBody({
   if (arrivalRef.current.agentId !== agentId) arrivalRef.current = { agentId, at: timestamp.getTime() };
   const at = arrivalRef.current.at;
   const rootRef = useRef<View>(null);
-  const probeRowLayout = useTimelineEntry(agentId, at, "thought", settledKey, rootRef);
+  const gapAbove = streaming && layout.platform !== "web";
+  const probeRowLayout = useTimelineEntry(agentId, at, "thought", settledKey, rootRef, gapAbove);
   const anythingBelow = useHasEntryAfter(agentId, at, "thought", settledKey);
   const hostStacks = useHostStacksRows();
+  const cardPosition = useCardPosition(agentId, rootRef, hostStacks);
   const rowBelow = useNextEntryIsRow(agentId, at, "thought", hostStacks && preferences.compactRowSpacing, rootRef);
   const wantsCompensation = compensatesRow(preferences.compactRowSpacing, anythingBelow, rowBelow, hostStacks);
   const immediatelyBeforeFooter = useIsImmediatelyBeforeHostFooter(rootRef, wantsCompensation);
@@ -428,7 +432,7 @@ function LiveReasoningRendererBody({
       } : probe.viewProps.onLayout}
       style={[
         wantsCompensation && !immediatelyBeforeFooter ? rowGapStyles.compensated : undefined,
-        streaming && layout.platform !== "web" ? rowGapStyles.mobileStreamingThought : undefined,
+        gapAbove ? rowGapStyles.mobileStreamingThought : undefined,
       ]}
     >
       {probe.node}
@@ -436,6 +440,7 @@ function LiveReasoningRendererBody({
       <SelectionTranslationScope agentId={agentId} kind="reasoning" streaming={streaming}>
         <ReasoningCardMemo
           timelineCard
+          cardPosition={cardPosition}
           segmentation={segmentation}
           streaming={streaming}
           durationMs={durationMs}

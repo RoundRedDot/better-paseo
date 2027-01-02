@@ -275,3 +275,28 @@ describe("merged row spacing on a host with 16pt gaps", () => {
     await act(async () => renderer.unmount());
   });
 });
+
+describe("timeline card corners", () => {
+  it.each([0, 16])("joins only touching cards on a host with %ipt gaps", async (gap) => {
+    noteRowGap(gap);
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    const render = (phase: string) => React.createElement(React.Fragment, null,
+      tool("above", 1000), thought("ios", "Checking", phase), tool("below", 1002), tool("end", 1004));
+    const positions = () => renderer.root.findAll((node) => node.props?.timelineCard === true, { deep: false })
+      .map((card) => card.props.cardPosition);
+    try {
+      await act(async () => { renderer = TestRenderer.create(render("streaming")); });
+      const single = ["single", "single", "single", "single"];
+      expect(positions()).toEqual(gap ? single : ["single", "first", "middle", "last"]);
+      await act(async () => renderer.update(render("complete")));
+      expect(positions()).toEqual(gap ? single : ["first", "middle", "middle", "last"]);
+      let forget!: () => void;
+      await act(async () => { forget = registerTimelineEntry("tool-spacing-agent", 1003, "reply"); });
+      expect(positions()).toEqual(gap ? single : ["first", "middle", "last", "single"]);
+      await act(async () => forget());
+    } finally {
+      await act(async () => renderer.unmount());
+      resetHostRowGap();
+    }
+  });
+});

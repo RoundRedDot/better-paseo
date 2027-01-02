@@ -1,4 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { CardPosition } from "../timeline-order";
 import { timelineCardSurface } from "../ui/timeline-card";
 import { Platform, View, Text, Pressable, StyleSheet } from "react-native";
 import type { TextStyle, ViewStyle } from "react-native";
@@ -169,6 +170,7 @@ function diffCountSpans(entry: string): React.ReactNode {
 
 interface ToolCalloutProps {
   timelineCard?: boolean;
+  cardPosition?: CardPosition;
   data: ToolCallView;
   /** The call's name across remounts (its disclosure key), for its preview. */
   previewKey?: string;
@@ -219,6 +221,7 @@ export function ToolCallout(props: ToolCalloutProps) {
 
 function ToolCalloutContent({
   timelineCard = false,
+  cardPosition,
   data,
   previewKey,
   groupCalls,
@@ -579,11 +582,11 @@ function ToolCalloutContent({
   // An opened card on a host with the sticky header API pins its row while it
   // scrolls past (S6). Collapsed rows never reach the hook.
   const Frame = card ? View : React.Fragment;
-  const frameProps = card ? { style: timelineCardSurface(tokens) } : {};
+  const frameProps = card ? { style: timelineCardSurface(tokens, cardPosition) } : {};
   if (expanded && STICKY_SUPPORTED) {
     return (
       <Frame {...frameProps}>
-        <StickyCard tokens={tokens} compact={compact} card={card} header={header}>
+        <StickyCard cardPosition={cardPosition} tokens={tokens} compact={compact} card={card} header={header}>
           {viewer}
           {body}
         </StickyCard>

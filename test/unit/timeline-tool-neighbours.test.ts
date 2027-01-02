@@ -5,7 +5,7 @@ import { readCodexAsyncQuestions } from "../../client/tools/codex-questions";
 import { classifyTool, type ToolCallView } from "../../client/tools/classify";
 import { hostStacksRows, noteRowGap, resetHostRowGap } from "../../client/host-row-gap";
 import {
-  hasEntryAfter, nextEntryIsRow, registerTimelineEntry, setCallProgressListenerForTests, useHasEntryAfter, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, valueRichness, type ViewBox,
+  useCardPosition, hasEntryAfter, nextEntryIsRow, registerTimelineEntry, setCallProgressListenerForTests, useHasEntryAfter, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, valueRichness, type ViewBox,
 } from "../../client/timeline-order";
 
 const regroupProbe = vi.hoisted(() => ({ read: undefined as ((entries: readonly object[]) => void) | undefined }));
@@ -49,6 +49,7 @@ interface ToolRow {
 
 async function mountTools(agentId: string, rows: ToolRow[]) {
   const snapshots = new Map<string, Snapshot>();
+  const positions = new Map<string, string>();
   function Tool({ row }: { row: ToolRow }) {
     const box = row.box;
     const measure = row.measure;
@@ -62,6 +63,7 @@ async function mountTools(agentId: string, rows: ToolRow[]) {
       id: row.callId, callId: row.callId, title: row.callId, tool: row.path ? "read" : "shell",
       filePath: row.path, status: row.settled ? "completed" : "running", output: row.output,
     }), [row]);
+    positions.set(row.key, useCardPosition(agentId, view, true));
     snapshots.set(row.key, useTimelineToolGroup(agentId, row.at, tool, row.settled, view, true, row.stamp));
     return null;
   }
@@ -69,7 +71,7 @@ async function mountTools(agentId: string, rows: ToolRow[]) {
   const elements = (items: ToolRow[]) => React.createElement(React.Fragment, null,
     ...items.map((row) => React.createElement(Tool, { key: row.key, row })));
   await act(async () => { renderer = create(elements(rows)); });
-  return { snapshots, update: (items: ToolRow[]) => renderer.update(elements(items)), unmount: () => renderer.unmount() };
+  return { snapshots, positions, update: (items: ToolRow[]) => renderer.update(elements(items)), unmount: () => renderer.unmount() };
 }
 
 it("keeps a merged tool row's gap only while a reply boundary is next", async () => {
@@ -217,11 +219,13 @@ it.each([
   const agent = `command-order-${upper}`;
   const box = (top: number): ViewBox => ({ left: 0, top, width: 500, height: 26 });
   const forget = registerTimelineEntry(agent, 30, "reply", "reply:after", () => box(100 + 52 + gap + 16));
-  const { snapshots, unmount } = await mountTools(agent, [
+  const { snapshots, positions, unmount } = await mountTools(agent, [
     { key: "upper", callId: "upper", settled: true, at: upper, box: box(100) },
     { key: "lower", callId: "lower", settled: true, at: lower, box: box(126 + gap) },
   ]);
   try {
+    expect(positions.get("upper")).toBe("first");
+    expect(positions.get("lower")).toBe("last");
     expect(snapshots.get("upper")).toMatchObject({ anythingBelow: true, rowBelow: true });
     expect(snapshots.get("lower")).toMatchObject({ anythingBelow: true, rowBelow: false });
   } finally {

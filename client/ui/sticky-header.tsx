@@ -13,6 +13,7 @@ import { LEGACY_HOST_ENTRY } from "./legacy-host-entry";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
 import { hairline } from "./tokens/platform";
 import { DISCLOSURE_HEADER } from "./disclosure-header";
+import type { CardPosition } from "../timeline-order";
 import { timelineCardSurface } from "./timeline-card";
 
 /** The host's `useTimelineStickyHeader` (Paseo H2b, `bc/sticky`). */
@@ -65,6 +66,7 @@ interface StickyCardProps {
   /** `layout.compact`: the header row's height. */
   compact: boolean;
   card?: boolean;
+  cardPosition?: CardPosition;
   /** The card's header row. */
   header: ReactNode;
   /** The opened body, drawn under the header. */
@@ -86,7 +88,7 @@ interface StickyCardProps {
  * view whose animated transform is swapped for a static one keeps its last
  * position (H2 finding 4).
  */
-export function StickyCard({ tokens, compact, card = false, header, children }: StickyCardProps) {
+export function StickyCard({ tokens, compact, card = false, cardPosition, header, children }: StickyCardProps) {
   const useHostStickyHeader = HOST_STICKY_HOOK as StickyHeaderHook;
   const headerHeight = compact ? tokens.typography.block.rowHeight.compact : tokens.typography.block.rowHeight.desktop;
   const { height: viewportHeight } = useWindowDimensions();
@@ -124,7 +126,7 @@ export function StickyCard({ tokens, compact, card = false, header, children }: 
       <Animated.View
         style={[
           styles.header,
-          card ? [timelineCardSurface(tokens), styles.cardHeader] : { backgroundColor: tokens.v2.surface0 },
+          card ? [timelineCardSurface(tokens, cardPosition), styles.cardHeader] : { backgroundColor: tokens.v2.surface0 },
           { transform: translateY ? [{ translateY }] : [] },
         ]}
       >

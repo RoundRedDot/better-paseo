@@ -1,12 +1,18 @@
 import React, { type ReactNode } from "react";
 import { Text, View, type ViewStyle } from "react-native";
+import type { CardPosition } from "../timeline-order";
 import { radiusV2, space, type ExtendedThemeTokens } from "../components/theme-tokens";
 import { unselectable } from "../components/selection";
 import { TYPE } from "./tokens/typography";
 import { TimelineToolbarContext, TooltipAlignContext, TooltipSideContext } from "./toolbar-button";
 
-export function timelineCardSurface(tokens: ExtendedThemeTokens): ViewStyle {
-  return { borderRadius: radiusV2.block, backgroundColor: tokens.v2.surfaceCode };
+export function timelineCardSurface(tokens: ExtendedThemeTokens, position: CardPosition = "single"): ViewStyle {
+  const backgroundColor = tokens.v2.surfaceCode;
+  if (position === "single") return { borderRadius: radiusV2.block, backgroundColor };
+  const top = position === "first" ? radiusV2.block : 0;
+  const bottom = position === "last" ? radiusV2.block : 0;
+  return { backgroundColor, borderTopLeftRadius: top, borderTopRightRadius: top,
+    borderBottomLeftRadius: bottom, borderBottomRightRadius: bottom };
 }
 
 export function TimelineCardToolbar({ title, leading, badge, tokens, height, testID, children }: {

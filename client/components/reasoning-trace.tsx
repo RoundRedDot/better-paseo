@@ -1,4 +1,5 @@
 import React, { memo, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import type { CardPosition } from "../timeline-order";
 import { timelineCardSurface } from "../ui/timeline-card";
 import { useTranslationSettingsState } from "../translation/settings-store";
 import { useTimelineActionVisibility } from "../ui/timeline-actions";
@@ -299,6 +300,7 @@ export function ReasoningSections({
 
 export interface ReasoningCardProps {
   timelineCard?: boolean;
+  cardPosition?: CardPosition;
   segmentation: ReasoningSegmentation;
   /** Whether the model is still thinking. */
   streaming: boolean;
@@ -360,7 +362,7 @@ function ReasoningPreviewContent({ text, streaming, tokens, translation, inline 
   </>;
 }
 
-function ReasoningCardContent({ timelineCard = false, segmentation: originalSegmentation, streaming, durationMs, expanded: expandedProp, onToggle, tokens, compact = false, storeKey, copyText, translation, inline }: ReasoningCardProps & { inline?: InlineTranslationState }) {
+function ReasoningCardContent({ timelineCard = false, cardPosition, segmentation: originalSegmentation, streaming, durationMs, expanded: expandedProp, onToggle, tokens, compact = false, storeKey, copyText, translation, inline }: ReasoningCardProps & { inline?: InlineTranslationState }) {
   const translationSettings = useTranslationSettingsState();
   const showTranslate = Boolean(translation && inline) && (translationSettings.status !== "ready" || translationSettings.values.enabled);
   const translated = inlineTranslationText(inline);
@@ -467,12 +469,12 @@ function ReasoningCardContent({ timelineCard = false, segmentation: originalSegm
   ) : notice;
 
   const Frame = timelineCard ? View : React.Fragment;
-  const frameProps = timelineCard ? { style: timelineCardSurface(tokens) } : {};
+  const frameProps = timelineCard ? { style: timelineCardSurface(tokens, cardPosition) } : {};
   // A long opened thought pins its row on a host with the sticky API (S6).
   if (expanded && STICKY_SUPPORTED) {
     return (
       <Frame {...frameProps}>
-        <StickyCard tokens={tokens} compact={compact} card={timelineCard} header={header}>{body}</StickyCard>
+        <StickyCard cardPosition={cardPosition} tokens={tokens} compact={compact} card={timelineCard} header={header}>{body}</StickyCard>
       </Frame>
     );
   }

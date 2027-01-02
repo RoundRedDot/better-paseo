@@ -65,7 +65,11 @@ function isRow(kind: TimelineEntryKind): boolean {
   return kind === "thought" || kind === "tool";
 }
 
+export type CardPosition = "single" | "first" | "middle" | "last";
+
 interface Entry {
+  cardRef?: RefObject<unknown>;
+  gapAbove?: boolean;
   at: number;
   order: number;
   row: boolean;
@@ -135,6 +139,7 @@ interface ToolSlot {
 }
 
 interface AgentTimeline {
+  cardPositions?: Map<RefObject<unknown>, CardPosition>;
   agentId: string;
   entries: Set<Entry>;
   /** Groups as last computed; rebuilt on first read once `stale`. */
@@ -858,6 +863,7 @@ function sharesColumn(a: ViewBox, b: ViewBox): boolean {
  */
 function toolNeighbours(agentId: string, ordered: readonly Entry[], measured: Map<Entry, ViewBox | null>) {
   const rowBelow = rowsBelow(ordered);
+  const touching = new Map<Entry, Entry>();
   const beforeBoundary = new Set<Entry>();
   const beforeReply = new Set<Entry>();
   // The virtual window may end just before a settled row or a Codex rule.
@@ -898,15 +904,18 @@ function toolNeighbours(agentId: string, ordered: readonly Entry[], measured: Ma
           // Completion stamps can put a reply between two flush commands.
           // Only trust distances the host actually uses for adjacent items.
           const stacked = classifyRowGap(box.top - above.box.top - above.box.height);
-          if (entry.stacked && stacked === true) rowBelow[above.index] = true;
+          if (entry.stacked && stacked === true) {
+            rowBelow[above.index] = true;
+            touching.set(above.entry, entry);
+          }
           if (entry.order === KIND_ORDER.reply && stacked === false) beforeReply.add(above.entry);
         }
       }
       size = kept;
     }
-    if (entry.tool || entry.checklist) waiting[size++] = row;
+    if (entry.tool || entry.checklist || entry.cardRef) waiting[size++] = row;
   }
-  return { rowBelow, beforeBoundary, beforeReply };
+  return { rowBelow, beforeBoundary, beforeReply, touching };
 }
 
 interface TieCounts {
@@ -1127,7 +1136,7 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
     const slot = slots.get(first);
     if (slot) for (const copy of list) slots.set(copy, slot);
   }
-  const { rowBelow, beforeBoundary, beforeReply } = toolNeighbours(timeline.agentId, ordered, measuredBoxes);
+  const { rowBelow, beforeBoundary, beforeReply, touching } = toolNeighbours(timeline.agentId, ordered, measuredBoxes);
   ordered.forEach((entry, index) => {
     if (entry.checklist) entry.checklistBelow = { rowBelow: rowBelow[index]!, boundaryBelow: beforeBoundary.has(entry) };
   });
@@ -1137,6 +1146,27 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
     group.rowBelow = !replyBelow && rowBelow[last]!;
     group.boundaryBelow = group.members.some((entry) => beforeBoundary.has(entry));
   }
+  // A completion can move past another tool or reply in timestamp order.
+  // Prefer the same physical neighbours as spacing when both boxes are known.
+  const positions = new Map<RefObject<unknown>, CardPosition>();
+  const isCard = (entry: Entry) => entry.stacked && entry.cardRef && !entry.tool?.activity?.indicator;
+  const join = (above: Entry, below: Entry) => {
+    if (!isCard(above) || !isCard(below) || below.gapAbove) return;
+    const top = above.cardRef!;
+    const bottom = below.cardRef!;
+    positions.set(top, positions.get(top) === "last" ? "middle" : "first");
+    positions.set(bottom, positions.get(bottom) === "first" ? "middle" : "last");
+  };
+  for (const [above, below] of touching) join(above, below);
+  let previous: Entry | undefined;
+  for (const entry of unique) {
+    const slot = slots.get(entry);
+    if (slot && slot.index > 0) continue;
+    if (previous && !(measuredBoxes.get(previous) && measuredBoxes.get(entry)) &&
+        !beforeBoundary.has(previous) && !beforeReply.has(previous)) join(previous, entry);
+    previous = entry;
+  }
+  timeline.cardPositions = positions;
   timeline.slots = slots;
   timeline.stale = false;
   return slots;
@@ -1167,9 +1197,11 @@ export function registerTimelineEntry(
   measure?: () => ViewBox | null,
   callId?: string,
   view?: () => unknown,
+  cardRef?: RefObject<unknown>,
+  gapAbove = false,
 ): () => void {
   const row = isRow(kind);
-  const entry: Entry = { at, order: KIND_ORDER[kind], row, stacked: row, sequence: sequence++, replyBoundary: kind === "replyBoundary", settledKey, callId, measure, view };
+  const entry: Entry = { cardRef, gapAbove, at, order: KIND_ORDER[kind], row, stacked: row, sequence: sequence++, replyBoundary: kind === "replyBoundary", settledKey, callId, measure, view };
   return addEntry(agentId, entry);
 }
 
@@ -1249,7 +1281,8 @@ function updateTool(agentId: string, entry: Entry, previous: ToolCallView | unde
   const tool = entry.tool!;
   // A call drawn more than once may now lead, or trail, another row of it.
   if (
-    timeline.stale || previous?.callId !== tool.callId || toolGroupKey(previous) !== toolGroupKey(tool) ||
+    timeline.stale || previous?.activity?.indicator !== tool.activity?.indicator ||
+    previous?.callId !== tool.callId || toolGroupKey(previous) !== toolGroupKey(tool) ||
     (tool.callId !== undefined && timeline.repeated.has(tool.callId))
   ) {
     invalidate(agentId, timeline);
@@ -1313,6 +1346,7 @@ export function useTimelineToolGroup(
     order: KIND_ORDER.tool,
     row: true,
     stacked,
+    cardRef: view,
     sequence: sequence++,
     tool,
     settledKey: settled ? tool.callId : undefined,
@@ -1659,6 +1693,17 @@ export function hasEntryAfter(
   return lowest === null || lowest !== key;
 }
 
+export function useCardPosition(agentId: string, view: RefObject<unknown>, stacked: boolean): CardPosition {
+  const watch = useCallback((notify: () => void) => stacked ? subscribe(agentId, notify) : () => {}, [agentId, stacked]);
+  const snapshot = useCallback((): CardPosition => {
+    const timeline = stacked && timelines.get(agentId);
+    if (!timeline) return "single";
+    toolSlots(timeline);
+    return timeline.cardPositions?.get(view) ?? "single";
+  }, [agentId, view, stacked]);
+  return useSyncExternalStore(watch, snapshot, snapshot);
+}
+
 function subscribe(agentId: string, listener: () => void): () => void {
   let subscriptions = listeners.get(agentId);
   if (!subscriptions) listeners.set(agentId, subscriptions = new Set());
@@ -1678,6 +1723,7 @@ export function useTimelineEntry(
   kind: TimelineEntryKind,
   settledKey?: string,
   view?: RefObject<unknown>,
+  gapAbove = false,
 ): (() => void) | undefined {
   const probeLayout = useGapProbeLayout(agentId, isRow(kind));
   // Before paint, so a reply that loses its gap to a row arriving below it
@@ -1691,8 +1737,10 @@ export function useTimelineEntry(
       view ? () => viewBox(view.current) : undefined,
       undefined,
       view ? () => view.current : undefined,
+      kind === "thought" ? view : undefined,
+      gapAbove,
     ),
-    [agentId, at, kind, settledKey, view],
+    [agentId, at, kind, settledKey, view, gapAbove],
   );
   useLayoutEffect(() => {
     if (isRow(kind)) queueRowGapProbe(agentId);
