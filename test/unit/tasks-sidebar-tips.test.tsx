@@ -527,7 +527,7 @@ describe("sidebar tips in the board layer", () => {
       closest: () => mark,
     };
     const enter = async () => act(async () => {
-      listeners.get("pointerover")!({ pointerType: "mouse", target: mark });
+      listeners.get("pointerover")!({ pointerType: "mouse", target: mark, clientX: 32, clientY: 32 });
       vi.advanceTimersByTime(400);
     });
     await render(<BoardTips root={{ current: root as never }} theme={THEME} color={THEME.colors.foreground} />);
@@ -562,12 +562,12 @@ describe("sidebar tips in the board layer", () => {
       closest: () => mark,
     };
     const shown = () => renderer!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "board-tip");
-    const enter = async (pointerType = "mouse") => act(async () => listeners.get("pointerover")!({ pointerType, target: mark }));
+    const enter = async (pointerType = "mouse") => act(async () => listeners.get("pointerover")!({ pointerType, target: mark, clientX: 930, clientY: 580 }));
     await enter();
     await act(async () => { vi.advanceTimersByTime(399); });
     expect(shown()).toHaveLength(0);
     await act(async () => { vi.advanceTimersByTime(1); });
-    expect(StyleSheet.flatten(shown()[0]!.props.style)).toMatchObject({ bottom: 34, right: 56, zIndex: 40 });
+    expect(StyleSheet.flatten(shown()[0]!.props.style)).toMatchObject({ bottom: 36, right: 70, zIndex: 40 });
     expect(shown()[0]!.find((node) => (node.type as unknown) === "Text").children).toEqual(["打开文件夹"]);
     for (const event of ["scroll", "pointerdown", "wheel"]) {
       await act(async () => listeners.get(event)!({}));

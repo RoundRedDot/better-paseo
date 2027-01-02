@@ -29,6 +29,7 @@ const TITLE_HINT_VIEWPORT_RATIO = 0.45;
 /** The hint's distance from the card's edges and from its mark. */
 const EDGE = 6;
 const GAP = 4;
+const POINTER_GAP = 16;
 /** Room a one-line hint needs above its mark; with less it opens below. */
 const ROOM = 30;
 
@@ -72,28 +73,25 @@ export interface HintPlace {
 export function placeHint(anchor: HintBox, card: { width: number; height: number }): HintPlace {
   const above = anchor.top >= ROOM;
   const vertical = above ? { bottom: card.height - anchor.top + GAP } : { top: anchor.top + anchor.height + GAP };
-  return { ...vertical, ...alongside(anchor, card.width) };
+  return { ...vertical, ...alongside(anchor.left, anchor.width, card.width) };
 }
 
-/**
- * A board control's tip opens below it, or above when the board's bottom
- * leaves too little room. The board owns the layer, outside sidebar scrollers.
- */
-export function placeTip(anchor: HintBox, board: { width: number; height: number }): HintPlace {
-  const below = anchor.top + anchor.height + GAP;
-  const vertical = below + ROOM + EDGE > board.height && anchor.top >= ROOM + GAP + EDGE
-    ? { bottom: board.height - anchor.top + GAP }
+/** A board tip follows the pointer, switching above it near the bottom. */
+export function placeTip(pointer: { left: number; top: number }, board: { width: number; height: number }): HintPlace {
+  const below = pointer.top + POINTER_GAP;
+  const vertical = below + ROOM + EDGE > board.height && pointer.top >= ROOM + POINTER_GAP + EDGE
+    ? { bottom: board.height - pointer.top + POINTER_GAP }
     : { top: below };
-  return { ...vertical, ...alongside(anchor, board.width) };
+  return { ...vertical, ...alongside(pointer.left, 0, board.width) };
 }
 
 /** From the mark's left edge in the left half of `width`, else ending at its right edge. */
-function alongside(anchor: HintBox, width: number): Pick<HintPlace, "left" | "right" | "maxWidth"> {
-  if (anchor.left + anchor.width / 2 <= width / 2) {
-    const left = Math.max(EDGE, anchor.left);
+function alongside(start: number, span: number, width: number): Pick<HintPlace, "left" | "right" | "maxWidth"> {
+  if (start + span / 2 <= width / 2) {
+    const left = Math.max(EDGE, start);
     return { left, maxWidth: Math.max(0, width - EDGE - left) };
   }
-  const right = Math.max(EDGE, width - anchor.left - anchor.width);
+  const right = Math.max(EDGE, width - start - span);
   return { right, maxWidth: Math.max(0, width - EDGE - right) };
 }
 
@@ -101,6 +99,7 @@ interface Shown {
   text: string;
   place: HintPlace;
   titleAnchor: Element | null;
+  pointer?: { x: number; y: number };
   scrollable?: boolean;
 }
 
@@ -114,7 +113,6 @@ export function CardHints(props: { root: RefObject<View | null>; texts: RefObjec
       color={props.color}
       attribute="bchint"
       read={(mark) => texts.current?.get(mark.getAttribute("data-bchint") ?? "")?.()}
-      place={placeHint}
       testID="task-card-hint"
     />
   );
@@ -134,7 +132,6 @@ export function BoardTips(props: { root: RefObject<View | null>; theme: PluginTh
       color={props.color}
       attribute="bctip"
       read={(mark) => mark.getAttribute("data-bctip") ?? undefined}
-      place={placeTip}
       testID="board-tip"
       popover={props.popover}
     />
@@ -148,7 +145,6 @@ function HintLayer(props: {
   color: string;
   attribute: "bchint" | "bctip";
   read(mark: Element): string | undefined;
-  place(anchor: HintBox, box: { width: number; height: number }): HintPlace;
   testID: string;
   popover?: boolean;
 }) {
@@ -160,9 +156,14 @@ function HintLayer(props: {
   const windowHeight = useWindowDimensions().height;
   useLayoutEffect(() => {
     if (!shown?.titleAnchor) return;
+    if (shown.pointer) {
+      return openToolbarDetailsLayer(titleLayer.current, shown.titleAnchor, "below", undefined, undefined, {
+        ...shown.pointer, offsetX: 0, gap: POINTER_GAP,
+      });
+    }
     return openToolbarDetailsLayer(titleLayer.current, shown.titleAnchor, "below");
   }, [shown]);
-  const { root, attribute, place, popover } = props;
+  const { root, attribute, popover } = props;
   const read = useRef(props.read);
   read.current = props.read;
   const reducedMotion = useReducedMotion();
@@ -180,7 +181,17 @@ function HintLayer(props: {
       const layer = titleLayer.current as unknown as HTMLElement | null;
       return Boolean(layer && eventTarget && typeof layer.contains === "function" && layer.contains(eventTarget as Node));
     };
+    let x: number;
+    let y: number;
+    let moveTip: (() => void) | undefined;
+    const move = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      x = event.clientX;
+      y = event.clientY;
+      moveTip?.();
+    };
     const close = () => {
+      moveTip = undefined;
       clearTimeout(timer.current);
       clearCloseTimer();
       setShown(null);
@@ -212,20 +223,35 @@ function HintLayer(props: {
       targetRef.current = next;
       close();
       if (!next) return;
+      x = event.clientX;
+      y = event.clientY;
       timer.current = setTimeout(() => {
         const text = read.current(next);
         if (!text || !next.isConnected) return;
         const box = card.getBoundingClientRect();
+        const size = { width: card.clientWidth, height: card.clientHeight };
+        const left = box.left + card.clientLeft;
+        const top = box.top + card.clientTop;
+        if (attribute === "bctip") {
+          // Only the visible tip needs to render as the pointer moves.
+          moveTip = () => {
+            const place = placeTip({ left: x - left, top: y - top }, size);
+            if (popover) place.maxWidth = Math.max(place.maxWidth, 240);
+            setShown({
+              text, place, titleAnchor: popover ? next : null,
+              pointer: popover ? { x, y } : undefined,
+            });
+          };
+          moveTip();
+          return;
+        }
         const mark = next.getBoundingClientRect();
         // Absolute children sit inside the card's border.
-        const anchor = { left: mark.left - box.left - card.clientLeft, top: mark.top - box.top - card.clientTop, width: mark.width, height: mark.height };
+        const anchor = { left: mark.left - left, top: mark.top - top, width: mark.width, height: mark.height };
         const key = next.getAttribute("data-bchint") ?? "";
-        const scrollable = attribute === "bchint" && key === "title";
-        const lift = popover || (attribute === "bchint" && ["title", "permission-question"].includes(key));
-        const placed = place(anchor, { width: card.clientWidth, height: card.clientHeight });
-        // A lifted popover aligns to its anchor and clamps to the viewport rather than the card.
-        const clamped = popover ? { ...placed, maxWidth: Math.max(placed.maxWidth, 240) } : placed;
-        setShown({ text, place: clamped, titleAnchor: lift ? next : null, scrollable });
+        const scrollable = key === "title";
+        const lift = scrollable || key === "permission-question";
+        setShown({ text, place: placeHint(anchor, size), titleAnchor: lift ? next : null, scrollable });
       }, HINT_DELAY_MS);
     };
     const leave = (event?: PointerEvent) => {
@@ -261,6 +287,7 @@ function HintLayer(props: {
     };
     // A press or a scroll ends the hint; the same mark shows it again only once the pointer leaves it.
     card.addEventListener("pointerover", over);
+    if (attribute === "bctip") card.addEventListener("pointermove", move);
     card.addEventListener("pointerleave", leave);
     card.addEventListener("pointerdown", onPointerDown);
     card.addEventListener("click", onClick);
@@ -270,13 +297,14 @@ function HintLayer(props: {
       clearTimeout(timer.current);
       clearCloseTimer();
       card.removeEventListener("pointerover", over);
+      if (attribute === "bctip") card.removeEventListener("pointermove", move);
       card.removeEventListener("pointerleave", leave);
       card.removeEventListener("pointerdown", onPointerDown);
       card.removeEventListener("click", onClick);
       card.removeEventListener("wheel", onWheel);
       card.removeEventListener("scroll", onScroll, true);
     };
-  }, [root, attribute, place, popover]);
+  }, [root, attribute, popover]);
   useEffect(() => {
     if (Platform.OS !== "web" || !shown?.scrollable) return;
     const layer = titleLayer.current as unknown as HTMLElement | null;

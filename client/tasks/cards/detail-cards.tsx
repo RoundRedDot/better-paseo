@@ -2554,8 +2554,6 @@ export function DetailActionBar(props: {
   const open = () => openOnHost(card.id, card, onOpen);
   const cardText = cardStrings(props.language);
   const openText = cardText.openTab;
-  const tabHint = Platform.OS === "web" && (props.sidebar || props.controlsOnly) && ownOpen
-    ? { card, text: cardText.details.tabOpen } : undefined;
   // Deny first, allow last: the main button sits under the thumb.
   const ordered = [...respond].sort((a, b) => (a.action.behavior === "allow" ? 1 : 0) - (b.action.behavior === "allow" ? 1 : 0));
   const chatLabel = props.language === "zh" ? "查看完整对话" : remoteText(props.language, "detailCards.viewFullConversation", "View full conversation");
@@ -2574,7 +2572,7 @@ export function DetailActionBar(props: {
         {stop && props.stop ? <BarButton tokens={tokens} sidebar={props.sidebar} icon={props.stop.phase === "confirming" ? CONFIRM_STOP_ICON : "Power"} look="danger" label={stop} busy={props.stop.phase === "stopping"} grow={false} onPress={props.stop.onPress} shortcut="S" testID="detail-bar-stop" /> : null}
         {showOpen && parentOpens ? <BarButton tokens={tokens} sidebar={props.sidebar} look="neutral" icon="CornerLeftUp" label={cardText.openParent} grow={false} onPress={() => openParentOf(card, onOpen)} shortcut="O" testID="detail-bar-open-parent" /> : null}
         {chat}
-        {showOpen && ownOpen ? <OpenBarButton tokens={tokens} sidebar={props.sidebar} look="neutral" keepLabel={!!chat} arrow tabHint={tabHint} label={openText} grow={false} onPress={open} shortcut="Enter" testID="detail-bar-open" /> : null}
+        {showOpen && ownOpen ? <BarButton tokens={tokens} sidebar={props.sidebar} look="neutral" keepLabel={!!chat} arrow label={openText} grow={false} onPress={open} shortcut="Enter" testID="detail-bar-open" /> : null}
         {props.onClose ? <BarButton tokens={tokens} sidebar={props.sidebar} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} shortcut="Esc" testID="detail-bar-close" /> : null}
       </ActionRow>
     );
@@ -2603,7 +2601,7 @@ export function DetailActionBar(props: {
             <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon={props.stop.phase === "confirming" ? CONFIRM_STOP_ICON : "Power"} look="danger" label={stop} busy={props.stop.phase === "stopping"} grow={false} onPress={props.stop.onPress} shortcut="S" testID="detail-bar-stop" />
           ) : null}
           {chat}
-          {ownOpen && !answer && !pairedOpen ? <OpenBarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} arrow tabHint={tabHint} label={openText} square onPress={open} shortcut="Enter" testID="detail-bar-open" /> : null}
+          {ownOpen && !answer && !pairedOpen ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} arrow label={openText} square onPress={open} shortcut="Enter" testID="detail-bar-open" /> : null}
           {!ownOpen && parentOpens && !answer && !pairedOpen ? (
             <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} square onPress={() => openParentOf(card, onOpen)} shortcut="O" testID="detail-bar-open-parent" />
           ) : null}
@@ -2684,16 +2682,16 @@ export function DetailActionBar(props: {
           {parentOpens && !ownOpen && !pairedOpen ? (
             <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} grow={undefined} onPress={() => openParentOf(card, onOpen)} shortcut="O" testID="detail-bar-open-parent" />
           ) : null}
-          {ownOpen && !pairedOpen ? <OpenBarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={!!chat} arrow tabHint={tabHint} label={openText} onPress={open} shortcut="Enter" testID="detail-bar-open" /> : null}
+          {ownOpen && !pairedOpen ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={!!chat} arrow label={openText} onPress={open} shortcut="Enter" testID="detail-bar-open" /> : null}
         </>
       )}
-      {pairedOpen && props.onClose ? <SheetOpenClose tabHint={tabHint} tokens={tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} openLabel={ownOpen ? openText : cardText.openParent} parent={!ownOpen} onOpen={ownOpen ? open : () => openParentOf(card, onOpen)} closeLabel={props.strings.close} onClose={props.onClose} /> : props.onClose ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} shortcut="Esc" testID="detail-bar-close" /> : null}
+      {pairedOpen && props.onClose ? <SheetOpenClose tokens={tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} openLabel={ownOpen ? openText : cardText.openParent} parent={!ownOpen} onOpen={ownOpen ? open : () => openParentOf(card, onOpen)} closeLabel={props.strings.close} onClose={props.onClose} /> : props.onClose ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} shortcut="Esc" testID="detail-bar-close" /> : null}
     </ActionRow>
   );
 }
 
 /** Share the space left by other actions, while preserving each icon's minimum width. */
-function SheetOpenClose(props: { tabHint?: TabHint; tokens: TaskTokens; sidebar?: boolean; smallTablet?: boolean; openLabel: string; parent: boolean; onOpen(): void; closeLabel: string; onClose(): void }) {
+function SheetOpenClose(props: { tokens: TaskTokens; sidebar?: boolean; smallTablet?: boolean; openLabel: string; parent: boolean; onOpen(): void; closeLabel: string; onClose(): void }) {
   const scale = useTasksFontScale();
   const minimum = taskControlHeight(Platform.OS === "web" ? 34 : 36, scale);
   const inset = Platform.OS === "web" ? 0 : 4;
@@ -2703,7 +2701,7 @@ function SheetOpenClose(props: { tabHint?: TabHint; tokens: TaskTokens; sidebar?
   const openWidth = closeWidth === undefined ? undefined : available - closeWidth;
   return (
     <View testID="detail-open-close" onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: "row", flexBasis: 0, flexGrow: 1, flexShrink: 1, minWidth: minimum * 2 + 8, paddingVertical: inset, gap: 8 }}>
-      <OpenBarButton tokens={props.tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} look="neutral" keepLabel={false} icon={props.parent ? "CornerLeftUp" : undefined} arrow={!props.parent} tabHint={props.tabHint} label={props.openLabel} width={openWidth} onPress={props.onOpen} shortcut={props.parent ? "O" : "Enter"} testID={props.parent ? "detail-bar-open-parent" : "detail-bar-open"} />
+      <BarButton tokens={props.tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} look="neutral" keepLabel={false} icon={props.parent ? "CornerLeftUp" : undefined} arrow={!props.parent} label={props.openLabel} width={openWidth} onPress={props.onOpen} shortcut={props.parent ? "O" : "Enter"} testID={props.parent ? "detail-bar-open-parent" : "detail-bar-open"} />
       <BarButton tokens={props.tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} icon="X" label={props.closeLabel} width={closeWidth} onPress={props.onClose} shortcut="Esc" testID="detail-bar-close" />
     </View>
   );
@@ -2721,15 +2719,6 @@ function unreadable(card: TaskCard): boolean {
   return card.lane === "done" && !card.archived;
 }
 
-
-type TabHint = { card: TaskCard; text: string };
-
-function OpenBarButton({ tabHint, ...props }: React.ComponentProps<typeof BarButton> & { tabHint?: TabHint }) {
-  if (!tabHint) return <BarButton {...props} />;
-  return <TabStatus card={tabHint.card}>{(open) => (
-    <BarButton {...props} tip={open ? tabHint.text : undefined} />
-  )}</TabStatus>;
-}
 
 /**
  * The bottom bar's button: the card button's outline (`buttonHue`) at thumb

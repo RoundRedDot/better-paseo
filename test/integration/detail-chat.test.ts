@@ -323,13 +323,23 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         // A scroll cancels the board tip. Let the restored history finish scrolling first.
         lastHeight = 0;
         await expect.poll(atMessageEnd, { timeout: 8000 }).toBe(true);
-        await expect.poll(() => button.getAttribute("data-bctip")).toBe("Already open (Enter)");
+        await expect.poll(() => button.getAttribute("data-bctip")).toBe("Open (Enter)");
         // Scroll dismisses the current hint until the pointer leaves the mark.
         await page.mouse.move(0, 0);
         await button.scrollIntoViewIfNeeded();
         await button.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-        await button.hover();
-        await page.getByTestId("board-tip").getByText("Already open (Enter)", { exact: true }).waitFor({ timeout: 3000 });
+        const bounds = (await button.boundingBox())!;
+        const tip = page.getByTestId("board-tip").filter({ hasText: /^Open \(Enter\)$/ });
+        for (const fraction of [0.2, 0.8]) {
+          const x = bounds.x + bounds.width * fraction;
+          const y = bounds.y + bounds.height / 2;
+          await page.mouse.move(x, y);
+          await tip.waitFor({ timeout: 3000 });
+          await expect.poll(async () => {
+            const box = (await tip.boundingBox())!;
+            return Math.max(Math.abs(box.x + box.width - x), Math.abs(box.y + box.height - y));
+          }).toBeLessThanOrEqual(20);
+        }
         await capture("tab-open");
         await button.click();
         await tab.click({ button: "middle", timeout: 10000 });

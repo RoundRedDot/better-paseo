@@ -6931,7 +6931,7 @@ describe("Tasks board, toolbar tips", () => {
     );
   });
 
-  it("shows a tip under the control a pointer rests on, over the lanes, and drops it on a press", () => {
+  it("positions a wide control’s tip at the latest pointer location and drops it on a press", () => {
     vi.useFakeTimers();
     const listeners = new Map<string, (event: unknown) => void>();
     const root = {
@@ -6955,14 +6955,18 @@ describe("Tasks board, toolbar tips", () => {
     });
     layOut(1600);
     const tip = () => hostsById("board-tip");
-    act(() => listeners.get("pointerover")!({ pointerType: "mouse", target: mark(BOARD_STRINGS.en.markFilteredRead, { left: 1700, top: 100, width: 80, height: 28 }) }));
+    const target = mark(BOARD_STRINGS.en.markFilteredRead, { left: 1100, top: 100, width: 680, height: 28 });
+    const move = (clientX: number) => act(() => listeners.get("pointermove")!({ pointerType: "mouse", target, clientX, clientY: 112 }));
+    act(() => listeners.get("pointerover")!({ pointerType: "mouse", target, clientX: 1101, clientY: 105 }));
     act(() => listeners.get("scroll")!({}));
     act(() => { vi.advanceTimersByTime(399); });
     expect(tip()).toHaveLength(0);
+    move(1340);
     act(() => { vi.advanceTimersByTime(1); });
     expect(textOf(tip()[0]!)).toBe(BOARD_STRINGS.en.markFilteredRead);
-    // Below the button, ending at its right edge: the bar's right end keeps it on the board.
-    expect(StyleSheet.flatten(tip()[0]!.props.style)).toMatchObject({ top: 92, right: 20, zIndex: 40 });
+    expect(StyleSheet.flatten(tip()[0]!.props.style)).toMatchObject({ top: 88, right: 460, zIndex: 40 });
+    move(1700);
+    expect(StyleSheet.flatten(tip()[0]!.props.style)).toMatchObject({ top: 88, right: 100 });
     act(() => listeners.get("pointerdown")!({}));
     expect(tip()).toHaveLength(0);
     // A card's marks are not the toolbar's.
@@ -11803,7 +11807,7 @@ describe("the host filter on the desktop bar", () => {
       getBoundingClientRect: () => ({ left: 20, top: 640, width: 120, height: 36 }),
       closest: () => mark,
     };
-    await act(async () => { listeners.get("pointerover")!({ pointerType: "mouse", target: mark }); });
+    await act(async () => { listeners.get("pointerover")!({ pointerType: "mouse", target: mark, clientX: 60, clientY: 650 }); });
     await act(async () => { await vi.advanceTimersByTimeAsync(400); });
     const tipNode = renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "board-tip");
     expect(textOf(tipNode)).toBe(tipText);

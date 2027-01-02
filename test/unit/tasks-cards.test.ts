@@ -5432,40 +5432,40 @@ describe("TaskDetailCards", () => {
     expect(hostByTestId(tree.root, "detail-stop-spinner")).toBeTruthy();
   });
 
-  it("uses only the selected local workspace for the open tab hint", async () => {
+  it("keeps the Open action tip separate from the header's tab status", async () => {
     vi.stubGlobal("__rnMockOS", "web");
     const base = sample("sample-running");
     const layout = { tabs: [{ panelId: "paseo/agent", params: { agentId: base.id } }] };
     const useLayout = vi.fn((_id: string, select: (value: typeof layout) => boolean) => select(layout));
     workspace.useLayout = useLayout;
-    const bar = (card: TaskCard, sidebar = true) => React.createElement(DetailActionBar, {
-      card, theme: LIGHT, language: "zh", strings: BOARD_STRINGS.zh.sidebar, onOpen: vi.fn(), sidebar,
+    const bar = (card: TaskCard, language: "zh" | "en" = "zh") => React.createElement(DetailActionBar, {
+      card, theme: LIGHT, language, strings: BOARD_STRINGS[language].sidebar, onOpen: vi.fn(), sidebar: true,
     });
     try {
       const desk = await render(bar({ ...base, openTab: false }));
       const hint = () => hostByTestId(desk.root, "detail-bar-open").props.dataSet?.bctip;
-      expect(hint()).toBe("已打开 (Enter)");
-      expect(useLayout).toHaveBeenCalledWith(base.location.workspaceId, expect.any(Function));
-      await act(async () => desk.update(bar({ ...base, id: "another", openTab: true })));
       expect(hint()).toBe("打开 (Enter)");
-      const agentTab = layout.tabs.pop()!;
-      await act(async () => desk.update(bar(base)));
-      expect(hint()).toBe("打开 (Enter)");
-      layout.tabs.push({ ...agentTab, panelId: "another/panel" });
-      await act(async () => desk.update(bar(base)));
-      expect(hint()).toBe("打开 (Enter)");
-      const header = await render(details(base, { onOpen: vi.fn() }));
-      expect(texts(hostByTestId(header.root, "detail-actions"))).not.toContain("已打开");
-      useLayout.mockClear();
-      await act(async () => desk.update(bar({ ...base, location: { ...base.location, workspaceId: null } })));
-      expect(hint()).toBe("已打开 (Enter)");
+      await act(async () => desk.update(bar({ ...base, openTab: true }, "en")));
+      expect(hint()).toBe("Open (Enter)");
       const remote = { ...base, host: { id: "other", label: "Other", local: false, online: true } };
-      await act(async () => desk.update(bar(remote)));
-      expect(hint()).toBe("已打开 (Enter)");
-      await act(async () => desk.update(bar({ ...remote, openTab: false })));
+      await act(async () => desk.update(bar({ ...remote, openTab: true })));
       expect(hint()).toBe("打开 (Enter)");
-      await act(async () => desk.update(bar(base, false)));
-      expect(hint()).toBe("打开 (Enter)");
+      expect(useLayout).not.toHaveBeenCalled();
+
+      const header = await render(details({ ...base, openTab: false }, { onOpen: vi.fn() }));
+      const status = () => texts(hostByTestId(header.root, "detail-actions"));
+      expect(useLayout).toHaveBeenCalledWith(base.location.workspaceId, expect.any(Function));
+      expect(status()).toContain("已打开");
+      await act(async () => header.update(details({ ...base, id: "another" }, { onOpen: vi.fn() })));
+      expect(status()).not.toContain("已打开");
+      layout.tabs[0]!.panelId = "another/panel";
+      await act(async () => header.update(details(base, { onOpen: vi.fn() })));
+      expect(status()).not.toContain("已打开");
+      useLayout.mockClear();
+      await act(async () => header.update(details(remote, { onOpen: vi.fn() })));
+      expect(status()).toContain("已打开");
+      await act(async () => header.update(details({ ...base, location: { ...base.location, workspaceId: null } }, { onOpen: vi.fn() })));
+      expect(status()).toContain("已打开");
       expect(useLayout).not.toHaveBeenCalled();
     } finally {
       workspace.useLayout = undefined;

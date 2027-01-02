@@ -27,13 +27,13 @@ describe("placeHint", () => {
 describe("placeTip", () => {
   const BOARD = { width: 1600, height: 900 };
 
-  it("opens below a toolbar control whatever room is over it, lined up with its nearer edge", () => {
-    expect(placeTip({ left: 16, top: 60, width: 80, height: 28 }, BOARD)).toEqual({ top: 92, left: 16, maxWidth: 1578 });
-    expect(placeTip({ left: 1540, top: 10, width: 28, height: 28 }, BOARD)).toEqual({ top: 42, right: 32, maxWidth: 1562 });
+  it("leaves room for the pointer and stays within the board on either side", () => {
+    expect(placeTip({ left: 16, top: 60 }, BOARD)).toEqual({ top: 76, left: 16, maxWidth: 1578 });
+    expect(placeTip({ left: 1598, top: 10 }, BOARD)).toEqual({ top: 26, right: 6, maxWidth: 1588 });
   });
 
-  it("opens above a sidebar action near the board's bottom, outside the scroller", () => {
-    expect(placeTip({ left: 1540, top: 860, width: 24, height: 24 }, BOARD)).toEqual({ bottom: 44, right: 36, maxWidth: 1558 });
+  it("opens above a pointer near the bottom of the board", () => {
+    expect(placeTip({ left: 1540, top: 860 }, BOARD)).toEqual({ bottom: 56, right: 60, maxWidth: 1534 });
   });
 });
 
