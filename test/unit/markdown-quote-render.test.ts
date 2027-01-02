@@ -1,3 +1,4 @@
+import { nativeProseText } from "./helpers/native-prose-text";
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -43,5 +44,36 @@ describe("a reply's blockquote", () => {
   it("leaves the reply's translate gutter in place when the reply opens with a quote", () => {
     const position = firstLinePosition("> Quoted line.\n\nAfter.", { metrics: variantMetrics("document", 16), ruleHeight: 1, monoLineHeight: 20 });
     expect(position.openingCard).toBeNull();
+  });
+});
+
+describe("GitHub alerts", () => {
+  it.each(["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"])("keeps %s stable while streaming and on replay", (kind) => {
+    for (const variant of ["document", "compact", "terminal"] as const) {
+      for (const [suffix, streaming] of [["", true], [" Same line", true], ["  \n> Same line", false], ["\n> **Same line**", false]] as const) {
+        let renderer!: ReturnType<typeof TestRenderer.create>;
+        act(() => {
+          renderer = TestRenderer.create(React.createElement(MarkdownView, {
+            text: "> [!" + kind + "]" + suffix, tokens, variant, streaming,
+          }));
+        });
+        const text = renderer.root.findAll((node) => typeof node.type === "string")
+          .flatMap((node) => nativeProseText(node) ?? React.Children.toArray(node.props.children)).filter((child) => typeof child === "string").join("");
+        expect(text, variant + suffix).toBe(kind + (suffix ? "Same line" : ""));
+        act(() => renderer.unmount());
+      }
+    }
+  });
+
+  it("aligns an opening alert with its title even when a list follows", () => {
+    const layout = { metrics: variantMetrics("document", 16), ruleHeight: 1, monoLineHeight: 20 };
+    expect(firstLinePosition("> [!TIP]\n> - next", layout)).toEqual(firstLinePosition("> title", layout));
+  });
+
+  it.each(["> [!OTHER]", "> \\[!TIP]", "> `[!TIP]`", "> [!TIP](https://example.com)", "> Later\n> [!TIP]", "> [!TIP]word"])("keeps ordinary quotes intact: %s", (text) => {
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(React.createElement(MarkdownView, { text, tokens, variant: "document" })); });
+    expect(renderer.root.findAll((node) => String(node.type) === "Text" && node.props.children === "TIP")).toHaveLength(0);
+    act(() => renderer.unmount());
   });
 });

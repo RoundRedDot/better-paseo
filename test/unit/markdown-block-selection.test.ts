@@ -299,6 +299,14 @@ describe("iOS single Markdown block selection", () => {
 });
 
 describe("Markdown quote controls", () => {
+  it("copies the original alert marker once", async () => {
+    const source = "> [!TIP] **Advice**";
+    render(source);
+    const button = renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Copy quote");
+    await act(async () => button.props.onPress());
+    expect(copy).toHaveBeenCalledWith("[!TIP] Advice", { feedback: "icon", label: "Copy quote" });
+    expect(blockSelectionText(Lexer.lex(source))).toBe("[!TIP] Advice");
+  });
   it.each(["web", "ios", "android"])("copies a quote without a fold control on %s", async (platform) => {
     os.__rnMockOS = platform;
     render("> 请读取 `path/to/file.md`\n>\n> **第二段**");

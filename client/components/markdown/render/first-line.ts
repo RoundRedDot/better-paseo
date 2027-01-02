@@ -4,6 +4,7 @@
  * mirrors the vertical layout `blocks.tsx` gives each block kind.
  */
 import type { Token, TokenizerThis, Tokens } from "../../../vendor/marked";
+import { quoteAlert } from "../alert";
 import { space } from "../../theme-tokens";
 import { directiveModeOf, lexBlockTokens, type DirectiveMode } from "../lex";
 import type { VariantMetrics } from "./styles";
@@ -159,6 +160,7 @@ function centerIn(tokens: readonly Token[], layout: FirstLineLayout, gap: number
         return offset + margin + metrics.headingLineHeights[level - 1]! / 2;
       }
       case "blockquote": {
+        if (quoteAlert(token as Tokens.Blockquote)) return offset + space.xs + metrics.bodyLineHeight / 2;
         // A quote's blocks are never the reply's first.
         const inner = centerIn((token as Tokens.Blockquote).tokens, layout, space.xs, false, true);
         return offset + space.xs + (inner ?? metrics.bodyLineHeight / 2);

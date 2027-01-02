@@ -83,3 +83,9 @@ describe("streaming repair", () => {
     expect(repairTail(done)).toBe(done);
   });
 });
+
+it("preserves an alert prefix without changing link repair", () => {
+  const marker = "> [!NOTE]";
+  for (let i = 3; i <= marker.length; i++) expect(repairTail(marker.slice(0, i))).toBe(marker.slice(0, i));
+  expect(repairTail("> [label]")).toBe("> label");
+});

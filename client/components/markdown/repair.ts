@@ -22,6 +22,7 @@
  * `comparisonOperators`, which would rewrite what the author wrote.
  */
 import remend, { isWithinCodeBlock, type RemendHandler } from "remend";
+import { isAlertPrefix } from "./alert";
 
 // Digits alone are held too: `1` is a paragraph, `1.` an empty item and `1. x`
 // a list, so a reveal that jumps from `1` past the held `1.` would draw a
@@ -195,5 +196,6 @@ const OPTIONS = {
 
 /** The tail block as it should be drawn while it is still being written. */
 export function repairTail(raw: string): string {
+  if (isAlertPrefix(raw.slice(lastLineStart(raw)))) return raw;
   return remend(raw, OPTIONS);
 }

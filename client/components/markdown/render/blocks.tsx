@@ -5,6 +5,7 @@ import { Icon, Markdown } from "@getpaseo/plugin/client/ui";
 import type { MathToken } from "../lex";
 import type { InsightToken } from "../insight";
 import type { DetailsToken } from "../details";
+import { quoteAlert } from "../alert";
 import { DetailsBlock } from "./details-block";
 import type { CodexToken } from "../codex";
 import { lexBlock } from "../lex";
@@ -314,13 +315,18 @@ function renderBlock(
   }
 }
 
+const ALERT_COLORS = { NOTE: "link", TIP: "success", IMPORTANT: "accent", WARNING: "warning", CAUTION: "danger" } as const;
+
 function QuoteBlock({ token, context, prefix, options }: {
   token: Tokens.Blockquote; context: RenderContext; prefix: string; options: BlockOptions;
 }) {
   const text = blockSelectionText(token.tokens, true);
-  return <View style={[context.styles.quote, { flexDirection: "row", alignItems: "flex-start" }]}>
+  const alert = quoteAlert(token);
+  const color = alert && context.tokens[ALERT_COLORS[alert.kind]];
+  return <View style={[context.styles.quote, color ? { borderLeftColor: color } : null, { flexDirection: "row", alignItems: "flex-start" }]}>
     <View style={{ flex: 1, minWidth: 0, gap: space.xs }}>
-      {renderBlocks(token.tokens, { ...context, literalCodex: true }, prefix, { ...options, first: false, inQuote: true })}
+      {alert && <Text selectable={false} style={[context.styles.paragraph, { color, fontWeight: "600" }]}>{alert.kind}</Text>}
+      {renderBlocks(alert?.body ?? token.tokens, { ...context, literalCodex: true }, prefix, { ...options, first: false, inQuote: !alert })}
     </View>
     <View style={{ flexDirection: "row", flexShrink: 0 }}>
       <ToolbarCopyButton timelineAction text={text} label="Copy quote" tokens={context.tokens} align="end" />
