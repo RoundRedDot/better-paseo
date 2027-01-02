@@ -137,7 +137,7 @@ export function renderInline(
       }
       case "strong":
         out.push(
-          <ProseSpan key={key} selectable style={styles.strong}>
+          <ProseSpan key={key} selectable style={inLink ? styles.link : styles.strong}>
             {renderInline(token.tokens, context, key, true, inLink)}
           </ProseSpan>,
         );

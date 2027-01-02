@@ -69,6 +69,16 @@ describe("prose web links", () => {
     await act(async () => renderer.unmount());
   });
 
+  it.each(["/tmp/demo.html", "https://example.com"])("keeps bold text in the link color for %s", async (href) => {
+    os.__rnMockOS = "web";
+    const renderer = await render(`[**Open**](${href}) **Body**`);
+    const textStyle = (label: string) => flat(renderer.root.find((node) =>
+      String(node.type) === "Text" && node.children[0] === label).props.style);
+    expect(textStyle("Open")).toMatchObject({ color: tokens.link, fontWeight: "600" });
+    expect(textStyle("Body")).toMatchObject(context.styles.strong);
+    await act(async () => renderer.unmount());
+  });
+
   it("marks every markdown link for the arrow without changing their text", async () => {
     os.__rnMockOS = "web";
     const renderer = await render("[查看前后对比](file:///tmp/page.html) · [Better Design 设计稿](http://127.0.0.1:8080/d/demo/) [preview](https://localhost:3000/) [notes](./notes.md) [site](https://example.com/page.html)");
