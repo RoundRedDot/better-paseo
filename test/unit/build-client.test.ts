@@ -166,6 +166,22 @@ describe("install build", () => {
     expect(HIGHLIGHT_WORKER).toBeNull();
   });
 
+  it("passes the exact source to the factory across quotes, backslashes and line breaks", async () => {
+    const { clientEntry } = await import("../../scripts/build-client.mjs");
+    const source = "const label = \"it's a test\";\r\n" + "const path = 'a\\\\b\\'c';\n" + 'const quote = "\\\"";\t';
+    const entry = ts.createSourceFile("index.client.ts", clientEntry(source), ts.ScriptTarget.Latest);
+    const literals: string[] = [];
+    function visit(node: ts.Node) {
+      if (ts.isNewExpression(node) && node.expression.getText(entry) === "Function") {
+        const body = node.arguments?.[3];
+        if (body && ts.isStringLiteral(body)) literals.push(body.text);
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(entry);
+    expect(literals).toEqual([source]);
+  });
+
   it("refuses to write an entry into a checkout", () => {
     const run = spawnSync(process.execPath, [path.join(root, "scripts/build-client.mjs"), "--install"], { cwd: root, encoding: "utf8" });
     expect(run.status).not.toBe(0);
