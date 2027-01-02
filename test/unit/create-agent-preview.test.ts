@@ -535,6 +535,37 @@ describe("agent status card presentation", () => {
 });
 
 describe("needs-permission card", () => {
+  function mcpNotice() {
+    const request = { id: "p1", provider: "codex", kind: "tool", name: "paseo.progress_finish",
+      mcp: { server: "paseo", tool: "progress_finish" }, title: "MCP approval: paseo",
+      description: 'Allow the paseo MCP server to run tool "progress_finish"?',
+      input: { mode: "form", requestedSchema: { type: "object", properties: {} }, url: null } };
+    const text = `Agent ${agentId} (Builder) needs permission.\n\nServer: srv_test\n\n` +
+      `<permission-request>\n${JSON.stringify({ agentId, requestId: request.id, request })}\n</permission-request>\n\nWork so far`;
+    return classifyTool({ name: "agent_needs_permission", callId: "paseo-agent-message:test:permission:p1",
+      status: "completed", detail: { type: "plain_text", text } });
+  }
+
+  it("shows the MCP approval without rendering an empty form as a command", () => {
+    host.agent = { status: "running", attentionReason: "permission", pendingPermissions: [{ id: "p1" }] };
+    act(() => { renderer = TestRenderer.create(preview(mcpNotice())); });
+    const text = textOf(renderer!.toJSON());
+    expect(text).toContain("progress_finish");
+    expect(text).toContain("Work so far");
+    expect(text).toContain("Answer it in the agent's own chat");
+    expect(renderer!.root.findByType(AgentIdentityStrip).props.state).toBe("waiting");
+    expect(text).not.toContain("requestedSchema");
+  });
+
+  it.each([{ requests: [] }, { requests: [{ id: "p2" }] }])("does not prompt again for a historical approval (%j)", ({ requests }) => {
+    host.agent = { status: "idle", pendingPermissions: requests, attentionReason: requests.length ? "permission" : "finished" };
+    act(() => { renderer = TestRenderer.create(preview(mcpNotice())); });
+    expect(renderer!.root.findByType(AgentIdentityStrip).props.state).not.toBe("waiting");
+    expect(textOf(renderer!.toJSON())).not.toContain("Answer it in the agent's own chat");
+    expect(textOf(renderer!.toJSON())).toContain("progress_finish");
+    expect(host.respondToPermission).not.toHaveBeenCalled();
+  });
+
   function permissionView() {
     const text = `Agent ${agentId} (Builder) needs permission.\n\nRespond with \`respond_to_permission\` using the \`agentId\` and \`requestId\` below.\n\n` +
       `<permission-request>\n${JSON.stringify({ agentId, requestId: "perm-7", request: { id: "perm-7", name: "Bash",

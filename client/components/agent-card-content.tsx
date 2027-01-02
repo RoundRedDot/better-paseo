@@ -52,13 +52,20 @@ export function modeColor(tier: string | undefined, tokens: ExtendedThemeTokens)
 }
 
 /** The host's live view of an agent, one primitive per selector so no render returns a fresh object. */
-export function useLiveAgent(agentId: string | undefined) {
+export function useLiveAgent(agentId: string | undefined, requestId?: string) {
   const id = agentId ?? "";
   return {
     title: useAgent(id, (agent) => agent.title) ?? undefined,
     provider: useAgent(id, (agent) => agent.provider) ?? undefined,
     model: useAgent(id, (agent) => agent.model) ?? undefined,
-    status: useAgent(id, (agent) => agent.attentionReason === "permission" ? "waiting" : agent.status) ?? undefined,
+    status: useAgent(id, (agent) => {
+      // Newer hosts expose individual requests. Another pending request must
+      // not make an earlier notification look actionable again.
+      if (requestId && "pendingPermissions" in agent && Array.isArray(agent.pendingPermissions)) {
+        return agent.pendingPermissions.some((request) => request.id === requestId) ? "waiting" : agent.status;
+      }
+      return agent.attentionReason === "permission" ? "waiting" : agent.status;
+    }) ?? undefined,
     cwd: useAgent(id, (agent) => agent.cwd) ?? undefined,
   };
 }

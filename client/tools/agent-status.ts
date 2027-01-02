@@ -1,4 +1,4 @@
-import { mcpLabel } from "./mcp-identity";
+import { mcpIdentity, mcpLabel } from "./mcp-identity";
 
 /** The supervisor's fixed notification format, not free-form response prose. */
 export type AgentStatus = "message" | "finished" | "errored" | "needs permission" | "was closed" | "was canceled" | "was archived" | "was deleted";
@@ -123,10 +123,23 @@ export function readPermission(request: Record<string, unknown>, requestId?: str
   const questions = kind === "question" || text(request.name)?.startsWith("request_user_input") ? readQuestions(input) : undefined;
   const plan = kind === "plan" ? text(record(request.metadata)?.planText) ?? text(input?.plan) : undefined;
   const command = text(input?.command) ?? text(detail?.command) ??
-    (questions || plan || !input || !Object.keys(input).length ? undefined : JSON.stringify(input, null, 2));
+    (questions || plan || !input || !Object.keys(input).length || isEmptyMcpForm(request, input)
+      ? undefined : JSON.stringify(input, null, 2));
   return { requestId: requestId ?? text(request.id), kind, name: text(request.name),
     title: text(request.title) ?? mcpLabel(request) ?? text(request.name), description: text(request.description), command, plan, questions,
     actions: readActions(request.actions), input };
+}
+
+// Codex sends an empty elicitation form even for a yes/no MCP tool approval.
+// Keep the fallback for real arguments, form fields and unfamiliar metadata.
+function isEmptyMcpForm(request: Record<string, unknown>, input: Record<string, unknown>): boolean {
+  if (request.provider !== "codex" || request.kind !== "tool" || !mcpIdentity(request)) return false;
+  if (input.mode !== "form" && input.mode !== "openai/form") return false;
+  const schema = record(input.requestedSchema);
+  const properties = record(schema?.properties);
+  return input.url == null && Object.keys(input).every((key) => ["mode", "requestedSchema", "url"].includes(key)) &&
+    schema?.type === "object" && Object.keys(schema).every((key) => key === "type" || key === "properties") &&
+    !!properties && Object.keys(properties).length === 0;
 }
 
 function readQuestions(input: Record<string, unknown> | undefined): PermissionQuestion[] | undefined {
