@@ -150,6 +150,50 @@ function loadTools(names: string[], query?: string): ActivityData {
   };
 }
 
+function nativeCard({ name, status, detail, input }: ActivityInput): ActivityData | undefined {
+  if (name === "custom-message" && detail.type === "plain_text" && text(detail.text)) {
+    return { verb: "Extension message", icon: "MessageSquare", meta: [], sections: section(undefined, text(detail.text), "code") };
+  }
+  if (detail.type !== "unknown") return undefined;
+  // Keep provider HTML, notebook code and structured output inert in the disclosure.
+  function card(verb: string, icon: string, target?: string, action?: string, summary?: string): ActivityData {
+    const args = Object.keys(input).length ? JSON.stringify(input, null, 2) : undefined;
+    const answer = detail.output;
+    const output = typeof answer === "string" ? answer : answer == null ? undefined : JSON.stringify(answer, null, 2);
+    const result = record(answer)?.output ?? answer;
+    const jobs = name === "CronList" ? record(result)?.jobs : undefined;
+    const body = Array.isArray(jobs) && jobs.length ? jobs.map(job => {
+      const item = record(job);
+      return [item?.id, item?.humanSchedule ?? item?.cron, item?.prompt].filter(Boolean).join(" · ");
+    }).join("\n") || output : text(result) ?? output;
+    return {
+      verb, icon, target: firstLine(target), meta: action ? [action] : [],
+      raw: { input: args, output },
+      sections: [...section("Input", summary ?? args, "code", summary ? undefined : "json"), ...section("Output", body, "code")],
+    };
+  }
+  switch (name) {
+    case "CronList": return card("List schedules", "CalendarClock");
+    case "CronDelete": return card("Delete schedule", "CalendarClock", text(input.id));
+    case "TaskGet": return card("View task", "List", text(input.taskId));
+    case "EnterWorktree": return card("Enter worktree", "GitBranch", text(input.name) ?? text(input.path));
+    case "ExitWorktree": return card("Exit worktree", "GitBranch", text(input.action));
+    case "NotebookEdit": return card("Edit notebook", "FileText", text(input.notebook_path), text(input.edit_mode), text(input.new_source));
+    case "ReportFindings": {
+      const findings = Array.isArray(input.findings) ? input.findings.map(value => {
+        const item = record(value);
+        const location = [item?.file, item?.line].filter(Boolean).join(":");
+        return [location, item?.summary].filter(Boolean).join(" · ");
+      }).join("\n") : undefined;
+      return card("Report findings", "List", text(input.level), undefined, text(findings));
+    }
+    case "Artifact": return card("Artifact", "FileText", text(input.title) ?? text(input.file_path) ?? text(input.label),
+      text(input.action) ?? "publish", text(input.description) ?? text(input.file_path));
+    case "image_generation": return status === "failed" ? card("Generate image", "Image", undefined, undefined, text(input.prompt)) : undefined;
+  }
+  return undefined;
+}
+
 function readClaude({ name, status, detail, input }: ActivityInput): ActivityData | undefined {
   const output = detail.output;
   switch (name) {
@@ -510,5 +554,5 @@ function readCompaction({ status, detail }: ActivityInput): ActivityData {
 export function readActivity(call: ActivityInput): ActivityData | undefined {
   if (call.name === "compaction" && call.detail.type === "compaction") return readCompaction(call);
   if (call.name === "task_notification") return readTaskNotification(call);
-  return readClaude(call) ?? readCodex(call) ?? readGrok(call) ?? readOpenCode(call) ?? readAntigravity(call) ?? readPaseoTool(call) ?? readOmp(call);
+  return nativeCard(call) ?? readClaude(call) ?? readCodex(call) ?? readGrok(call) ?? readOpenCode(call) ?? readAntigravity(call) ?? readPaseoTool(call) ?? readOmp(call);
 }

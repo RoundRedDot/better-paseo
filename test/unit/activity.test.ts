@@ -23,6 +23,44 @@ function row(call: Call) {
 
 const sessionDir = "/private/tmp/claude-501/-Users-luke-app/93393f57/tasks";
 
+describe("Native provider cards", () => {
+  it.each([
+    ["CronDelete", { id: "job-7" }, "Delete schedule", "job-7"],
+    ["CronList", {}, "List schedules", undefined],
+    ["TaskGet", { taskId: "3" }, "View task", "3"],
+    ["EnterWorktree", { name: "test-tree" }, "Enter worktree", "test-tree"],
+    ["ExitWorktree", { action: "keep" }, "Exit worktree", "keep"],
+    ["NotebookEdit", { notebook_path: "/repo/test.ipynb", new_source: "print(1)" }, "Edit notebook", "/repo/test.ipynb"],
+    ["ReportFindings", { findings: [{ title: "Check" }] }, "Report findings", undefined],
+    ["Artifact", { title: "Sample", action: "read" }, "Artifact", "Sample"],
+  ] as const)("keeps %s details as inert text", (name, input, verb, target) => {
+    const body = "<script>example()</script>";
+    const data = view({ name, detail: { type: "unknown", input, output: { output: body } } });
+    expect(data.activity?.verb).toBe(verb);
+    expect(data.activity?.target).toBe(target);
+    expect(data.activity?.sections).toContainEqual(expect.objectContaining({ format: "code", text: body }));
+    expect(data.activity?.raw?.output).toContain(body);
+    expect(toolHasDetail(data, 80)).toBe(true);
+  });
+  it("summarizes structured schedules and review anchors while keeping raw fields", () => {
+    const jobs = [{ id: "job-1", humanSchedule: "Hourly", cron: "0 * * * *", prompt: "Review" }];
+    const list = view({ name: "CronList", detail: { type: "unknown", input: {}, output: { jobs } } });
+    expect(list.activity?.sections[0]?.text).toBe("job-1 · Hourly · Review");
+    expect(list.activity?.raw?.output).toContain("0 * * * *");
+    const findings = [{ file: "a.ts", line: 12, summary: "Missing check" }];
+    const report = view({ name: "ReportFindings", detail: { type: "unknown", input: { findings } } });
+    expect(report.activity?.sections[0]?.text).toBe("a.ts:12 · Missing check");
+  });
+  it("keeps the generation error and the extension message in their own rows", () => {
+    const failed = view({ name: "image_generation", status: "failed", error: "Quota exceeded",
+      detail: { type: "unknown", input: { prompt: "A tree" }, output: null } });
+    expect(failed).toMatchObject({ status: "failed", error: "Quota exceeded", activity: { verb: "Generate image" } });
+    expect(view({ name: "custom-message", detail: { type: "plain_text", text: "Context" } }).activity)
+      .toMatchObject({ verb: "Extension message", sections: [{ text: "Context" }] });
+    expect(view({ name: "custom-message", detail: { type: "unknown", input: {} } }).activity).toBeUndefined();
+  });
+});
+
 describe("Claude task notifications", () => {
   it("drops the notification a foreground command sends, which repeats its own row", () => {
     expect(transform({ name: "task_notification",

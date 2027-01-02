@@ -438,6 +438,13 @@ describe("other detail callers", () => {
     act(() => updateEnhancerPreferences({ language: "en" }));
     expect(header().verb).toBe(data.activity!.verb);
   });
+  it("localizes an artifact row without interpreting its title", () => {
+    const data = classifyTool({ name: "Artifact", status: "completed", detail: { type: "unknown", input: { title: "Demo" } } });
+    render(<ToolCallout data={data} tokens={tokens} />);
+    act(() => updateEnhancerPreferences({ language: "zh" }));
+    expect(renderer!.root.findByType(DisclosureHeader).props).toMatchObject({ verb: "作品", target: "Demo" });
+    act(() => updateEnhancerPreferences({ language: "en" }));
+  });
   it("localizes a plugin-generated tool activity without translating its target", () => {
     const data = classifyTool({ name: "ToolSearch", status: "running", detail: { type: "unknown", input: { query: "Search tools" } } });
     updateEnhancerPreferences({ language: "zh" });
