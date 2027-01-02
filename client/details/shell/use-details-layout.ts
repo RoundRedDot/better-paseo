@@ -146,7 +146,7 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
     return next;
   }, [settled.width, settled.height, sidebar, pointer, sideSpace]);
   const ready = !(Platform.OS === "web" && pointer && width >= DETAILS_BREAKPOINTS.sideEnter && host) || measurement.ready;
-  const gutter = bounds?.content ? 0 : Platform.OS === "web" ? undefined : TABLET_SHEET.sideGap;
+  const gutter = bounds?.content || bounds?.sidebarChat ? 0 : Platform.OS === "web" ? undefined : TABLET_SHEET.sideGap;
   const board = form === "floating" && bounds?.boardTop !== undefined ? bounds : null;
   return { boardTop: board?.boardTop, stage: { width: paneWidth, height: board?.boardHeight ?? height, sideSpace, gutter, viewportTop: bounds?.viewportTop, viewportBottom: bounds?.viewportBottom, scrimTop: bounds?.scrimTop, scrimFrame: bounds?.scrimFrame }, left, form, ready, sidebarChat: bounds?.sidebarChat === true, measure };
 }

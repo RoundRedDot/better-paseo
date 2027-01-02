@@ -513,7 +513,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       const checkWidth = async () => {
         const pane = (await chat.boundingBox())!;
         const box = (await panel.boundingBox())!;
-        expect(box.width).toBeCloseTo(Math.min(760, pane.width - 32), 0);
+        expect(box.width).toBeCloseTo(pane.width, 0);
         expect(box.x + box.width / 2).toBeCloseTo(pane.x + pane.width / 2, 0);
       };
       await checkWidth();
