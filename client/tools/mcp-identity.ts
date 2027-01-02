@@ -23,5 +23,8 @@ const CODEX_APPS = [
 /** Only the display layer splits this shared server into apps. */
 export function codexApp(server: string, tool: string) {
   if (server !== "codex_apps") return undefined;
-  return CODEX_APPS.find(({ prefix }) => tool.startsWith(prefix) && tool.length > prefix.length);
+  // Paseo reports github.get_pr_diff; tool catalogs also use github_get_pr_diff.
+  const key = tool.replace(".", "_");
+  const app = CODEX_APPS.find(({ prefix }) => key.startsWith(prefix) && key.length > prefix.length);
+  return app && { ...app, key };
 }

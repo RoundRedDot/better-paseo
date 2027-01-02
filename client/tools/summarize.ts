@@ -275,6 +275,14 @@ export function keyArgument(input: unknown): string | undefined {
 const APP_ACTIONS = new Map([
   ["github_add_comment_to_issue", "Comment on PR"],
   ["github_get_pr_diff", "View diff"],
+  ["github_create_pull_request", "Create PR"],
+  ["github_fetch_commit_workflow_runs", "View workflow runs"],
+  ["github_fetch_file", "Read file"],
+  ["github_get_repo", "View repository"],
+  ["github_get_repo_collaborator_permission", "Check permissions"],
+  ["github_search", "Search"],
+  ["github_search_issues", "Search issues"],
+  ["github_search_prs", "Search PRs"],
   ["github_get_pr_info", "View PR"],
   ["gmail_search_emails", "Search mail"],
   ["gmail_search_email_ids", "Search message IDs"],
@@ -420,12 +428,15 @@ function summarizeKind(view: ToolCallView): ToolSummary {
       const app = codexApp(server, tool);
       if (app && view.mcp) {
         const args = view.mcp.arguments;
-        const action = APP_ACTIONS.get(tool) ?? capitalize(tool.slice(app.prefix.length).replace(/_/g, " "));
+        const action = APP_ACTIONS.get(app.key) ?? capitalize(tool.slice(app.prefix.length).replace(/_/g, " "));
         let target: string | undefined;
         if (app.name === "GitHub") {
-          const repo = typeof args.repo_full_name === "string" ? args.repo_full_name : "";
+          const repository = args.repo_full_name ?? args.repository_full_name;
+          const repo = typeof repository === "string" ? repository : "";
+          const subject = app.key === "github_fetch_file" ? args.path : args.query;
           const number = args.pr_number ?? args.issue_number;
-          target = typeof number === "number" ? `${repo}#${number}` : repo;
+          target = typeof number === "number" ? `${repo}#${number}`
+            : (typeof subject === "string" && firstLine(subject)) || repo;
         } else if (typeof args.query === "string") {
           target = firstLine(args.query);
         }
