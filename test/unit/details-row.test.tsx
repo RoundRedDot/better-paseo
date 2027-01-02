@@ -288,12 +288,13 @@ describe("tool menu copy order", () => {
     act(() => row().props.onPress());
     expect(row().props.accessibilityState).toEqual({ expanded: false });
   });
-  it("overlays desktop sidebar step actions at the cell edge and reveals them on hover or focus", () => {
+  it.each([["sidebar", { left: 16, right: 12 }], ["floating", undefined]] as const)(
+    "overlays desktop %s step actions at the cell edge and reveals them on hover or focus", (_form, cellInsets) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const copy = vi.fn();
     const stripe = "rgba(17, 17, 17, 0.04)";
     const leading = { width: 24, content: <React.Fragment>12</React.Fragment> };
-    render(<StickyStepContext.Provider value={{ cellInsets: { left: 16, right: 12 } }}>
+    render(<StickyStepContext.Provider value={{ cellInsets }}>
       <StickyStripeContext.Provider value={stripe}>
         {header({ leading, actions: <ToolbarButton icon="Copy" tokens={tokens} label="Copy command" onPress={copy} /> })}
       </StickyStripeContext.Provider>

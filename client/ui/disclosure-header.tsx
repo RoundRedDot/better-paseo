@@ -353,7 +353,8 @@ export function DisclosureHeader({
   hoverTip,
 }: DisclosureHeaderProps) {
   const preferences = useEnhancerPreferences();
-  const cellInsets = useContext(StickyStepContext)?.cellInsets;
+  const stickyStep = useContext(StickyStepContext);
+  const cellInsets = stickyStep?.cellInsets;
   const leadingInsets = cellInsets ? {
     marginLeft: -cellInsets.left, marginRight: -cellInsets.right,
     paddingLeft: cellInsets.left, paddingRight: cellInsets.right,
@@ -426,7 +427,7 @@ export function DisclosureHeader({
   // Only transient (hover-revealed) actions float over the row's end; actions
   // that stay up on touch take their own slot so they never cover the meta.
   const floatActions = actionFrame && !touchActions;
-  const overlayActions = floatActions || (cellInsets !== undefined && capabilities.hover);
+  const overlayActions = floatActions || (stickyStep !== null && capabilities.hover && !touchActions);
   const highlightRow = hovered || rowHighlighted || (detailsEnabled && (menuOpen || (!actionFrame && actionsActive) || pressed));
   const { visible: showActions, focusProps: actionFocusProps } =
     useTimelineActionVisibility(pointerHover || actionsActive || touchActions);
