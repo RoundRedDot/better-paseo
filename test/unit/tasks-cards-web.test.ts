@@ -344,6 +344,27 @@ describe("TaskCardView on web", () => {
     await act(async () => renderer.unmount());
   });
 
+  it("labels binary and multiple request choices in displayed order", async () => {
+    const card = sampleCards(NOW).find((item) => item.lane === "needs_input")!;
+    const bar = (buttons: PermissionButton[]) => React.createElement(DetailActionBar, {
+      card, theme: THEME, language: "zh", strings: BOARD_STRINGS.zh.sidebar,
+      permissionButtons: buttons, onPermission: vi.fn(),
+    });
+    const renderer = await render(bar(BUTTONS));
+    const keys = () => renderer.root.findAll((node) => typeof node.type === "string" && node.props.dataSet?.bcconfirm === "true")
+      .map((node) => node.props.dataSet.bcdetailkey);
+    expect(keys()).toEqual(["D", "Y"]);
+    const allow = () => renderer.root.find((node) => typeof node.type === "string" && node.props.dataSet?.bcdetailkey === "Y");
+    const first = allow();
+    await act(async () => renderer.update(React.cloneElement(bar(BUTTONS), {
+      card: { ...card, permission: { ...card.permission!, requestId: "next-request" } },
+    })));
+    expect(allow()).not.toBe(first);
+    await act(async () => renderer.update(bar([...BUTTONS, { ...BUTTONS[0]!, key: "always" }])));
+    expect(keys()).toEqual(["1", "2", "3"]);
+    await act(async () => renderer.unmount());
+  });
+
   it("uses the shared fill for bottom action bar hover", async () => {
     const tokens = taskTokens(THEME);
     const card = sampleCards(NOW).find((item) => item.id === "sample-running")!;

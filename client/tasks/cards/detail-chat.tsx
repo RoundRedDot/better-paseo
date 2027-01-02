@@ -138,7 +138,7 @@ export function DetailChat(props: {
   const content = (
     <View {...rootProps} ref={pageRef} testID="detail-chat-page" style={{ flex: 1, minHeight: 0, backgroundColor: phone ? tokens.card.background : undefined }}>
       <View style={{ flexDirection: "row", alignItems: "center", zIndex: 1, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
-        <ChatLink label={zh ? "← 消息" : "← Messages"} tip={`${zh ? "返回消息" : "Back to messages"} (Backspace)`}
+        <ChatLink label={zh ? "← 消息" : "← Messages"} tip={`${zh ? "返回消息" : "Back to messages"} (${phone ? "Backspace" : "V / Backspace"})`}
           testID="detail-chat-back" tokens={tokens} onPress={onBack} />
         <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: tokens.foreground, fontSize: F.base, fontWeight: "600" }}>{card.title}</Text>
         {openInTab && (

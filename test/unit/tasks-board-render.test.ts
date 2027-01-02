@@ -2888,7 +2888,7 @@ describe("Tasks board, desktop", () => {
     const messages = hostsById("detail-tab-messages")[0]!;
     expect(hostsById("detail-chat")).toHaveLength(0);
     const open = hostsById("detail-chat-open")[0]!;
-    expect(open.props.dataSet?.bctip).toBe(phone ? undefined : "View full conversation");
+    expect(open.props.dataSet?.bctip).toBe(phone ? undefined : "View full conversation (V)");
     expect(open.props.accessibilityLabel).toBe("View full conversation");
     const outline = StyleSheet.flatten(open.props.style);
     if (phone) expect(outline.borderColor).toBe(taskTokens(theme).borderStrong);
@@ -2921,7 +2921,7 @@ describe("Tasks board, desktop", () => {
     }
     const link = hostsById("detail-chat-back")[0]!;
     expect(link.props.style.minHeight).toBe(44);
-    expect(link.props.dataSet?.bctip).toBe(phone ? undefined : "Back to messages (Backspace)");
+    expect(link.props.dataSet?.bctip).toBe(phone ? undefined : "Back to messages (V / Backspace)");
     const fill = () => hostsById("detail-chat-back-fill")[0]!.props.style.backgroundColor;
     expect(fill()).toBe("transparent");
     act(() => link.props.onHoverIn());
@@ -3016,6 +3016,44 @@ describe("Tasks board, desktop", () => {
       expect(key("j").defaultPrevented).toBe(true);
       expect(hostsById("detail-chat")).toHaveLength(0);
       expect(renderer!.root.findByType(TaskDetailCards).props.card.id).not.toBe("sample-running");
+    } finally {
+      act(() => renderer?.unmount());
+      renderer = undefined;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("routes detail keys to the displayed controls and focuses choices without submitting", async () => {
+    globalThis.__rnMockOS = "web";
+    const browser = renderFocusBoard();
+    try {
+      const card = cards().find((node) => node.props.card.id === "sample-running")!;
+      await act(async () => card.props.onSelect(card.props.card));
+      browser.doc.activeElement = browser.root;
+      const stop = vi.fn();
+      const answer = { focus: vi.fn(), click: vi.fn(), dataset: { bcconfirm: "true" } };
+      const controls: Record<string, unknown> = {
+        '[data-bcdetailkey="V"]': { click: hostsById("detail-chat-open")[0]!.props.onPress },
+        '[data-bcdetailkey="S"]': { click: stop },
+        '[data-bcdetailkey="Y"]': answer,
+      };
+      Object.assign(browser.root, { querySelector: (selector: string) => controls[selector] ?? null });
+      for (const flags of [{ repeat: true }, { isComposing: true }, { shiftKey: true }, { metaKey: true }]) browser.key("s", false, flags);
+      expect(stop).not.toHaveBeenCalled();
+      browser.key("s");
+      expect(stop).toHaveBeenCalledOnce();
+      browser.key("y");
+      expect(answer.focus).toHaveBeenCalledOnce();
+      expect(answer.click).not.toHaveBeenCalled();
+      browser.doc.activeElement = { inBoard: true, tagName: "INPUT" };
+      browser.key("v");
+      expect(hostsById("detail-chat")).toHaveLength(0);
+      browser.doc.activeElement = browser.root;
+      browser.key("v");
+      expect(hostsById("detail-chat")).toHaveLength(1);
+      controls['[data-testid="detail-chat-back"]'] = { click: hostsById("detail-chat-back")[0]!.props.onPress };
+      browser.key("v");
+      expect(hostsById("detail-chat")).toHaveLength(0);
     } finally {
       act(() => renderer?.unmount());
       renderer = undefined;

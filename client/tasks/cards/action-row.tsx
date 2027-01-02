@@ -26,9 +26,10 @@ export function actionIconOnly(width: number, sizes: readonly ActionSize[], gap:
   return folded;
 }
 
-type Entry = ActionSize & { id: string; index: number };
+type Entry = ActionSize & { hintWidth: number; id: string; index: number };
 interface ActionSlot {
   index: number;
+  hintsFit: boolean;
   folded: ReadonlySet<string>;
   /** The row lays its buttons out one under another (`ActionRow`'s `stack`). */
   stacked: boolean;
@@ -80,6 +81,7 @@ export function ActionRow(props: {
   splitLast?: boolean;
 }) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(NO_FOLDS);
+  const [hintsFit, setHintsFit] = useState(false);
   const [stacked, setStacked] = useState(false);
   const [lastOnOwnRow, setLastOnOwnRow] = useState(false);
   const stack = useRef(props.stack === true);
@@ -102,6 +104,9 @@ export function ActionRow(props: {
     const total = sorted.reduce((sum, item, index) => sum + (modes[index] ? item.icon : item.full), 0) + Math.max(0, sorted.length - 1) * sizes.current.gap;
     // Stacked, every button has the row's width, so none needs to fold.
     const fullTotal = sorted.reduce((sum, item) => sum + item.full, 0) + Math.max(0, sorted.length - 1) * sizes.current.gap;
+    // Reserve optional keycaps only out of spare space, before folding any labels.
+    const hints = sorted.reduce((sum, item) => sum + item.hintWidth, 0);
+    setHintsFit(hints > 0 && fullTotal + hints <= width);
     const separate = splitLast.current && sorted.length === 3 && fullTotal > width + 0.5;
     const pairTotal = sorted.slice(0, 2).reduce((sum, item) => sum + item.full, 0) + sizes.current.gap;
     const tight = splitLast.current ? separate && pairTotal > width + 0.5 : stackFull.current ? fullTotal > width + 0.5 : stack.current && total > width + 0.5;
@@ -129,11 +134,11 @@ export function ActionRow(props: {
   const children = actions(props.children);
   // The last slot's place depends on the count only when it may take a line of its own.
   const lastIndex = props.splitLast ? children.length - 1 : -1;
-  const slots = useMemo(() => new Map<number, ActionSlot>(), [folded, stacked, lastOnOwnRow, props.fill, lastIndex, register]);
+  const slots = useMemo(() => new Map<number, ActionSlot>(), [folded, hintsFit, stacked, lastOnOwnRow, props.fill, lastIndex, register]);
   const slot = (index: number) => {
     let value = slots.get(index);
     if (!value) {
-      value = { index, folded, stacked: stacked || (index === lastIndex && lastOnOwnRow), fill: props.fill === true, register };
+      value = { index, hintsFit, folded, stacked: stacked || (index === lastIndex && lastOnOwnRow), fill: props.fill === true, register };
       slots.set(index, value);
     }
     return value;
@@ -195,7 +200,7 @@ export function layoutCeil(width: number): number {
  * (`ActionRow`'s `stack`) when it does not fit, and there its label wraps
  * between words.
  */
-export function useActionFit(label: string, typography: string, iconWidth: number, chromeWidth: number, square = false, keep = false, labelOnly = false, wrap = false) {
+export function useActionFit(label: string, typography: string, iconWidth: number, chromeWidth: number, square = false, keep = false, labelOnly = false, wrap = false, hintWidth = 0) {
   const context = useContext(ActionContext);
   const id = useId();
   const key = `${label}|${typography}`;
@@ -210,8 +215,8 @@ export function useActionFit(label: string, typography: string, iconWidth: numbe
   const register = context?.register;
   const index = context?.index ?? 0;
   useLayoutEffect(() => {
-    if (register && full !== null) return register({ id, index, full, icon: labelOnly || wrap ? full : iconWidth, keep });
-  }, [register, id, index, full, iconWidth, keep, labelOnly, wrap]);
+    if (register && full !== null) return register({ id, index, hintWidth, full, icon: labelOnly || wrap ? full : iconWidth, keep });
+  }, [register, id, index, full, iconWidth, keep, labelOnly, wrap, hintWidth]);
   const iconOnly = square || (!labelOnly && !wrap && full !== null && context?.folded.has(id) === true);
   const stacked = context?.stacked === true;
   const labelLayout = context ? (event: LayoutChangeEvent) => {
@@ -234,5 +239,5 @@ export function useActionFit(label: string, typography: string, iconWidth: numbe
   else if (context) style = { minWidth: full ?? iconWidth, flexShrink: 0 };
   // A wrapping label keeps its one-line width on a row, so it is measured whole; stacked, it may wrap.
   const wraps = wrap && (stacked || (context?.fill === true && full !== null));
-  return { iconOnly, labelLayout, style, full, stacked, labelStyle: context ? { flexShrink: (labelOnly && !wrap) || wraps ? 1 : 0 } : undefined };
+  return { hint: !!context?.hintsFit && !iconOnly && hintWidth > 0, iconOnly, labelLayout, style, full, stacked, labelStyle: context ? { flexShrink: (labelOnly && !wrap) || wraps ? 1 : 0 } : undefined };
 }

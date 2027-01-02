@@ -288,6 +288,24 @@ describe("provider subagent full conversation", () => {
     expect(onOpen).toHaveBeenCalledWith("parent-1");
   });
 
+  it("drops keycaps before labels on narrow web rows and restores them when widened", async () => {
+    globalThis.__rnMockOS = "web";
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(DetailActionBar, {
+        card: subagentCard(), theme: THEME, language: "zh", sidebar: true,
+        strings: BOARD_STRINGS.zh.sidebar, chat: { host: "host-1", preview: false, setPreview() {} },
+        onOpen() {},
+      }));
+    });
+    const bar = () => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-action-bar");
+    for (const width of [800, 180, 800]) {
+      await settleHostLayout(bar, { width, textScale: 1 });
+      const button = bar().find((node) => typeof node.type === "string" && node.props.testID === "detail-chat-open");
+      expect(button.props.dataSet.bctip).toBe("查看完整对话 (V)");
+      expect(button.findAll((node) => typeof node.type === "string" && node.props.children === "V")).toHaveLength(width === 800 ? 1 : 0);
+    }
+  });
+
   it.each(["zh", "en"] as const)("fits provider subagent action bar with full conversation and open parent (%s)", async (language) => {
     const card = subagentCard();
     await act(async () => {
@@ -304,6 +322,7 @@ describe("provider subagent full conversation", () => {
       }));
     });
     const bar = () => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-action-bar");
+    expect(bar().findAll((node) => node.props.dataSet?.bcdetailkey)).toHaveLength(0);
     for (const width of [360, 420, 480]) {
       for (const textScale of [1, 1.3]) {
         const frames = await settleHostLayout(bar, { width, textScale });

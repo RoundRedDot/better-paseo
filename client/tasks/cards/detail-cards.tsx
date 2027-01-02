@@ -1,6 +1,6 @@
 import { DetailChat } from "./detail-chat";
 import { useHomeDirectory } from "../../state/home-directory";
-import React, { useCallback, useMemo, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import React, { createContext, useContext, useCallback, useMemo, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { createDetailChrome, useDetailChrome, type DetailChrome, type DetailChromeState } from "./detail-chrome";
 import { Animated, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent, type TextStyle, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -1264,14 +1264,14 @@ function PermissionBlock(props: Inner) {
             </View>
           ) : null}
           <View testID="detail-permission-actions" style={{ marginLeft: "auto", maxWidth: "100%", flexShrink: 1 }}>
-            <RequestButton button={questionButton} tokens={tokens} height={props.touch ? 36 : 34} keepLabel onPress={() => props.onPermission?.(questionButton)} />
+            <RequestButton shortcut="Q" button={questionButton} tokens={tokens} height={props.touch ? 36 : 34} keepLabel onPress={() => props.onPermission?.(questionButton)} />
           </View>
         </View>
       ) : buttons.length > 0 ? (
         <View testID="detail-permission-buttons" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 12 }}>
           <ActionRow stack={buttons.some((button) => (props.compact || !button.answers) && keepsAnswerLabel(button, buttons))} style={{ width: "auto", flexGrow: 1, flexShrink: 1, flexBasis: 0, ...(props.touch && Platform.OS !== "web" ? { paddingVertical: 4, alignItems: "center" } : null) }} testID="detail-permission-actions">
             {buttons.map((button) => (
-              <RequestButton key={button.key} button={button} tokens={tokens} keepLabel={keepsAnswerLabel(button, buttons)} wrapOption={props.compact} disabled={button.kind === "respond" && !!taskOperationIssue(card, "permission")} height={props.touch ? 36 : 34} onPress={() => props.onPermission?.(button)} />
+              <RequestButton key={JSON.stringify([searchMessageKey(card), permission.requestId, button.key])} shortcut={requestShortcut(button, buttons)} button={button} tokens={tokens} keepLabel={keepsAnswerLabel(button, buttons)} wrapOption={props.compact} disabled={button.kind === "respond" && !!taskOperationIssue(card, "permission")} height={props.touch ? 36 : 34} onPress={() => props.onPermission?.(button)} />
             ))}
           </ActionRow>
           {waited !== null ? (
@@ -1289,8 +1289,35 @@ function PermissionBlock(props: Inner) {
 }
 
 /** The card's permission buttons, by `requestLook`: Allow's accent, Deny's danger, "Answer"'s amber, the rest plain. */
-function RequestButton(props: { button: PermissionButton; tokens: TaskTokens; height: number; disabled?: boolean; keepLabel?: boolean; wrapOption?: boolean; onPress(): void }) {
+// The compact web board uses the phone layout and has no desktop key listener.
+export const DetailShortcuts = createContext(true);
+
+function requestShortcut(button: PermissionButton, buttons: readonly PermissionButton[]) {
+  if (button.kind !== "respond") return "Q";
+  const choices = buttons.filter((choice) => choice.kind === "respond");
+  if (!button.answers && choices.length <= 2 && choices.every((choice) => choice === button || choice.action.behavior !== button.action.behavior)) {
+    return button.action.behavior === "allow" ? "Y" : "D";
+  }
+  const index = choices.indexOf(button);
+  return index < 10 ? String((index + 1) % 10) : undefined;
+}
+
+function shortcutProps(key: string | undefined, label: string, confirm = false) {
+  if (!key || Platform.OS !== "web") return tipProps(label);
+  return { dataSet: { bcdetailkey: key, bctip: `${label} (${key})`, bcconfirm: confirm ? "true" : undefined } };
+}
+
+function keycapWidth(key?: string) {
+  return !key || Platform.OS !== "web" ? 0 : key === "Enter" ? 40 : key === "Esc" ? 30 : 20;
+}
+
+function Keycap({ shortcut, tokens }: { shortcut: string; tokens: TaskTokens }) {
+  return <Text accessible={false} style={{ width: keycapWidth(shortcut) - 4, lineHeight: 16, fontSize: 10, textAlign: "center", color: tokens.foregroundMuted, borderRadius: 4, backgroundColor: tokens.border }}>{shortcut}</Text>;
+}
+
+function RequestButton(props: { shortcut?: string; button: PermissionButton; tokens: TaskTokens; height: number; disabled?: boolean; keepLabel?: boolean; wrapOption?: boolean; onPress(): void }) {
   const { button, tokens } = props;
+  const shortcut = useContext(DetailShortcuts) && !props.disabled ? props.shortcut : undefined;
   const { hovered, hoverProps } = useHover();
   const hue = buttonHue(tokens, requestLook(button));
   const scale = useTasksFontScale();
@@ -1299,7 +1326,7 @@ function RequestButton(props: { button: PermissionButton; tokens: TaskTokens; he
   const option = !!button.answers;
   // One of several answers with the same icon keeps its words too (`keepsAnswerLabel`): its row stacks rather than cut them.
   const keep = !option && props.keepLabel === true;
-  const fit = useActionFit(button.label, `${scale}|${useWindowDimensions().fontScale}`, props.height, 28 + (option ? 0 : 13 + 4) + 1, false, requestLook(button) === "primary", option, keep || (option && props.wrapOption === true));
+  const fit = useActionFit(button.label, `${scale}|${useWindowDimensions().fontScale}`, props.height, 28 + (option ? 0 : 13 + 4) + 1, false, requestLook(button) === "primary", option, keep || (option && props.wrapOption === true), keycapWidth(shortcut));
   const icon = option ? null : button.kind === "question" ? "MessageCircleQuestion" : button.kind === "open" ? "ArrowUpRight" : button.action.behavior === "allow" ? "Check" : "X";
   return (
     <Pressable
@@ -1308,7 +1335,7 @@ function RequestButton(props: { button: PermissionButton; tokens: TaskTokens; he
       hitSlop={Platform.OS !== "web" ? 4 : undefined}
       disabled={props.disabled}
       accessibilityState={{ disabled: props.disabled }}
-      {...tipProps(button.label)}
+      {...shortcutProps(shortcut, button.label, button.kind === "respond")}
       onPress={props.onPress}
       {...hoverProps}
       style={({ pressed }) => {
@@ -1332,6 +1359,7 @@ function RequestButton(props: { button: PermissionButton; tokens: TaskTokens; he
       {fit.iconOnly ? null : <Text onLayout={fit.labelLayout} numberOfLines={option || keep ? undefined : 1} style={{ flexShrink: option || keep ? 1 : 0, ...fit.labelStyle, ...(option || keep ? { textAlign: "center" as const } : null), fontSize: F.sm, fontWeight: "500", color: hue.color }}>
         {button.label}
       </Text>}
+      {fit.hint && shortcut ? <Keycap shortcut={shortcut} tokens={tokens} /> : null}
     </Pressable>
   );
 }
@@ -2534,7 +2562,7 @@ export function DetailActionBar(props: {
   const chat = props.chat?.host ? (
     <BarButton tokens={tokens} sidebar={props.sidebar} smallTablet={props.smallTablet}
       look="neutral" icon="MessageSquare" label={chatLabel} tip={chatLabel} keepLabel grow={!props.controlsOnly}
-      onPress={() => props.chat?.setPreview(true)} testID="detail-chat-open" />
+      onPress={() => props.chat?.setPreview(true)} shortcut="V" testID="detail-chat-open" />
   ) : null;
   // With preview, measure all three actions in the row so Close folds before the chat label.
   const pairedOpen = !chat && !!props.onClose && (ownOpen || parentOpens) && !answer;
@@ -2543,11 +2571,11 @@ export function DetailActionBar(props: {
     const showOpen = !buttons.some((button) => button.kind === "open");
     return (
       <ActionRow testID="detail-question-controls" style={{ marginTop: 12, justifyContent: "flex-end" }}>
-        {stop && props.stop ? <BarButton tokens={tokens} sidebar={props.sidebar} icon={props.stop.phase === "confirming" ? CONFIRM_STOP_ICON : "Power"} look="danger" label={stop} busy={props.stop.phase === "stopping"} grow={false} onPress={props.stop.onPress} testID="detail-bar-stop" /> : null}
-        {showOpen && parentOpens ? <BarButton tokens={tokens} sidebar={props.sidebar} look="neutral" icon="CornerLeftUp" label={cardText.openParent} grow={false} onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" /> : null}
+        {stop && props.stop ? <BarButton tokens={tokens} sidebar={props.sidebar} icon={props.stop.phase === "confirming" ? CONFIRM_STOP_ICON : "Power"} look="danger" label={stop} busy={props.stop.phase === "stopping"} grow={false} onPress={props.stop.onPress} shortcut="S" testID="detail-bar-stop" /> : null}
+        {showOpen && parentOpens ? <BarButton tokens={tokens} sidebar={props.sidebar} look="neutral" icon="CornerLeftUp" label={cardText.openParent} grow={false} onPress={() => openParentOf(card, onOpen)} shortcut="O" testID="detail-bar-open-parent" /> : null}
         {chat}
-        {showOpen && ownOpen ? <OpenBarButton tokens={tokens} sidebar={props.sidebar} look="neutral" keepLabel={!!chat} arrow tabHint={tabHint} label={openText} grow={false} onPress={open} testID="detail-bar-open" /> : null}
-        {props.onClose ? <BarButton tokens={tokens} sidebar={props.sidebar} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} testID="detail-bar-close" /> : null}
+        {showOpen && ownOpen ? <OpenBarButton tokens={tokens} sidebar={props.sidebar} look="neutral" keepLabel={!!chat} arrow tabHint={tabHint} label={openText} grow={false} onPress={open} shortcut="Enter" testID="detail-bar-open" /> : null}
+        {props.onClose ? <BarButton tokens={tokens} sidebar={props.sidebar} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} shortcut="Esc" testID="detail-bar-close" /> : null}
       </ActionRow>
     );
   }
@@ -2557,7 +2585,9 @@ export function DetailActionBar(props: {
         <>
           {ordered.map((button) => (
             <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar}
-              key={button.key}
+              key={JSON.stringify([searchMessageKey(card), card.permission?.requestId, button.key])}
+              shortcut={requestShortcut(button, ordered)}
+              confirm
               tokens={tokens}
               label={button.label}
               icon={button.answers ? undefined : button.action.behavior === "allow" ? "Check" : "X"}
@@ -2568,14 +2598,14 @@ export function DetailActionBar(props: {
             />
           ))}
           {/* "Answer" already opens the tab, so, as on the card, Open tab is the square beside Allow and Deny only. */}
-          {answer ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} label={answer.label} icon={answer.kind === "question" ? "MessageCircleQuestion" : undefined} arrow={answer.kind === "open"} look={requestLook(answer)} onPress={() => props.onPermission?.(answer)} /> : null}
+          {answer ? <BarButton shortcut="Q" smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} label={answer.label} icon={answer.kind === "question" ? "MessageCircleQuestion" : undefined} arrow={answer.kind === "open"} look={requestLook(answer)} onPress={() => props.onPermission?.(answer)} /> : null}
           {stop && props.stop ? (
-            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon={props.stop.phase === "confirming" ? CONFIRM_STOP_ICON : "Power"} look="danger" label={stop} busy={props.stop.phase === "stopping"} grow={false} onPress={props.stop.onPress} testID="detail-bar-stop" />
+            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon={props.stop.phase === "confirming" ? CONFIRM_STOP_ICON : "Power"} look="danger" label={stop} busy={props.stop.phase === "stopping"} grow={false} onPress={props.stop.onPress} shortcut="S" testID="detail-bar-stop" />
           ) : null}
           {chat}
-          {ownOpen && !answer && !pairedOpen ? <OpenBarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} arrow tabHint={tabHint} label={openText} square onPress={open} testID="detail-bar-open" /> : null}
+          {ownOpen && !answer && !pairedOpen ? <OpenBarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} arrow tabHint={tabHint} label={openText} square onPress={open} shortcut="Enter" testID="detail-bar-open" /> : null}
           {!ownOpen && parentOpens && !answer && !pairedOpen ? (
-            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} square onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" />
+            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} square onPress={() => openParentOf(card, onOpen)} shortcut="O" testID="detail-bar-open-parent" />
           ) : null}
         </>
       ) : (
@@ -2589,7 +2619,7 @@ export function DetailActionBar(props: {
               busy={props.stop.phase === "stopping"}
               grow={false}
               onPress={props.stop.onPress}
-              testID="detail-bar-stop"
+              shortcut="S" testID="detail-bar-stop"
             />
           ) : null}
           {read ? (
@@ -2601,7 +2631,7 @@ export function DetailActionBar(props: {
               busy={read.pending(readKey(card))}
               grow={!ownOpen && !parentOpens}
               onPress={() => read.press(card)}
-              testID="detail-bar-read"
+              shortcut="U" testID="detail-bar-read"
               disabled={!!taskOperationIssue(card, "read")}
             />
           ) : null}
@@ -2614,7 +2644,7 @@ export function DetailActionBar(props: {
               busy={unread.pending(readKey(card))}
               grow={!ownOpen && !parentOpens}
               onPress={() => unread.press(card)}
-              testID="detail-bar-unread"
+              shortcut="N" testID="detail-bar-unread"
             />
           ) : null}
           {archive ? (
@@ -2626,7 +2656,7 @@ export function DetailActionBar(props: {
               busy={archive.pending(card.id, card.host)}
               grow={!ownOpen && !parentOpens}
               onPress={() => pressOnHost(card.id, card, archive.press)}
-              testID="detail-bar-archive"
+              shortcut="A" testID="detail-bar-archive"
               disabled={!!taskOperationIssue(card, "archive")}
             />
           ) : null}
@@ -2642,22 +2672,22 @@ export function DetailActionBar(props: {
                 busy={unarchive.pending(card.id, card.host)}
                 grow={!ownOpen && !parentOpens}
                 onPress={() => pressOnHost(card.id, card, unarchive.press)}
-                testID="detail-bar-unarchive"
+                shortcut="A" testID="detail-bar-unarchive"
                 disabled={block !== null || !!taskOperationIssue(card, "unarchive")}
               />
             );
           })() : null}
           {parentOpens && ownOpen ? (
-            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} grow={pairedOpen ? false : undefined} onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" />
+            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} grow={pairedOpen ? false : undefined} onPress={() => openParentOf(card, onOpen)} shortcut="O" testID="detail-bar-open-parent" />
           ) : null}
           {chat}
           {parentOpens && !ownOpen && !pairedOpen ? (
-            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} grow={undefined} onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" />
+            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} grow={undefined} onPress={() => openParentOf(card, onOpen)} shortcut="O" testID="detail-bar-open-parent" />
           ) : null}
-          {ownOpen && !pairedOpen ? <OpenBarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={!!chat} arrow tabHint={tabHint} label={openText} onPress={open} testID="detail-bar-open" /> : null}
+          {ownOpen && !pairedOpen ? <OpenBarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="neutral" keepLabel={!!chat} arrow tabHint={tabHint} label={openText} onPress={open} shortcut="Enter" testID="detail-bar-open" /> : null}
         </>
       )}
-      {pairedOpen && props.onClose ? <SheetOpenClose tabHint={tabHint} tokens={tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} openLabel={ownOpen ? openText : cardText.openParent} parent={!ownOpen} onOpen={ownOpen ? open : () => openParentOf(card, onOpen)} closeLabel={props.strings.close} onClose={props.onClose} /> : props.onClose ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} testID="detail-bar-close" /> : null}
+      {pairedOpen && props.onClose ? <SheetOpenClose tabHint={tabHint} tokens={tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} openLabel={ownOpen ? openText : cardText.openParent} parent={!ownOpen} onOpen={ownOpen ? open : () => openParentOf(card, onOpen)} closeLabel={props.strings.close} onClose={props.onClose} /> : props.onClose ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} shortcut="Esc" testID="detail-bar-close" /> : null}
     </ActionRow>
   );
 }
@@ -2673,8 +2703,8 @@ function SheetOpenClose(props: { tabHint?: TabHint; tokens: TaskTokens; sidebar?
   const openWidth = closeWidth === undefined ? undefined : available - closeWidth;
   return (
     <View testID="detail-open-close" onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: "row", flexBasis: 0, flexGrow: 1, flexShrink: 1, minWidth: minimum * 2 + 8, paddingVertical: inset, gap: 8 }}>
-      <OpenBarButton tokens={props.tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} look="neutral" keepLabel={false} icon={props.parent ? "CornerLeftUp" : undefined} arrow={!props.parent} tabHint={props.tabHint} label={props.openLabel} width={openWidth} onPress={props.onOpen} testID={props.parent ? "detail-bar-open-parent" : "detail-bar-open"} />
-      <BarButton tokens={props.tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} icon="X" label={props.closeLabel} width={closeWidth} onPress={props.onClose} testID="detail-bar-close" />
+      <OpenBarButton tokens={props.tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} look="neutral" keepLabel={false} icon={props.parent ? "CornerLeftUp" : undefined} arrow={!props.parent} tabHint={props.tabHint} label={props.openLabel} width={openWidth} onPress={props.onOpen} shortcut={props.parent ? "O" : "Enter"} testID={props.parent ? "detail-bar-open-parent" : "detail-bar-open"} />
+      <BarButton tokens={props.tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} icon="X" label={props.closeLabel} width={closeWidth} onPress={props.onClose} shortcut="Esc" testID="detail-bar-close" />
     </View>
   );
 }
@@ -2707,7 +2737,7 @@ function OpenBarButton({ tabHint, ...props }: React.ComponentProps<typeof BarBut
  * deepens it while pressed, and grows. A busy one does neither.
  */
 /** `arrow` ends the button in a ↗ after its label (Open tab); a square shows only the arrow. */
-function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: string, size: number) => React.ReactNode; look?: CardButtonLook; keepLabel?: boolean; labelOnly?: boolean; label: string; tip?: string; sidebar?: boolean; smallTablet?: boolean; square?: boolean; grow?: boolean; width?: number; busy?: boolean; disabled?: boolean; arrow?: boolean; onPress(): void; testID?: string }) {
+function BarButton(props: { shortcut?: string; confirm?: boolean; tokens: TaskTokens; icon?: string; glyph?: (color: string, size: number) => React.ReactNode; look?: CardButtonLook; keepLabel?: boolean; labelOnly?: boolean; label: string; tip?: string; sidebar?: boolean; smallTablet?: boolean; square?: boolean; grow?: boolean; width?: number; busy?: boolean; disabled?: boolean; arrow?: boolean; onPress(): void; testID?: string }) {
   const { tokens } = props;
   const scale = useTasksFontScale();
   const { hovered: hover, hoverProps } = useHover();
@@ -2723,9 +2753,13 @@ function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: s
   const hue = buttonHue(tokens, look);
   const text = hue.color;
   const iconColor = look === "plain" ? tokens.foregroundMuted : text;
-  const fit = useActionFit(props.label, `${scale}|${compact}|${font}|${useWindowDimensions().fontScale}`, squareWidth, 2 * padding + ((props.icon || props.glyph !== undefined || props.busy) ? iconSize + gap : 0) + (props.arrow ? iconSize + gap : 0) + 1, props.square, props.keepLabel ?? look === "primary", props.labelOnly);
-  const square = fit.iconOnly || (!props.labelOnly && props.width !== undefined && fit.full !== null && props.width < fit.full);
   const disabled = props.busy || props.disabled;
+  const shortcuts = useContext(DetailShortcuts);
+  const shortcut = shortcuts && !disabled ? props.shortcut : undefined;
+  const fit = useActionFit(props.label, `${scale}|${compact}|${font}|${useWindowDimensions().fontScale}`, squareWidth, 2 * padding + ((props.icon || props.glyph !== undefined || props.busy) ? iconSize + gap : 0) + (props.arrow ? iconSize + gap : 0) + 1, props.square, props.keepLabel ?? look === "primary", props.labelOnly, false, props.square || props.width !== undefined ? 0 : keycapWidth(shortcut));
+  const showKey = props.width === undefined ? fit.hint
+    : Platform.OS === "web" && fit.full !== null && props.width >= fit.full + keycapWidth(shortcut);
+  const square = fit.iconOnly || (!props.labelOnly && props.width !== undefined && fit.full !== null && props.width < fit.full);
   const hovered = hover && !disabled;
   // A bar button spans its share of the bar, wider than a finger; a square one is covered by it.
   const liftAs = square || props.grow === false ? "control" : "row";
@@ -2734,7 +2768,7 @@ function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: s
       accessibilityRole="button"
       accessibilityLabel={props.label}
       hitSlop={Platform.OS !== "web" ? 4 : undefined}
-      {...tipProps(props.tip)}
+      {...(shortcut ? shortcutProps(shortcut, props.tip ?? props.label, props.confirm) : tipProps(props.tip))}
       accessibilityState={disabled ? { disabled: true, busy: props.busy === true } : undefined}
       disabled={disabled}
       onPress={props.onPress}
@@ -2779,6 +2813,7 @@ function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: s
           <Icon name="ArrowUpRight" size={iconSize} color={iconColor} />
         </View>
       ) : null}
+      {showKey && shortcut ? <Keycap shortcut={shortcut} tokens={tokens} /> : null}
     </ActionPressable>
   );
 }

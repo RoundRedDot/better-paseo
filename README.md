@@ -909,6 +909,11 @@ until you choose **Manage in Paseo**. Older clients keep the built-in recorder. 
   filter rows. Shift+S and Shift+A switch subtasks and the archived lane. `.` or Shift+F10 opens
   the card's menu, Space shows or hides its details, E folds or unfolds the empty lanes, G switches
   groups with no tasks and `,` opens the Tasks settings.
+- In desktop and web details, V switches between the summary and conversation. Q opens questions
+  or takes you to the answer screen. Y focuses Allow and D focuses Deny. For multiple actions or
+  quick answers, use 1–9 and 0 in display order, then press Enter to submit. These keys yield to
+  typing. S, U, N, A, O and Enter follow the available detail buttons. Focused cards retain their
+  menu actions. Hover over a button in a narrow panel to see its key.
 - **Auto-collapse empty lanes** is off by default. Set it in Tasks settings, the desktop toolbar
   or the tablet view menu. The choice applies only to this device.
 

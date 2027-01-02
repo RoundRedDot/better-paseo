@@ -320,7 +320,7 @@ function HintLayer(props: {
     ? Math.max(120, Math.min(TITLE_HINT_MAX_HEIGHT, Math.round((windowHeight > 0 ? windowHeight : 900) * TITLE_HINT_VIEWPORT_RATIO)))
     : undefined;
   // Board controls append their keyboard shortcut in parentheses; card hints remain prose.
-  const shortcut = attribute === "bctip" ? /^([\s\S]* \()(\u21e7?[A-Z]|[/,\]]|(?:Backspace \/ )?Esc|Space|\u7a7a\u683c)(\))$/.exec(shown.text) : null;
+  const shortcut = attribute === "bctip" ? /^([\s\S]* \()(\u21e7?[A-Z]|[0-9]|Enter|V \/ Backspace|[/,\]]|(?:Backspace \/ )?Esc|Space|\u7a7a\u683c)(\))$/.exec(shown.text) : null;
   const textNode = (
     <Text style={{ fontSize: F.sm, lineHeight: HOST_LINE.sm, color: props.color, ...(Platform.OS === "web" ? { overflowWrap: "anywhere" } : null) }}>
       {shortcut ? <>{shortcut[1]}<Text style={{ fontFamily: TASK_MONO }}>{shortcut[2]}</Text>{shortcut[3]}</> : shown.text}

@@ -84,7 +84,8 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await expect.poll(background).toBe(rest);
       }
       const originalBar = desktop ? await bar.boundingBox() : null;
-      await open.click();
+      if (desktop) await page.keyboard.press("v");
+      else await open.click();
       await chat.getByText(desktop ? /Export ready/ : /Indexing/).first().waitFor({ timeout: 15_000 });
       if (desktop) {
         await expect.poll(unread, { timeout: 10000 }).toBe(false);
@@ -182,7 +183,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await page.mouse.up();
       };
       const back = page.getByTestId("detail-chat-back");
-      const backTip = page.getByTestId("board-tip").filter({ hasText: "Back to messages (Backspace)" });
+      const backTip = page.getByTestId("board-tip").filter({ hasText: desktop ? "Back to messages (V / Backspace)" : "Back to messages (Backspace)" });
       await back.hover();
       await backTip.waitFor({ timeout: 3000 });
       await capture("back-tip");
@@ -219,15 +220,20 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         expect(await bar.count()).toBe(0);
         await chat.getByTestId("message-input-root").waitFor({ timeout: 8000 });
         await capture("running");
-        await back.click();
+        await back.focus();
+        await page.keyboard.press("v");
         await expect.poll(() => stop.boundingBox()).toEqual(stopFrame);
-        await stop.click();
+        await page.keyboard.press("s");
         await expect.poll(() => stop.getAttribute("aria-label")).toMatch(/Confirm/i);
         const pending = await client.api.agents.create({
           config: { provider: "bp-lanes/lanes" }, cwd, title: "Check files", prompt: "hold:300 ask",
         });
         await page.getByTestId("lane-needs_input").getByTestId(`task-card-${pending.id}`).getByText("Check files", { exact: true }).click({ timeout: 15_000 });
         await page.getByTestId("detail-title").filter({ hasText: "Check files" }).waitFor({ timeout: 8000 });
+        await page.keyboard.press("y");
+        await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-bcdetailkey"))).toBe("Y");
+        await page.keyboard.press("d");
+        await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-bcdetailkey"))).toBe("D");
         await open.click();
         await chat.getByText(/echo lanes|Run echo/).first().waitFor({ timeout: 12_000 });
         expect(await bar.getByText(/^(Deny|Reject|Allow)$/).count()).toBe(0);
@@ -275,7 +281,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await capture("pinned");
         await messages.evaluate((scroll) => { scroll.scrollTop = scroll.scrollHeight; });
         await expect.poll(atMessageEnd).toBe(true);
-        expect(await button.getAttribute("data-bctip")).toBeNull();
+        expect(await button.getAttribute("data-bctip")).toBe("Open (Enter)");
         await open.click();
         await chat.getByText(/Entry 79/).first().waitFor({ timeout: 15_000 });
         const scrollable = () => chat.evaluate((root) => Array.from(root.querySelectorAll("div")).some((node) =>
@@ -317,13 +323,13 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         // A scroll cancels the board tip. Let the restored history finish scrolling first.
         lastHeight = 0;
         await expect.poll(atMessageEnd, { timeout: 8000 }).toBe(true);
-        await expect.poll(() => button.getAttribute("data-bctip")).toBe("Already open");
+        await expect.poll(() => button.getAttribute("data-bctip")).toBe("Already open (Enter)");
         // Scroll dismisses the current hint until the pointer leaves the mark.
         await page.mouse.move(0, 0);
         await button.scrollIntoViewIfNeeded();
         await button.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
         await button.hover();
-        await page.getByTestId("board-tip").getByText("Already open", { exact: true }).waitFor({ timeout: 3000 });
+        await page.getByTestId("board-tip").getByText("Already open (Enter)", { exact: true }).waitFor({ timeout: 3000 });
         await capture("tab-open");
         await button.click();
         await tab.click({ button: "middle", timeout: 10000 });

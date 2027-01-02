@@ -17,6 +17,7 @@ import { boardRole, ownsBoard } from "./access";
 import { carriedSettings } from "./carry";
 import { tasksAccessRetry, tasksSettingsOpener, useTasksEnabledStore, useTasksSettings } from "./enabled";
 import { boardIsCompact } from "./navigation";
+import { DetailShortcuts } from "../cards/detail-cards";
 import { PhoneBoard } from "./phone-board";
 import { BOARD_STRINGS } from "./strings";
 import { useBoard, type BoardLayoutHandlers } from "./use-board";
@@ -113,7 +114,7 @@ function BoardContent(props: PluginScreenProps & { setTitle?: (title: string | n
         <SearchCoverageProvider cancelled={board.searchCancelled} setCancelled={board.setSearchCancelled} cancelText={board.strings.cancelSearch} resumeText={board.strings.resumeSearch} stoppedText={board.strings.searchStopped} status={board.searchStatus} historyLoading={board.searchHistoryLoading} historyError={board.tasks.historyError} retryHistory={board.tasks.clearHistoryError} historyLoadingText={board.strings.historyLoading} historyFailedText={board.strings.historyFailed} query={board.params.query} strings={board.fullConversationSearch ? board.strings.conversationSearchCoverage : board.strings.searchCoverage} fullConversation={board.fullConversationSearch} onFullConversationChange={ownsBoard() ? board.setFullConversationSearch : undefined} fullConversationLabel={board.strings.fullConversationSearch} fullConversationShortLabel={board.strings.fullConversationShort} fullConversationHint={board.strings.fullConversationHint(board.fullConversationSearch)}>
           <MenuBoundsContext.Provider value={rootRef}>
             <BoardProjectIcons hostId={board.hostId}>
-              {layout}
+              <DetailShortcuts.Provider value={!compact}>{layout}</DetailShortcuts.Provider>
               {board.submitQuestions && <TaskQuestionDialog store={board.questionDialog} paseo={board.paseo} cardById={board.cardById} cardOn={board.cardOn} submit={board.submitQuestions} compact={compact} onOpen={board.callbacks.onOpen} theme={props.theme} language={board.language} />}
             </BoardProjectIcons>
           </MenuBoundsContext.Provider>

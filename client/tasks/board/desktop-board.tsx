@@ -604,6 +604,28 @@ export function DesktopBoard(props: {
       const target = keyTarget();
       if (!target) return;
       const { root, active, now, domCardId, keyFocus } = target;
+      // A focused card keeps its menu semantics (notably Stop with children).
+      // Only dispatch to the selected detail when the keyboard target agrees.
+      if (root && now.open && now.selection.id && !event.shiftKey && !event.isComposing && !now.menu) {
+        const key = event.key === "Enter" ? "Enter" : event.key.toUpperCase();
+        const focused = keyFocus && now.board.lanes[keyFocus.lane].cards[keyFocus.index];
+        const same = !keyFocus || (focused && searchMessageKey(focused) === searchMessageKeyOn(now.selection.id, now.selection.host ?? null, now.selection.subagentParentId));
+        const ownsEnter = !active || active === root || active === document.body;
+        if (same && (/^[VYDQ0-9]$/.test(key) || (!domCardId && (/^[ASUNO]$/.test(key) || (key === "Enter" && ownsEnter))))) {
+          if (chatPanelOpen() || root.querySelector('[data-testid="sidebar-file-panel"], [data-testid="desktop-more-menu"], [role="menu"], [role="dialog"]')) return;
+          const back = root.querySelector<HTMLElement>('[data-testid="detail-chat-back"]');
+          const button = back ? (key === "V" ? back : null) : root.querySelector<HTMLElement>(`[data-bcdetailkey="${key}"]`);
+          if (button) {
+            event.preventDefault();
+            if (event.repeat || button.checkVisibility?.({ visibilityProperty: true }) === false) return;
+            // Native button activation handles Enter. Remounting on request change drops focus.
+            if (button.dataset?.bcconfirm === "true") button.focus();
+            else button.click();
+            return;
+          }
+          if (!back && root.querySelector('[data-testid="detail-action-bar"], [data-testid="detail-question-controls"]')) return;
+        }
+      }
       // ".", Shift+F10 and ContextMenu open the card's menu; a letter of the
       // menu (U, N, A, R, ...) runs that row on the card in hand without it.
       const menuKey = (event.key === "." && !event.shiftKey) || (event.key === "F10" && event.shiftKey) || event.key === "ContextMenu";

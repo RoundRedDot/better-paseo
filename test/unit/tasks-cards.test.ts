@@ -5444,28 +5444,28 @@ describe("TaskDetailCards", () => {
     try {
       const desk = await render(bar({ ...base, openTab: false }));
       const hint = () => hostByTestId(desk.root, "detail-bar-open").props.dataSet?.bctip;
-      expect(hint()).toBe("已打开");
+      expect(hint()).toBe("已打开 (Enter)");
       expect(useLayout).toHaveBeenCalledWith(base.location.workspaceId, expect.any(Function));
       await act(async () => desk.update(bar({ ...base, id: "another", openTab: true })));
-      expect(hint()).toBeUndefined();
+      expect(hint()).toBe("打开 (Enter)");
       const agentTab = layout.tabs.pop()!;
       await act(async () => desk.update(bar(base)));
-      expect(hint()).toBeUndefined();
+      expect(hint()).toBe("打开 (Enter)");
       layout.tabs.push({ ...agentTab, panelId: "another/panel" });
       await act(async () => desk.update(bar(base)));
-      expect(hint()).toBeUndefined();
+      expect(hint()).toBe("打开 (Enter)");
       const header = await render(details(base, { onOpen: vi.fn() }));
       expect(texts(hostByTestId(header.root, "detail-actions"))).not.toContain("已打开");
       useLayout.mockClear();
       await act(async () => desk.update(bar({ ...base, location: { ...base.location, workspaceId: null } })));
-      expect(hint()).toBe("已打开");
+      expect(hint()).toBe("已打开 (Enter)");
       const remote = { ...base, host: { id: "other", label: "Other", local: false, online: true } };
       await act(async () => desk.update(bar(remote)));
-      expect(hint()).toBe("已打开");
+      expect(hint()).toBe("已打开 (Enter)");
       await act(async () => desk.update(bar({ ...remote, openTab: false })));
-      expect(hint()).toBeUndefined();
+      expect(hint()).toBe("打开 (Enter)");
       await act(async () => desk.update(bar(base, false)));
-      expect(hint()).toBeUndefined();
+      expect(hint()).toBe("打开 (Enter)");
       expect(useLayout).not.toHaveBeenCalled();
     } finally {
       workspace.useLayout = undefined;
