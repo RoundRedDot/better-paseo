@@ -361,6 +361,33 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
     expect(at.correction).toBe("0");
   });
 
+  it("keeps a compact block gap under a wrapped reply during and after a command", async () => {
+    const viewport = page.viewportSize()!;
+    const text = "所有检查都已通过，接下来会在测试环境中重新验证多行回复和工作过程之间的间距。";
+    await page.setViewportSize({ width: 390, height: 844 });
+    try {
+      const agent = await connection.api.agents.create({ config: { provider: PROVIDER + "/footer" }, cwd,
+        title: "wrapped reply", prompt: "failcmd reply:" + text + " runcmd:10000" });
+      await page.goto(agentUrl + agent.id);
+      const reply = page.locator("[data-bcblock]").getByText(text, { exact: true });
+      const header = page.locator("[data-bcworkdetails]").filter({ has: page.getByTestId("work-failed-pill") });
+      const gap = async () => {
+        const body = await reply.boundingBox();
+        const card = await header.boundingBox();
+        expect(body!.height).toBeGreaterThan(30);
+        return Math.round(card!.y - body!.y - body!.height);
+      };
+      await header.waitFor({ timeout: 8_000 });
+      expect(await page.getByTestId("footer-toolbar").count()).toBe(0);
+      expect.soft(await gap()).toBe(16);
+      await settle(agent.id);
+      await page.getByTestId("footer-toolbar").waitFor();
+      expect(await gap()).toBe(16);
+    } finally {
+      await page.setViewportSize(viewport);
+    }
+  });
+
   it("raises no page errors", () => {
     expect(errors.filter((error) => !/favicon|Failed to load resource/.test(error))).toEqual([]);
   });

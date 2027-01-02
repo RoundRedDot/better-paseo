@@ -231,9 +231,10 @@ interface CardProps {
    * own turn footer: its 8pt top margin alone separates the two.
    */
   flushBottom?: boolean;
+  afterReply?: boolean;
 }
 
-export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, store, tokens, compact, flushBottom = false }: CardProps) {
+export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, store, tokens, compact, afterReply = false, flushBottom = false }: CardProps) {
   const { language } = useEnhancerPreferences();
   const text = STRINGS[resolveLanguage(language)] ?? STRINGS.en;
   const registration = useRef<{ id: string; liveKey: string; handle: BlockRegistration } | null>(null);
@@ -317,7 +318,7 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
   };
   const showTitleRow = work.steps.length > 0 || work.failedCalls > 0;
   return (
-    <View style={flushBottom ? [styles.card, styles.flushBottom] : styles.card}>
+    <View style={[styles.card, compact && afterReply && styles.afterCompactReply, flushBottom && styles.flushBottom]}>
       {showTitleRow ? (
         <BlockPlacementContext.Provider value={null}>
           {/* Above the file card, which a native pointer's tooltip opens over. */}
@@ -999,6 +1000,7 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     paddingLeft: DISCLOSURE_HEADER.textColumn + space.xs, paddingRight: space.xs, borderRadius: 6 };
   return StyleSheet.create({
     card: { marginTop: 6, marginBottom: space.sm + 6 },
+    afterCompactReply: { marginTop: space.lg },
     flushBottom: { marginBottom: 0 },
     titleLayer: { zIndex: 1 },
     slot: { width: DISCLOSURE_HEADER.iconSlot, marginRight: DISCLOSURE_HEADER.slotTrim, alignItems: "center", justifyContent: "center" },

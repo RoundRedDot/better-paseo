@@ -987,7 +987,7 @@ const ReplyTurnWork = memo(function ReplyTurnWork({ agentId, at, text, handover,
   const pending = !settled.work && running.work && running.work.running && at >= running.work.since ? running.work : null;
   const work = settled.work ?? pending;
   useHoldRunningCard(agentId, pending !== null && work === pending);
-  return work ? <TurnWorkCard agentId={agentId} at={at} work={work} store={settled.store} tokens={tokens} compact={compact} flushBottom /> : null;
+  return work ? <TurnWorkCard agentId={agentId} at={at} work={work} store={settled.store} tokens={tokens} compact={compact} afterReply flushBottom /> : null;
 });
 
 /**
@@ -1015,7 +1015,7 @@ function TimelineTail({ agentId, tokens, compact, isTail, at, kind, drawWork = t
   const fold = standardFoldActive(useEnhancerPreferences());
   return (
     <>
-      {fold && isTail ? <TailTurnWork agentId={agentId} at={at} draw={drawWork} tokens={tokens} compact={compact} /> : null}
+      {fold && isTail ? <TailTurnWork agentId={agentId} at={at} draw={drawWork} afterReply={kind === "reply"} tokens={tokens} compact={compact} /> : null}
       <TimelineTailHub agentId={agentId} tokens={tokens} isTail={isTail} at={at} kind={kind} />
     </>
   );
@@ -1027,13 +1027,13 @@ function TimelineTail({ agentId, tokens, compact, isTail, at, kind, drawWork = t
  * turn ends. When the turn ends the final reply draws the card in its place
  * (`ReplyTurnWork`), in the same store update that folds the turn's rows.
  */
-const TailTurnWork = memo(function TailTurnWork({ agentId, at, draw, tokens, compact }: {
-  agentId: string; at: number; draw: boolean; tokens: ReturnType<typeof useThemeTokens>; compact: boolean;
+const TailTurnWork = memo(function TailTurnWork({ agentId, at, draw, afterReply, tokens, compact }: {
+  agentId: string; at: number; draw: boolean; afterReply: boolean; tokens: ReturnType<typeof useThemeTokens>; compact: boolean;
 }) {
   // Keeps reading while a reply above draws the card (`draw` false), until the read of the ended turn lands.
   const live = useLiveTurnWork(agentId, at, true);
   useHoldRunningCard(agentId, draw && live.work !== null);
-  return draw && live.work ? <TurnWorkCard agentId={agentId} at={at} work={live.work} store={live.store} tokens={tokens} compact={compact} /> : null;
+  return draw && live.work ? <TurnWorkCard agentId={agentId} at={at} work={live.work} store={live.store} tokens={tokens} compact={compact} afterReply={afterReply} /> : null;
 });
 
 /**

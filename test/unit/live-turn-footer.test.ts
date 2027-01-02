@@ -51,6 +51,7 @@ vi.mock("../../client/components/markdown/markdown-view", async () => {
 });
 
 import { LiveAssistantRenderer, LiveToolCallRenderer, type LiveAssistantPayload, type LiveToolCallPayload } from "../../client/live-renderers";
+import { TurnWorkCard } from "../../client/components/turn-work-card";
 import { AssistantFooter } from "../../client/components/turn-footer";
 import { assistantRows } from "../../client/assistant-transform";
 import { translateTimelineItemRpc } from "../../shared/timeline-translation";
@@ -252,6 +253,32 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
       expect(footer.findAllByProps({ accessibilityLabel: "Copy reply" })).toHaveLength(0);
       const toolbar = footer.findAll((node) => node.props.testID === "footer-toolbar")[0]!;
       expect(StyleSheet.flatten(toolbar.props.style).marginBottom).toBe(below ? -16 : 16);
+    } finally { act(() => renderer.unmount()); }
+  });
+
+  it.each(["running", "idle"] as const)("spaces the work card below reply prose while %s", async (status) => {
+    runtime.agent.status = status;
+    const text = "The checks passed.\nThe next command will verify the layout.";
+    const entries = [
+      entry({ type: "user_message", text: "prompt" }, 1, 1000, "one"),
+      entry({ type: "tool_call", callId: "cmd", name: "shell", status: "completed", error: null,
+        detail: { type: "shell", command: "true", exitCode: 0 } } as TimelineEntry["item"], 2, 2000, "one"),
+      entry({ type: "assistant_message", text }, 3, 3000, "one"),
+    ];
+    const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
+    runtime.api = { agents: { ref: () => ({ timeline: { refetch: async () => page(entries), subscribe: () => release } }) },
+      providers: { listModels: async () => catalog } };
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer, {
+      agentId: "work-gap-" + status, theme, host: { id: "local", label: "Local" }, layout: { platform, compact: platform !== "web" },
+      timestamp: new Date(3000), item: { type: "plugin", kind: "omp-assistant", version: 1, data: { text, phase: "complete" } },
+    } satisfies PluginTimelineItemProps<LiveAssistantPayload>)); });
+    try {
+      const card = renderer.root.findByType((TurnWorkCard as unknown as { type: React.ComponentType }).type);
+      const root = card.findAll((node) => String(node.type) === "View")[0]!;
+      expect(StyleSheet.flatten(root.props.style)).toMatchObject({
+        marginTop: platform === "ios" ? 16 : 6, marginBottom: status === "running" ? 14 : 0,
+      });
     } finally { act(() => renderer.unmount()); }
   });
 
