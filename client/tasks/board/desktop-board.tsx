@@ -1374,6 +1374,7 @@ function SidebarColumn(props: {
   const panel = (
     <Animated.View
       ref={panelRef}
+      nativeID={touch ? "tasks-board-sidebar" : undefined}
       testID={props.floating ? "sidebar-floating" : "sidebar-inline"}
       style={{
         position: "absolute",
@@ -1507,6 +1508,7 @@ function FloatingSidebar(props: {
       transform: [{ translateX: x }],
     }}>
       <Animated.View
+        nativeID={props.flushRight ? "tasks-board-sidebar" : undefined}
         testID="sidebar-floating"
         style={{
           position: "absolute",

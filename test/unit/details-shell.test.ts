@@ -364,7 +364,11 @@ function fakeElement(testID?: string): unknown {
           parentElement: {
             id: "agent-chat-scroll-native-virtualized",
             getBoundingClientRect: () => ({ left, right: left + width, top }),
-            parentElement: nativeSheet.current && {
+            parentElement: nativeSidebar.current ? {
+              id: "tasks-board-sidebar",
+              getBoundingClientRect: () => nativeSidebar.current,
+              parentElement: null,
+            } : nativeSheet.current && {
               id: "tasks-board-sheet-clip",
               getBoundingClientRect: () => nativeSheet.current,
               parentElement: null,
@@ -397,6 +401,7 @@ function fakeElement(testID?: string): unknown {
 }
 
 const nativePane: { current: { left: number; width: number } | null } = { current: null };
+const nativeSidebar: { current: { left: number; right: number } | null } = { current: null };
 const nativeSheet: { current: { left: number; right: number; top: number; bottom: number } | null } = { current: null };
 const nativeViewport: { current: { left: number; width: number; top?: number } | null } = { current: null };
 const mounted: ReactTestRenderer[] = [];
@@ -1041,6 +1046,34 @@ describe("form", () => {
     } finally {
       nativeViewport.current = null;
       nativePane.current = null;
+    }
+  });
+
+  it.each(["ios", "android"])("dims both tablet sidebar gutters without moving the %s popup", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 1200;
+    screen.height = 820;
+    nativeSidebar.current = { left: 740, right: 1200 };
+    nativeViewport.current = { left: 752, width: 438, top: 225 };
+    try {
+      const renderer = render(slot());
+      await act(async () => fake.api.open(AGENT, "a"));
+      const stage = () => flat(byTestId(renderer, "details-stage")!.props.style);
+      const frame = () => flat(byTestId(renderer, "details-floating-frame")!.props.style);
+      expect(stage()).toMatchObject({ left: 740, width: 460 });
+      expect(frame()).toMatchObject({ left: 20, width: 422 });
+      nativeSidebar.current = { left: 680, right: 1200 };
+      nativeViewport.current = { left: 694, width: 502, top: 225 };
+      await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
+      expect(stage()).toMatchObject({ left: 680, width: 520 });
+      expect(frame()).toMatchObject({ left: 22, width: 486 });
+      nativeSidebar.current = null;
+      await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
+      expect(stage()).toMatchObject({ left: 694, width: 502 });
+      expect(frame()).toMatchObject({ left: 8, width: 486 });
+    } finally {
+      nativeSidebar.current = null;
+      nativeViewport.current = null;
     }
   });
 

@@ -17,6 +17,7 @@ export function FloatingPanel(props: FormPanelProps) {
   const { onOutside, ...panel } = props;
   const { stage, insets, inSidebar } = props;
   const width = floatingWidth(stage.width, stage.gutter, inSidebar ? Number.POSITIVE_INFINITY : undefined);
+  const offset = Platform.OS === "web" ? 0 : stage.scrimFrame?.left ?? 0;
   const baseBottom = inSidebar ? 0 : floatingBottom(insets);
   const bottom = inSidebar || stage.viewportBottom === undefined ? baseBottom
     : Math.max(baseBottom, Math.ceil(stage.height - stage.viewportBottom) + baseBottom);
@@ -30,7 +31,7 @@ export function FloatingPanel(props: FormPanelProps) {
       {...panel}
       form="floating"
       testID="details-floating"
-      frame={{ left: Math.round((stage.width - width) / 2), width, bottom }}
+      frame={{ left: Math.round((stage.width - width) / 2) - offset, width, bottom }}
       corners="all"
       bottomPad={0}
       available={available}

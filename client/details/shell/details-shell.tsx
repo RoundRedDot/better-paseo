@@ -223,7 +223,9 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   // A docked panel reaches the sidebar surface beyond the inset chat viewport.
   const window = useWindowDimensions();
   const surface = layout.stage.scrimFrame;
-  const rightBleed = form === "side" && surface
+  // Native hit testing clips the dismiss target to its parent, so widen the stage itself.
+  const sidebarStage = Platform.OS !== "web" && form === "floating" ? surface : undefined;
+  const rightBleed = form === "side" && layout.sidebarChat && surface
     ? Math.max(0, Math.min(window.width - layout.left, surface.left + surface.width) - layout.stage.width)
     : 0;
   const timelineSpace = useRef<ReturnType<typeof bindTimelineSpace> | null>(null);
@@ -544,7 +546,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   // pane so the panel never draws over a split pane beside it.
   const stage = (
     <Animated.View testID="details-stage" pointerEvents="box-none" style={[StyleSheet.absoluteFill,
-      { left: phoneDrawer ? 0 : layout.left, width: panelStage.width + rightBleed, opacity: formFade },
+      { left: phoneDrawer ? 0 : layout.left + (sidebarStage?.left ?? 0), width: sidebarStage?.width ?? panelStage.width + rightBleed, opacity: formFade },
       layout.boardTop !== undefined && { top: layout.boardTop, height: panelStage.height, bottom: undefined },
       form === "side" ? styles.clip : null] as never}>
       {frame}

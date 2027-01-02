@@ -29,23 +29,31 @@ export interface DetailsLayout {
 /** The host's native timeline viewport, outside the row's padding and max width. */
 function nativeTimelineViewport(probe: View | null | undefined) {
   let timeline: DOMRect | undefined;
+  let sidebar: DOMRect | undefined;
   for (let parent = probe?.parentElement; parent; parent = parent.parentElement) {
     if (!timeline && parent.id === "agent-chat-scroll-native-virtualized") {
       timeline = parent.getBoundingClientRect();
+    }
+    if (parent.id === "tasks-board-sidebar") {
+      sidebar = parent.getBoundingClientRect();
+      break;
     }
     // The embedded chat is inset inside the sheet. Its list only sets the expansion limit.
     if (parent.id === "tasks-board-sheet-clip") {
       const clip = parent.getBoundingClientRect();
       return {
-        left: clip.left - TABLET_SHEET.sideGap,
-        right: clip.right + TABLET_SHEET.sideGap,
-        top: (timeline?.top ?? clip.top) - clip.top,
-        boardTop: clip.top,
-        boardHeight: clip.bottom + TABLET_SHEET.bottomGap - clip.top,
+        sidebar,
+        viewport: {
+          left: clip.left - TABLET_SHEET.sideGap,
+          right: clip.right + TABLET_SHEET.sideGap,
+          top: (timeline?.top ?? clip.top) - clip.top,
+          boardTop: clip.top,
+          boardHeight: clip.bottom + TABLET_SHEET.bottomGap - clip.top,
+        },
       };
     }
   }
-  return timeline && { left: timeline.left, right: timeline.right, top: timeline.top, boardTop: undefined, boardHeight: undefined };
+  return { sidebar, viewport: timeline && { left: timeline.left, right: timeline.right, top: timeline.top, boardTop: undefined, boardHeight: undefined } };
 }
 
 export function useDetailsLayout(pointer: boolean, host: HostList | null, reserveTimeline = false, probe?: React.RefObject<View | null>): DetailsLayout {
@@ -60,7 +68,7 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
     if (Platform.OS !== "web" && width < DETAILS_BREAKPOINTS.drawerLeave) return;
     const node = probe?.current;
     const native = Platform.OS !== "web" ? nativeTimelineViewport(node) : null;
-    const viewport = !host || native?.boardTop !== undefined ? native : null;
+    const viewport = !host || native?.viewport?.boardTop !== undefined ? native?.viewport : null;
     const read = viewport ? Promise.resolve(viewport) : host ? host.viewport() : Platform.OS !== "web" && node
       ? new Promise<{ left: number; right: number }>((resolve) => {
         node.measureInWindow((x, _y, paneWidth) => resolve({ left: x, right: x + paneWidth }));
@@ -77,7 +85,7 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
       const sidebarChat = !!sidebar;
       // The sidebar's own surface, padding included: its popup scrim covers all of it.
       const sidebarSurface = sidebar ? sidebar.closest?.(SIDEBAR_SURFACE_SELECTOR) ?? sidebar : null;
-      const sidebarBox = Platform.OS === "web" ? sidebarSurface?.getBoundingClientRect?.() : null;
+      const sidebarBox = sidebarSurface?.getBoundingClientRect?.();
       // A nested scroller can be narrower than the conversation that owns the panel.
       const chat = sidebar && preview ? preview.getBoundingClientRect() : null;
       const left = Math.max(0, chat?.left ?? (viewport ? box.left : Math.ceil(box.left)));
@@ -91,7 +99,9 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
       const content = !host && !viewport;
       // Cover the preview header too so Back dismisses the panel before leaving the chat.
       const scrimTop = Platform.OS === "web" && "top" in box ? sidebarBox?.top ?? box.top : undefined;
-      const scrimFrame = sidebarBox && typeof sidebarBox.left === "number" && typeof sidebarBox.top === "number"
+      const scrimFrame = native?.sidebar
+        ? { left: native.sidebar.left - left, top: 0, width: native.sidebar.right - native.sidebar.left, height }
+        : sidebarBox && typeof sidebarBox.left === "number" && typeof sidebarBox.top === "number"
         && typeof sidebarBox.width === "number" && typeof sidebarBox.height === "number"
         ? { left: sidebarBox.left - left, top: sidebarBox.top, width: sidebarBox.width, height: sidebarBox.height }
         : undefined;
@@ -110,7 +120,7 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
         && current.bounds.scrimFrame?.width === scrimFrame?.width && current.bounds.scrimFrame?.height === scrimFrame?.height
         ? current : { bounds: { left, right, boardTop, boardHeight, sidebarChat, contentRight, canReserveTimeline, content, viewportTop, viewportBottom, scrimTop, scrimFrame }, ready: true });
     });
-  }, [host, probe, width, pointer]);
+  }, [host, probe, width, height, pointer]);
   useEffect(measure, [measure, height]);
   useEffect(() => host?.observeResize?.(measure), [host, measure]);
   useEffect(() => {
