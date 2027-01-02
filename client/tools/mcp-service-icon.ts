@@ -1,3 +1,4 @@
+import { codexApp } from "./mcp-identity";
 import { cachedLookup } from "./lookup-cache";
 
 /**
@@ -118,5 +119,5 @@ const lookup = cachedLookup((key: string): string | undefined => {
 
 /** The icon for an MCP call, by its server and tool, or undefined for a server it does not know. */
 export function mcpServiceIcon(server: string, tool = ""): string | undefined {
-  return lookup(`${server}\n${tool}`);
+  return codexApp(server, tool)?.icon ?? lookup(`${server}\n${tool}`);
 }

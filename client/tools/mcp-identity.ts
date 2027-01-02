@@ -13,3 +13,15 @@ export function mcpLabel(item: object): string | undefined {
   const name = mcpIdentity(item);
   return name && `${name.server} / ${name.tool}`;
 }
+
+const CODEX_APPS = [
+  { prefix: "github_", name: "GitHub", icon: "brand:GitHub" },
+  { prefix: "gmail_", name: "Gmail", icon: "brand:gmail" },
+  { prefix: "google_calendar_", name: "Google Calendar", icon: "brand:google-calendar" },
+] as const;
+
+/** Only the display layer splits this shared server into apps. */
+export function codexApp(server: string, tool: string) {
+  if (server !== "codex_apps") return undefined;
+  return CODEX_APPS.find(({ prefix }) => tool.startsWith(prefix) && tool.length > prefix.length);
+}

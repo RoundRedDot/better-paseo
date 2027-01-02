@@ -8,6 +8,12 @@ import { getLoadedLocalePack } from "./loader";
 import { formatTemplate } from "../../shared/i18n";
 
 const ZH: Readonly<Record<string, string>> = {
+  "GitHub · Comment on PR": "GitHub · 评论 PR",
+  "GitHub · View diff": "GitHub · 查看差异",
+  "GitHub · View PR": "GitHub · 查看 PR",
+  "Gmail · Search mail": "Gmail · 搜索邮件",
+  "Gmail · Search message IDs": "Gmail · 搜索邮件 ID",
+  "Google Calendar · Search events": "Google Calendar · 搜索日程",
   "Background job": "后台任务",
   Info: "信息", Warning: "警告", Error: "错误", Fatal: "严重错误",
   "Compacting context": "正在压缩上下文",

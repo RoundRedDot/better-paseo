@@ -14,6 +14,7 @@
  *
  * Pure and table-tested (`test/unit/tool-summarize.test.ts`).
  */
+import { codexApp } from "./mcp-identity";
 import { parseWebLink } from "./web-link";
 import { stripAnsi } from "../copy/content";
 import type { ToolCallView } from "./classify";
@@ -271,6 +272,16 @@ export function keyArgument(input: unknown): string | undefined {
 
 /* ---------------------------------------------------------------- summary */
 
+const APP_ACTIONS = new Map([
+  ["github_add_comment_to_issue", "Comment on PR"],
+  ["github_get_pr_diff", "View diff"],
+  ["github_get_pr_info", "View PR"],
+  ["gmail_search_emails", "Search mail"],
+  ["gmail_search_email_ids", "Search message IDs"],
+  ["google_calendar_search_events", "Search events"],
+  ["google_calendar_search", "Search events"],
+]);
+
 function capitalize(text: string): string {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
@@ -406,6 +417,20 @@ function summarizeKind(view: ToolCallView): ToolSummary {
       const server = view.mcp?.server ?? "mcp";
       const tool = view.mcp?.tool ?? view.title;
       pushDuration(meta, view);
+      const app = codexApp(server, tool);
+      if (app && view.mcp) {
+        const args = view.mcp.arguments;
+        const action = APP_ACTIONS.get(tool) ?? capitalize(tool.slice(app.prefix.length).replace(/_/g, " "));
+        let target: string | undefined;
+        if (app.name === "GitHub") {
+          const repo = typeof args.repo_full_name === "string" ? args.repo_full_name : "";
+          const number = args.pr_number ?? args.issue_number;
+          target = typeof number === "number" ? `${repo}#${number}` : repo;
+        } else if (typeof args.query === "string") {
+          target = firstLine(args.query);
+        }
+        return { verb: clip(`${app.name} · ${action}`, VERB_MAX)!, target: clip(target, TARGET_MAX), meta, tone, translateVerb: true };
+      }
       return {
         verb: clip(`${server} / ${tool}`, VERB_MAX) ?? server,
         target: clip(keyArgument(view.mcp?.arguments ?? view.input), TARGET_MAX),

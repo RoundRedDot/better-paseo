@@ -57,6 +57,7 @@ import { ToolbarButton, ToolbarCopyButton, ToolbarGroup, TooltipAlignContext, To
 import { readMcpName, stringifyValue, type ToolCallView, type ToolKind } from "../tools/classify";
 import { summarizeToolCall, summarizeToolGroup } from "../tools/group";
 import { toolHasDetail } from "../tools/detail";
+import { codexApp } from "../tools/mcp-identity";
 import { mcpServiceIcon } from "../tools/mcp-service-icon";
 import { commandIcon } from "../tools/command-icon";
 import { BlockPlacementContext, DetailsShellContext, type CopyItem } from "../details/contracts";
@@ -972,7 +973,7 @@ function ToolPreviewActions({ call, resolvePath, tokens, title, pager, toggle, t
   return (
     <HoverPreviewHeader tokens={tokens} streaming={streaming} icon={meta ? "Image" : <RowIcon
       name={agent?.icon ?? toolCallIconName(call)} color={agentColor ?? tokens.foregroundMuted} />}
-      iconLabel={title ?? agentLabel ?? (call.tool === "activity" ? toolbarLabel(summary.verb, language) : summary.verb)}
+      iconLabel={title ?? agentLabel ?? (call.tool === "activity" || summary.translateVerb ? toolbarLabel(summary.verb, language) : summary.verb)}
       left={pager} center={meta} fitControls={fitControls}
       translate={group ? <InlineTranslateButtonWithTokens state={group} tokens={tokens} timeline
         testID={call.paseo?.createAgent ? "create-agent-prompt-translate" : "detail-translate"} /> : translate}>
@@ -1302,6 +1303,9 @@ function ToolBodyInner({ data, tokens: given, compact, imageFile, revealFile, di
 
       {data.tool === "mcp" && data.mcp && (
         <View style={styles.section}>
+          {codexApp(data.mcp.server, data.mcp.tool) && (
+            <SelectableText style={styles.plainText}>{data.mcp.server} / {data.mcp.tool}</SelectableText>
+          )}
           {data.mcp.transport ? <Text style={styles.sectionTitle}>{data.mcp.transport}</Text> : null}
           {/* No arguments reported (Antigravity sends none): no empty `{}` block. */}
           {Object.keys(data.mcp.arguments ?? {}).length > 0 ? <>

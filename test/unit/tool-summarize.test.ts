@@ -1,3 +1,5 @@
+import { toolbarLabel } from "../../client/i18n/toolbar-strings";
+import { mcpServiceIcon } from "../../client/tools/mcp-service-icon";
 import { describe, expect, it } from "vitest";
 import { classifyTool, type ToolCallPayload } from "../../client/tools/classify";
 import {
@@ -348,5 +350,35 @@ describe("summary helpers", () => {
   it("reads a URL's host", () => {
     expect(hostOf("https://a:b@github.com:8443/x")).toBe("github.com:8443");
     expect(hostOf("not a url")).toBe("not a url");
+  });
+});
+
+describe("Codex app calls", () => {
+  it.each([
+    ["github_get_pr_diff", "GitHub · View diff", "acme/web#128", "brand:GitHub"],
+    ["gmail_search_emails", "Gmail · Search mail", "release", "brand:gmail"],
+    ["google_calendar_search_events", "Google Calendar · Search events", "release", "brand:google-calendar"],
+    ["orbit_lookup", "codex_apps / orbit_lookup", "release", undefined],
+  ] as const)("renders %s without changing its identity", (tool, verb, target, icon) => {
+    const input = { repo_full_name: "acme/web", pr_number: 128, query: "release" };
+    const view = classifyTool(call(`codex_apps.${tool}`, { type: "unknown", input, output: { content: [] } }));
+    expect(view.mcp).toMatchObject({ server: "codex_apps", tool, arguments: input });
+    expect(mcpServiceIcon(view.mcp!.server, view.mcp!.tool)).toBe(icon);
+    expect(summarizeTool(view)).toMatchObject({ verb, target });
+  });
+
+  it("keeps comment text out of a failed PR header even without a target", () => {
+    const view = classifyTool(call("mcp__codex_apps__github_add_comment_to_issue",
+      { type: "unknown", input: { comment: "Only in details" } }, { status: "failed" }));
+    const summary = summarizeTool(view);
+    expect(summary).toMatchObject({ tone: "danger", target: undefined, translateVerb: true });
+    expect(toolbarLabel(summary.verb, "zh")).toBe("GitHub · 评论 PR");
+  });
+
+  it("uses structured identity while running and leaves standalone servers alone", () => {
+    const detail = { type: "unknown", input: { query: "release" } };
+    const mcp = { server: "codex_apps", tool: "gmail_search_emails" };
+    expect(summarizeTool(classifyTool(call("search", detail, { status: "running", mcp }))).verb).toBe("Gmail · Search mail");
+    expect(summarizeTool(classifyTool(call("mcp__github__get_pr_diff", detail))).verb).toBe("github / get_pr_diff");
   });
 });
