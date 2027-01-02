@@ -1,6 +1,6 @@
 const toast = vi.hoisted(() => ({ error: () => {} }));
 import React from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import type { LiveReasoningPayload, LiveToolCallPayload } from "../../client/live-renderers";
 
@@ -45,6 +45,7 @@ const { default: TestRenderer, act } = await import("react-test-renderer");
 const { StyleSheet } = await import("./helpers/rn-mock");
 const { LiveReasoningRenderer, LiveToolCallRenderer } = await import("../../client/live-renderers");
 const { registerTimelineEntry } = await import("../../client/timeline-order");
+const { noteRowGap, resetHostRowGap } = await import("../../client/host-row-gap");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function tool(callId: string, at: number, status = "running") {
@@ -205,7 +206,12 @@ describe("tool row spacing in replayed history", () => {
   });
 });
 
-describe("merged row spacing", () => {
+describe("merged row spacing on a host with 16pt gaps", () => {
+  beforeEach(() => {
+    noteRowGap(16);
+    return resetHostRowGap;
+  });
+
   function edit(callId: string, at: number) {
     const props: PluginTimelineItemProps<LiveToolCallPayload> = {
       agentId: "tool-spacing-agent",

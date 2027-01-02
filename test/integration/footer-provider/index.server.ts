@@ -8,6 +8,7 @@
  * - `reply:<words>`  an assistant reply, `_` for spaces
  * - `boundary:<words>`  a reply prefixed with the Markdown rule Codex inserts
  * - `read:<path>`    a successful read, which the standard level folds away
+ * - `patch:<path>`   a successful single-file patch that stays on the timeline
  * - `cmd`            a successful command, which the standard level folds away
  * - `runcmd:<ms>`    a command that runs that long, then succeeds, so a
  *                    test can look at the chat mid-turn (`chat-footer-work.test.ts`)
@@ -121,6 +122,9 @@ async function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>,
       emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "think", status: "completed", error: null,
         detail: { type: "plain_text", label, icon: "brain", text: step === "createplan" ? "# Plan\n\n- [ ] step" : "thought" },
         metadata: { title: label, kind: "think" } } });
+    } else if (step.startsWith("patch:")) {
+      emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "apply_patch", status: "completed", error: null,
+        detail: { type: "edit", filePath: step.slice(6), unifiedDiff: "@@ -1 +1 @@\n-old\n+new" } } });
     } else if (step.startsWith("failedit:")) {
       emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "edit", status: "failed", error: "anchor mismatch",
         detail: { type: "edit", filePath: step.slice(9) } } });

@@ -711,15 +711,13 @@ export function viewCentre(view: unknown): number | null {
 /**
  * Measures the space between this agent's rows until the host's row gap is
  * known (`host-row-gap.ts`). Rows are paired as drawn, one under the other in
- * the same column, so a chat in two panes pairs each pane's rows, and a
- * member a merged row draws (no height) pairs with nothing.
+ * the same column, so a chat in two panes pairs each pane's rows. A merged
+ * header can measure its first empty member before reclaiming member gaps.
  *
  * Two rows of one call say nothing about the host: a copy the host appended
  * is drawn until the next regroup hides it, and its row may already take
  * back the gap of an earlier copy, so the pair can touch on a spacing host.
- * Read as a stacking host, every row in the app lost its take-back. A row
- * taking back its copies' gaps, or its merged members' gaps, is skipped for
- * the same reason: it takes back gaps it counts, not gaps it measured.
+ * Read as a stacking host, every row in the app lost its take-back.
  */
 interface DomProbeNode {
   closest?(selector: string): DomProbeNode | null;
@@ -773,7 +771,20 @@ export function probeRowGap(agentId: string): void {
       continue;
     }
     const box = measureEntry(entry);
-    if (box !== null && box.height > 0) placed.push({ entry, box });
+    if (!box) continue;
+    if (box.height > 0) {
+      placed.push({ entry, box });
+      continue;
+    }
+    if (!entry.tool) continue;
+    const slot = toolSlots(timeline).get(entry);
+    if (slot?.index !== 1 || slot.run.members[1] !== entry) continue;
+    const head = slot.run.members[0]!;
+    if (!head.stacked || head.copiesBelow) continue;
+    const header = measureEntry(head);
+    if (!header || header.height <= 0 || Math.abs(header.left - box.left) > 1 || Math.abs(header.width - box.width) > 1) continue;
+    noteRowGap(box.top - (header.top + header.height));
+    if (hostStacksRows() !== null) return;
   }
   if (placed.length < 2) return;
   placed.sort((a, b) => a.box.left - b.box.left || a.box.width - b.box.width || a.box.top - b.box.top);
@@ -1499,8 +1510,9 @@ function renderedRowBelow(
   onVerified?: (entry: Entry) => void,
 ): boolean {
   const matches = (entry: Entry) => (useStacked ? entry.stacked : entry.row);
+  // Expanded turns indent their tools but leave the closing reply full-width.
   const inColumn = (box: ViewBox | null | undefined): box is ViewBox =>
-    box != null && box.height > 0 && Math.abs(box.left - anchor.left) <= 1 && Math.abs(box.width - anchor.width) <= 1;
+    box != null && box.height > 0 && sharesColumn(box, anchor);
   const first = lowerBound(ordered.length, (i) => compare(ordered[i]!, expected) >= 0);
   let foundAbove = false;
   for (let i = first; i < ordered.length && compare(ordered[i]!, expected) === 0; i++) {

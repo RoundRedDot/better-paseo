@@ -63,7 +63,7 @@ vi.mock("../../client/timeline-order", () => ({
   useChecklistBelow: () => ({ anythingBelow: false, rowBelow: false, boundaryBelow: false }),
   useTimelineToolGroup: () => ({ group: null, anythingBelow: false, rowBelow: false, copiesBelow: 0, copiesBelowHeight: 0 }),
 }));
-vi.mock("../../client/host-row-gap", () => ({ useHostStacksRows: () => false }));
+vi.mock("../../client/host-row-gap", () => ({ useHostStacksRows: () => false, useHostRowGapKnown: () => true }));
 vi.mock("../../client/ui/path-text", async () => {
   const ReactModule = await import("react");
   return { PathContext: ReactModule.createContext(null), usePathContextValue: () => ({ roots: [], cwd: null, mode: "relative" }), useAgentPathContext: () => ({ roots: [], cwd: null, mode: "relative" }) };

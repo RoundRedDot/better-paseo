@@ -22,13 +22,13 @@ describe("the item after a reply", () => {
     for (const done of forget) done();
   });
 
-  it("uses the rendered neighbour when a failed call above the reply has a later timestamp", () => {
+  it.each([0, 21])("uses the rendered neighbour when a later-stamped call sits above the reply (inset %ipt)", (inset) => {
     const reply = nextAt();
     const failed = nextAt();
     const next = nextAt();
-    const box = (top: number, left = 0) => () => ({ top, left, width: 400, height: 20 });
+    const box = (top: number, left = 0, width = 400) => () => ({ top, left, width, height: 20 });
     const forget = [
-      registerTimelineEntry(AGENT, failed, "tool", "failed", box(0)),
+      registerTimelineEntry(AGENT, failed, "tool", "failed", box(0, inset, 400 - inset)),
       registerTimelineEntry(AGENT, reply, "reply", "reply", box(36)),
       registerTimelineEntry(AGENT, next, "reply", "next", box(72)),
       registerTimelineEntry(AGENT, failed, "tool", "failed", box(60, 500)),

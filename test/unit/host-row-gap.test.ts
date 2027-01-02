@@ -202,6 +202,28 @@ describe("the host's gap between rows", () => {
     await act(async () => { renderer.unmount(); forget(); });
   });
 
+  it.each([0, 16])("measures a merged edit's empty slot before reclaiming its %ipt host gap", async (gap) => {
+    resetHostRowGap();
+    const forget = registerTimelineEntry(AGENT, 4802, "reply");
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    let created = 0;
+    const createNodeMock = () => {
+      const first = created++ === 0;
+      return { getBoundingClientRect: () => ({
+        left: 0, width: 600, top: first ? 100 : 140 - 12 + gap, height: first ? 40 : 0,
+      }) };
+    };
+    try {
+      await act(async () => { renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+        tool("patch-1", 4800, "guide.md"), tool("patch-2", 4801, "guide.md")), { createNodeMock }); });
+      expect(margins(renderer)).toEqual([-12 - gap, undefined]);
+      expect(hostStacksRows()).toBe(gap === 0);
+    } finally {
+      await act(async () => { renderer?.unmount(); forget(); });
+      resetHostRowGap();
+    }
+  });
+
   it("decides nothing from the row under a merged row, which takes back gaps it counts", async () => {
     // The merged row takes back its member's gap whether or not that member
     // is drawn under it in this pane; a pane without it shows the next row
@@ -218,6 +240,7 @@ describe("the host's gap between rows", () => {
       tool("counted-1", 5500, "/tmp/counted.ts"), tool("counted-2", 5501, "/tmp/counted.ts"), tool("counted-after", 5502)),
     { createNodeMock }); });
     expect(hostStacksRows()).toBeNull();
+    expect(margins(renderer)).toEqual([-12, undefined, undefined]);
     await act(async () => renderer.unmount());
   });
 

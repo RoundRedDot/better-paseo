@@ -210,6 +210,37 @@ describe.skipIf(!runnable)("todo updates among folded rows, in the real web clie
     expect(gap).toEqual({ text: "Tasks", gap: 12 });
   });
 
+  it("leaves 4pt after a merged patch on first load without another pair of tool rows", async () => {
+    const agent = await connection.api.agents.create({
+      config: { provider: `${PROVIDER}/footer` },
+      cwd: path.join(daemon.home, "work"),
+      title: "merged patches",
+      prompt: "reply:before-patch wait:20 patch:guide.md wait:20 patch:guide.md wait:20 reply:after-patch",
+    });
+    await settle(agent.id);
+    // A new context starts with no session-wide row gap measurement.
+    const { page: fresh, serverId, errors: patchErrors } = await connectPage(browser, web.url, daemon.host);
+    try {
+      await fresh.evaluate(() => {
+        const settings = JSON.parse(localStorage.getItem("@paseo:app-settings") ?? "{}");
+        localStorage.setItem("@paseo:app-settings", JSON.stringify({ ...settings, chatDisplay: "full" }));
+      });
+      await fresh.goto(`${web.url}/h/${serverId}/agent/${agent.id}`);
+      const allow = fresh.getByText("Allow", { exact: true });
+      await allow.or(fresh.locator('[data-testid="footer-toolbar"]')).first().waitFor();
+      if (await allow.isVisible()) await allow.click();
+      await fresh.getByText("after-patch", { exact: true }).waitFor();
+      await expect.poll(async () => {
+        const rows = await rowsBetween(fresh, "before-patch", "after-patch");
+        return rows.length === 3 && rows[1]!.text.includes("guide.md")
+          ? Math.round(rows[2]!.top - rows[1]!.bottom) : rows.map((row) => row.text);
+      }).toBe(4);
+      expect(patchErrors.filter((error) => !/favicon|Failed to load resource/.test(error))).toEqual([]);
+    } finally {
+      await fresh.context().close();
+    }
+  }, 90_000);
+
   it("raises no page errors", () => {
     expect(errors.filter((error) => !/favicon|Failed to load resource/.test(error))).toEqual([]);
     expect(checklistOnlyErrors.filter((error) => !/favicon|Failed to load resource/.test(error))).toEqual([]);

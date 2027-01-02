@@ -211,7 +211,10 @@ describe("live tool groups", () => {
     await act(async () => renderer.unmount());
   });
 
-  it("compensates a merged row when a different operation follows in the same millisecond", async () => {
+  it("compensates a merged row when a different operation follows in the same millisecond", async ({ onTestFinished }) => {
+    const gap = await import("../../client/host-row-gap");
+    gap.noteRowGap(16);
+    onTestFinished(gap.resetHostRowGap);
     // Calls in one millisecond are ordered by where they are drawn: here, the
     // order their views are created.
     let created = 0;

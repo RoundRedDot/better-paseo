@@ -58,7 +58,7 @@ import { SystemCard } from "./components/system-card";
 import { parseSystemEnvelope } from "./system-envelope";
 import { textItemTailKey, useIsTimelineTail, useNoteTimelineItem, useTextItemTailKey, useTimelineTailAt } from "./timeline-tail";
 import { useChecklistBelow, useHasEntryAfter, useHiddenQuestion, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, viewBox } from "./timeline-order";
-import { useHostStacksRows } from "./host-row-gap";
+import { useHostRowGapKnown, useHostStacksRows } from "./host-row-gap";
 import { BlockPlacementContext, type BlockKind } from "./details/contracts";
 import { DetailsHostSlot } from "./details/shell/details-host-slot";
 import type { TaskListData, TaskItemData, NoticeCalloutData } from "../shared/contracts";
@@ -237,14 +237,16 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
     timestamp.getTime(), stackedByHost,
   );
   const groupFailed = group?.some((call) => call.status === "failed") ?? false;
-  // A merged row's other members draw nothing, each leaving the host's gap
-  // right under this row (none on a stacking host); the row takes those back.
+  // Keep the first empty member measurable until the host gap is known.
+  // Taking 16pt from a stacked member pulls the next reply into this row.
+  const gapKnown = useHostRowGapKnown();
+  const spacedMembers = !stackedByHost || (gapKnown && !hostStacks);
+  const membersBelow = spacedMembers && group !== null ? group.length - 1 : 0;
   // Members arrive after the row mounts, when a layout handler added then
   // never fires (React Native Web observes only from mount; native reports
   // only changes), and one on every row costs the web a forced layout each
   // time the list resizes. So a merged row measures itself after each of its
   // renders (opening, closing, a new member), before the frame is drawn.
-  const membersBelow = hostStacks || group === null ? 0 : group.length - 1;
   const [rowHeight, setRowHeight] = useState(0);
 
   // The daemon side owns the shell, so revealing a file is one RPC. Paths
