@@ -210,6 +210,25 @@ it("orders a settled and a still-running call in the same millisecond by their v
   }
 });
 
+it.each([
+  { upper: 20, lower: 10, gap: 0 },
+  { upper: 10, lower: 40, gap: -12 },
+])("uses the drawn neighbour when a command completes out of order ($upper, $lower)", async ({ upper, lower, gap }) => {
+  const agent = `command-order-${upper}`;
+  const box = (top: number): ViewBox => ({ left: 0, top, width: 500, height: 26 });
+  const forget = registerTimelineEntry(agent, 30, "reply", "reply:after", () => box(100 + 52 + gap + 16));
+  const { snapshots, unmount } = await mountTools(agent, [
+    { key: "upper", callId: "upper", settled: true, at: upper, box: box(100) },
+    { key: "lower", callId: "lower", settled: true, at: lower, box: box(126 + gap) },
+  ]);
+  try {
+    expect(snapshots.get("upper")).toMatchObject({ anythingBelow: true, rowBelow: true });
+    expect(snapshots.get("lower")).toMatchObject({ anythingBelow: true, rowBelow: false });
+  } finally {
+    await act(async () => { unmount(); forget(); });
+  }
+});
+
 it("reads timestamps linearly after sorting many standalone runs", async () => {
   const count = 128;
   let reads = 0;

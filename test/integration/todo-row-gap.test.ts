@@ -97,6 +97,7 @@ describe.skipIf(!runnable)("todo updates among folded rows, in the real web clie
       "todo:old wait:20 reply:earlier",
       "sentprompt ask wait:20 todo:0 wait:20 read:a.rs read:b.rs wait:20 todo:1 wait:20 read:c.rs wait:20 todo:2 wait:20 read:d.rs wait:20 todo:3 wait:20 failcmd reply:finished",
       "todo:1 wait:20 boundary:after-todo",
+      "reply:before-inversion wait:20 parallelpatch wait:20 reply:after-inversion",
     ];
     const agent = await connection.api.agents.create({ config: { provider: `${PROVIDER}/footer` }, cwd, title: "todo rows", prompt: prompts[0]! });
     await settle(agent.id);
@@ -181,6 +182,15 @@ describe.skipIf(!runnable)("todo updates among folded rows, in the real web clie
     // Since 0.23 projected work items stay in Paseo's native tool sequence.
     const workGap = atLeast(webHostVersion(), [0, 23, 0]) ? 0 : 4;
     expect(pairs.map((pair) => pair.gap), JSON.stringify(pairs)).toEqual([workGap, workGap, workGap, workGap, workGap, 4]);
+  });
+
+  it("keeps consecutive tools flush when the first one finishes last", async () => {
+    const rows = await rowsBetween(page, "before-inversion", "after-inversion");
+    expect(rows).toHaveLength(4);
+    expect(rows[1]!.text).toContain("slow.md");
+    expect(rows[2]!.text).toContain("quick.md");
+    const gaps = rows.slice(2).map((row, index) => Math.round(row.top - rows[index + 1]!.bottom));
+    expect(gaps).toEqual([atLeast(webHostVersion(), [0, 23, 0]) ? 0 : 4, 4]);
   });
 
   it("stacks checklist-only standard turns without -12pt overlap when no tool pair precedes them", async () => {

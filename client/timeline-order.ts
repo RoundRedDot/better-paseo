@@ -859,6 +859,7 @@ function sharesColumn(a: ViewBox, b: ViewBox): boolean {
 function toolNeighbours(agentId: string, ordered: readonly Entry[], measured: Map<Entry, ViewBox | null>) {
   const rowBelow = rowsBelow(ordered);
   const beforeBoundary = new Set<Entry>();
+  const beforeReply = new Set<Entry>();
   // The virtual window may end just before a settled row or a Codex rule.
   // Keep its gap when that neighbour unmounts, as nextEntryIsRow does for prose.
   const last = ordered[ordered.length - 1];
@@ -872,9 +873,9 @@ function toolNeighbours(agentId: string, ordered: readonly Entry[], measured: Ma
   for (let index = 0; index < ordered.length; index++) {
     const entry = ordered[index]!;
     if ((entry.tool || entry.checklist) && ordered[index + 1]?.replyBoundary) beforeBoundary.add(entry);
-    // Timestamps cannot order two calls in the same millisecond. Only measure
-    // the tied entries unless a boundary already needs the full column.
-    if (!boundaries && ordered[index - 1]?.at !== entry.at && ordered[index + 1]?.at !== entry.at) continue;
+    // Reuse the boxes collected for out-of-order completions. Only ties and
+    // reply boundaries need measurements of their own.
+    if (!boundaries && !measured.has(entry) && ordered[index - 1]?.at !== entry.at && ordered[index + 1]?.at !== entry.at) continue;
     const box = measureEntry(entry, measured);
     if (box && box.height > 0) placed.push({ entry, box, index });
   }
@@ -894,16 +895,18 @@ function toolNeighbours(agentId: string, ordered: readonly Entry[], measured: Ma
         else if (entry.replyBoundary) beforeBoundary.add(above.entry);
         else {
           beforeBoundary.delete(above.entry);
-          // A timestamp tie alone does not prove adjacency across folded turns.
-          const gap = box.top - above.box.top - above.box.height;
-          if (entry.stacked && above.entry.at === entry.at && classifyRowGap(gap) === true) rowBelow[above.index] = true;
+          // Completion stamps can put a reply between two flush commands.
+          // Only trust distances the host actually uses for adjacent items.
+          const stacked = classifyRowGap(box.top - above.box.top - above.box.height);
+          if (entry.stacked && stacked === true) rowBelow[above.index] = true;
+          if (entry.order === KIND_ORDER.reply && stacked === false) beforeReply.add(above.entry);
         }
       }
       size = kept;
     }
     if (entry.tool || entry.checklist) waiting[size++] = row;
   }
-  return { rowBelow, beforeBoundary };
+  return { rowBelow, beforeBoundary, beforeReply };
 }
 
 interface TieCounts {
@@ -967,10 +970,6 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
   });
   const groups = groupAdjacentTools(unique);
   const slots = new Map<Entry, ToolSlot>();
-  const { rowBelow, beforeBoundary } = toolNeighbours(timeline.agentId, ordered, measuredBoxes);
-  ordered.forEach((entry, index) => {
-    if (entry.checklist) entry.checklistBelow = { rowBelow: rowBelow[index]!, boundaryBelow: beforeBoundary.has(entry) };
-  });
   // Every earlier timestamp has something below it. Count possible ties only at the newest one.
   const newestAt = ordered[ordered.length - 1]?.at;
   const callTies: TieCounts = { total: 0, byKey: new Map(), lastWithoutKey: -1 };
@@ -1038,6 +1037,7 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
     geometry = { boxes, unmeasuredMaxAt, columnLowest };
     return geometry;
   };
+  const runEnds = new Map<ToolRun, number>();
   let lowestKey: string | null | undefined;
   let run: ToolRun | null = null;
   const close = () => {
@@ -1049,6 +1049,7 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
       last = Math.max(last, position.get(member)!);
       for (const copy of copies.get(member) ?? []) last = Math.max(last, position.get(copy)!);
     }
+    runEnds.set(run, last);
     const lowest = ordered[last]!;
     const own = new Set<string>();
     for (const member of run.members) {
@@ -1104,8 +1105,6 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
         run.anythingBelow = false;
       }
     }
-    run.rowBelow = rowBelow[last]!;
-    run.boundaryBelow = run.members.some((entry) => beforeBoundary.has(entry));
     const head = run.members[0]!;
     const previous = timeline.slots.get(head)?.run.calls;
     if (previous && previous.length === run.calls.length && run.calls.every((call, index) => call === previous[index])) {
@@ -1127,6 +1126,16 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
   for (const [first, list] of copies) {
     const slot = slots.get(first);
     if (slot) for (const copy of list) slots.set(copy, slot);
+  }
+  const { rowBelow, beforeBoundary, beforeReply } = toolNeighbours(timeline.agentId, ordered, measuredBoxes);
+  ordered.forEach((entry, index) => {
+    if (entry.checklist) entry.checklistBelow = { rowBelow: rowBelow[index]!, boundaryBelow: beforeBoundary.has(entry) };
+  });
+  for (const [group, last] of runEnds) {
+    const replyBelow = group.viewers.some((entry) => beforeReply.has(entry));
+    group.anythingBelow ||= replyBelow;
+    group.rowBelow = !replyBelow && rowBelow[last]!;
+    group.boundaryBelow = group.members.some((entry) => beforeBoundary.has(entry));
   }
   timeline.slots = slots;
   timeline.stale = false;
