@@ -98,6 +98,7 @@ describe("long reply history rows", () => {
     expect(assistantRows(text, "complete")).toHaveLength(1);
     const output = `${longReply}:codex-file-citation{path="/repo/out.pdf" purpose="output"}\n`;
     expect(assistantRows(output, "complete")).toHaveLength(1);
+    expect(assistantRows(longReply + '\uE200genui\uE202{"list_automations":{}}\uE201\n', "complete")).toHaveLength(1);
     for (const nested of [
       "- ::browser-complete{title=\"Done\"}\n", "> ::browser-complete{title=\"Done\"}\n", "1. Step\n\n   ::browser-complete{title=\"Done\"}\n",
       "- > ::browser-complete{title=\"Done\"}\n", ":codex-file-citation{path=\"/repo/out.pdf\"\npurpose=\"output\"}\n",

@@ -1,10 +1,11 @@
 import React, { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEnhancerPreferences } from "../../../preferences";
 import { resolveLanguage } from "../../../i18n/settings-strings";
 import { ProseSpan, ProseText } from "../../../ui/prose-text";
 import { PathText } from "../../../ui/path-text";
+import { selectionColorProps } from "../../text-selection";
 import type { Token } from "../../../vendor/marked";
 import type { CodexToken } from "../codex";
 import type { RenderContext } from "./context";
@@ -37,6 +38,23 @@ export function CodexBlock({ token, context, renderBody, renderTokens, open = fa
   const artifactLabel = artifact && zh ? ARTIFACT_KINDS_ZH[artifact] ?? artifact : artifact;
   const timeline = context.replyGutter !== undefined;
   const card = timeline ? timelineCardSurface(tokens) : { borderWidth: 1, borderColor: tokens.v2.border, borderRadius: 6, overflow: "hidden" as const };
+  if (token.kind === "automation" || token.kind === "automation-list") {
+    const list = token.kind === "automation-list";
+    const title = list ? (zh ? "自动化任务列表" : "Automations") : (zh ? "自动化任务" : "Automation");
+    const heading = <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 12 }}>
+      <Icon name="Clock" size={16} color={tokens.foregroundMuted} />
+      <ProseText style={[textStyle, { flex: 1, minWidth: 0 }]}>{title}</ProseText>
+      {!list && <Icon name={expanded ? "ChevronUp" : "ChevronDown"} size={14} color={tokens.foregroundMuted} />}
+    </View>;
+    return <View style={card}>
+      {list ? heading : <Pressable testID="codex-automation" accessibilityRole="button" accessibilityLabel={title}
+        accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)}>{heading}</Pressable>}
+      {(list || expanded) && <Text selectable {...selectionColorProps()} style={[muted, { paddingHorizontal: 12, paddingBottom: 12,
+        ...(Platform.OS === "web" ? { overflowWrap: "anywhere" } : {}) }]}>
+        {list ? (zh ? "请在 ChatGPT 中查看" : "View in ChatGPT") : token.attrs.id}
+      </Text>}
+    </View>;
+  }
   if (token.kind === "browser") {
     const title = token.attrs.title ?? "";
     const label = zh ? "浏览器操作已结束" : "Browser operation ended";

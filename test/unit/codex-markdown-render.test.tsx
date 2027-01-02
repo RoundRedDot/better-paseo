@@ -49,6 +49,26 @@ describe("Codex messages", () => {
       expect(tree.root.findAll((node) => node.props.testID === "codex-browser")).toHaveLength(0);
     } finally { act(() => tree.unmount()); }
   });
+  it.each(["web", "ios", "android"])("reveals the automation ID on demand and labels the list on %s", (platform) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    const tokens = buildThemeTokens(colors);
+    const text = 'Before\n\n\uE200genui\uE202{"automation":{"id":"Automation_test"}}\uE201\n\n\uE200genui\uE202{"list_automations":{}}\uE201\n\nAfter';
+    const view = (value: string) => <MarkdownView codexDirectives text={value} tokens={tokens} variant="document" streaming />;
+    let tree!: ReturnType<typeof TestRenderer.create>;
+    act(() => { tree = TestRenderer.create(view(text.slice(0, text.indexOf("\uE201")))); });
+    try {
+      act(() => tree.update(view(text)));
+      const rendered = () => JSON.stringify(tree.toJSON());
+      for (const label of ["Before", "ChatGPT", "After"]) expect(rendered()).toContain(label);
+      expect(rendered()).not.toMatch(/genui|list_automations|Automation_test/);
+      const toggle = () => act(() => tree.root.findByProps({ testID: "codex-automation" }).props.onPress());
+      toggle();
+      expect(rendered()).toContain("Automation_test");
+      toggle();
+      expect(rendered()).not.toContain("Automation_test");
+    } finally { act(() => tree.unmount()); }
+  });
+
   it.each(["web", "ios", "android"])("renders a streamed wide visualization as one file card on %s", (platform) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
     const tokens = buildThemeTokens(colors);

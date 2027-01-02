@@ -10,6 +10,19 @@ const template = '::artifact-template{skill_name="artifact-template-report" skil
 const memory = '<oai-mem-citation>\n<citation_entries>\nMEMORY.md:10-12|note=[Relevant context]\n</citation_entries>\n<rollout_ids>\nid\n</rollout_ids>\n</oai-mem-citation>';
 
 describe("Codex directives", () => {
+  it("recognizes only complete standalone automation widgets", () => {
+    const task = '\uE200genui\uE202{"automation":{"id":"Automation_test"}}\uE201';
+    const list = '\uE200genui\uE202{"list_automations":{}}\uE201';
+    expect(lexBlock(task)[0]).toMatchObject({ kind: "automation", attrs: { id: "Automation_test" } });
+    expect(lexBlock(list)[0]).toMatchObject({ kind: "automation-list" });
+    for (const text of [task.slice(0, -1), task.replace("{", "{!"), task.replace("automation", "other"),
+      task.replace("Automation_test", ""), list.replace("{}", "[]"), list.replace("{}", '{"extra":1}'),
+      "prefix " + task, task + " suffix", "~~~\n" + task + "\n~~~"]) {
+      expect(lexBlock(text).some(token => token.type === "codex")).toBe(false);
+    }
+    expect(lexBlock(task, false, false)[0]?.type).toBe("paragraph");
+  });
+
   it("maps standalone visualizations to local output files only", () => {
     const marker = '\uE200visualize\uE202{"path":"/repo/a b.html"}\uE201';
     expect(lexBlock(marker)[0]).toMatchObject({
