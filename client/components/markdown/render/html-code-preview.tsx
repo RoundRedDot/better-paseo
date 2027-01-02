@@ -1,5 +1,6 @@
 import React, { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
-import { View } from "react-native";
+import { resolveLanguage } from "../../../i18n/settings-strings";
+import { Text, View } from "react-native";
 import { HtmlFrame, Markdown } from "@getpaseo/plugin/client/ui";
 import { CODE_HEADER_HEIGHT, SyntaxHighlightBlock } from "../../syntax-highlight";
 import { space } from "../../theme-tokens";
@@ -24,19 +25,30 @@ export function isHtmlOrSvgFence(language: string): boolean {
   return HTML_FENCES[lower] === true || SVG_FENCES[lower] === true;
 }
 
+// Keep generated apps separate from PageFrame's zoom and messaging bridge.
+function AppFrame({ html, panel = false, color }: { html: string; panel?: boolean; color: string }) {
+  const [failed, setFailed] = useState(false);
+  const { language } = useEnhancerPreferences();
+  if (failed) return <Text style={{ color }}>{resolveLanguage(language) === "zh" ? "预览失败，请查看源码" : "Preview failed. View source for details."}</Text>;
+  const policy = `<meta http-equiv="Content-Security-Policy" content="script-src 'unsafe-inline'; script-src-attr 'none'; worker-src 'none'">`;
+  return <HtmlFrame html={policy + html} fill={panel} autoHeight={panel ? undefined : { min: 140, max: 560 }}
+    onError={() => setFailed(true)} testID="codex-app-frame" />;
+}
+
 interface HtmlCodePreviewProps {
   code: string;
   language: string;
   context: RenderContext;
   closed: boolean;
   showLineNumbers: boolean;
+  appTitle?: string;
 }
 
 /**
  * Renders ```html and ```svg code fences with a live sandboxed `HtmlFrame` preview,
  * a Source / Preview toggle, and a full-panel details view.
  */
-export function HtmlCodePreview({ code, language, context, closed, showLineNumbers }: HtmlCodePreviewProps) {
+export function HtmlCodePreview({ code, language, context, closed, showLineNumbers, appTitle }: HtmlCodePreviewProps) {
   const { tokens, metrics } = context;
   const placement = useContext(BlockPlacementContext);
   const owner = useContext(HoverPreviewContext);
@@ -47,7 +59,7 @@ export function HtmlCodePreview({ code, language, context, closed, showLineNumbe
   const enabled = preferences.blockDetails && placement !== null && !owner;
   const preview = useHoverPreview(true, enabled ? id : undefined, { windowOnly: true });
   const isSvg = SVG_FENCES[language.toLowerCase()] === true;
-  const [rendered, setRendered] = useState(false);
+  const [rendered, setRendered] = useState(!!appTitle);
   const [panelRaw, setPanelRaw] = useState(false);
   const [wrap, setWrap] = useState(true);
   const lines = useMemo(() => code.split("\n"), [code]);
@@ -59,7 +71,7 @@ export function HtmlCodePreview({ code, language, context, closed, showLineNumbe
     lineHeight: tokens.typography.mono.lineHeight,
   }), [tokens.foreground, tokens.fontMono, tokens.typography.mono.size, tokens.typography.mono.lineHeight]);
 
-  const title = isSvg ? "SVG" : "HTML";
+  const title = appTitle ?? (isSvg ? "SVG" : "HTML");
   const renderPanelContent = () => (
     <>
       <HoverPreviewHeader
@@ -86,7 +98,8 @@ export function HtmlCodePreview({ code, language, context, closed, showLineNumbe
           <PreviewLines text={code} lines={lines} tokens={tokens} style={monoStyle} />
         ) : (
           <View testID="html-code-panel-frame" style={{ flex: 1, minHeight: 360 }}>
-            <PageFrame Frame={HtmlFrame} tokens={tokens} html={htmlDoc} frameId="html-code-panel-iframe" />
+            {appTitle ? <AppFrame html={code} color={tokens.foreground} panel /> :
+              <PageFrame Frame={HtmlFrame} tokens={tokens} html={htmlDoc} frameId="html-code-panel-iframe" />}
           </View>
         )}
       </HoverPreviewBody>
@@ -155,7 +168,8 @@ export function HtmlCodePreview({ code, language, context, closed, showLineNumbe
         <TimelineCardToolbar testID="html-code-toolbar" title={title} tokens={tokens} height={CODE_HEADER_HEIGHT}>{actions}</TimelineCardToolbar>
         {rendered && closed ? (
           <View testID="html-code-inline-preview" style={{ padding: space.xs }}>
-            <HtmlFrame html={htmlDoc} autoHeight={{ min: 140, max: 560 }} testID="html-code-inline-frame" />
+            {appTitle ? <AppFrame html={code} color={tokens.foreground} /> :
+              <HtmlFrame html={htmlDoc} autoHeight={{ min: 140, max: 560 }} testID="html-code-inline-frame" />}
           </View>
         ) : (
           <View style={{ paddingHorizontal: space.md, paddingVertical: space.sm }}>

@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../../theme-tokens";
-import { chartColor, chartPlot, type Chart } from "../codex-chart";
+import { chartColor, chartPlot, chartValue, type Chart } from "../codex-chart";
 
 export function CodexChart({ chart, tokens, zh }: { chart: Chart; tokens: ExtendedThemeTokens; zh: boolean }) {
   const [width, setWidth] = useState(0);
@@ -18,7 +18,7 @@ export function CodexChart({ chart, tokens, zh }: { chart: Chart; tokens: Extend
   const select = (i: number) => { setIndex(i); setShowData(false); };
   const format = (value: number, j: number) => {
     const field = series[j]!;
-    return `${field.prefix}${value}${field.suffix}`;
+    return `${field.prefix}${chartValue(value, showData ? "raw" : field.format)}${field.suffix}`;
   };
   const readout = (i: number) => {
     const row = rows[i]!;

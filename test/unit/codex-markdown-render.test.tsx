@@ -65,8 +65,8 @@ describe("Codex messages", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
     const tokens = buildThemeTokens(colors);
     const content = { chartType: "line", meta: { title: "Traffic", footer: "Sample" }, xKey: "day",
-      series: [{ dataKey: "visits" }, { dataKey: "change", valueSuffix: "%" }],
-      data: [{ day: "Mon", visits: 110, change: 42 }, { day: "Tue", visits: 90, change: -12 }] };
+      series: [{ dataKey: "visits", valueFormat: "compact", valuePrefix: "$" }, { dataKey: "change", valueSuffix: "%" }],
+      data: [{ day: "Mon", visits: 1250, change: 42 }, { day: "Tue", visits: 90, change: -12 }] };
     const text = "Before\n\n\uE200genui\uE202" + JSON.stringify({ charts_widget_v2: { content } }) + "\uE201";
     const view = (value: string) => <MarkdownView codexDirectives text={value} tokens={tokens} variant="document" streaming />;
     let tree!: ReturnType<typeof TestRenderer.create>;
@@ -77,12 +77,13 @@ describe("Codex messages", () => {
       act(() => plot().parent!.props.onLayout({ nativeEvent: { layout: { width: 240 } } }));
       const rendered = () => JSON.stringify(tree.toJSON());
       expect(rendered()).not.toContain("charts_widget_v2");
-      for (const label of ["Before", "Traffic", "Sample", "42%", "<svg"]) expect(rendered()).toContain(label);
+      for (const label of ["Before", "Traffic", "Sample", "$1.3K", "42%", "<svg"]) expect(rendered()).toContain(label);
       const nativeEvent = platform === "web" ? { offsetX: 232, offsetY: 60 } : { locationX: 232, locationY: 60 };
       act(() => plot().props.onPress({ nativeEvent }));
       expect(rendered()).toContain("-12%");
       expect(rendered()).not.toContain("42%");
       act(() => tree.root.findByProps({ testID: "codex-chart-data" }).props.onPress());
+      expect(rendered()).toContain("$1250");
       expect(rendered()).toContain("42%");
       expect(rendered()).toContain("-12%");
     } finally { act(() => tree.unmount()); }

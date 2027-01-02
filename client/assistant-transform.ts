@@ -97,7 +97,7 @@ export function hasBrowserPromptFence(text: string): boolean {
   return false;
 }
 
-const DIRECTIVE_MARKER = /\uE200(?:visualize|genui)\uE202\{|::(?:browser-complete|git-stage|git-commit|code-comment|artifact-template|created-thread)\{|:::writing\{|:codex-file-citation\{|:codex-followup\[/;
+const DIRECTIVE_MARKER = /\uE200(?:visualize|genui)\uE202\{|\u3010genui\|\{|::(?:browser-complete|git-stage|git-commit|code-comment|artifact-template|created-thread)\{|:::writing\{|:codex-file-citation\{|:codex-followup\[/;
 
 /**
  * Whether the Codex lexer read a block directive (a card, a review, an output

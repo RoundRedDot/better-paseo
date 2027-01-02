@@ -1,4 +1,16 @@
-type Series = { key: string; label: string; prefix: string; suffix: string };
+type Series = { key: string; label: string; prefix: string; suffix: string; format?: "compact" | "integer" | "raw" };
+
+export function chartValue(value: number, format: Series["format"]): string {
+  if (format === "integer") return String(Number(value.toFixed(0)));
+  if (format !== "compact" || Math.abs(value) < 1000) return String(value);
+  const units = ["", "K", "M", "B", "T"];
+  let i = 0;
+  while (Math.abs(value) >= 999.95 && i < units.length - 1) {
+    value /= 1000;
+    i++;
+  }
+  return Number(value.toFixed(1)) + units[i]!;
+}
 export interface Chart {
   type: "bar" | "line" | "scatter" | "pie";
   horizontal: boolean;
@@ -35,7 +47,9 @@ export function parseChart(widget: unknown): Chart | undefined {
     if (pie && field.dataKey !== valueKey) return;
     const label = optionalText(field.label) || field.dataKey;
     const unit = optionalText(field.axisLabel);
-    fields.push({ key: field.dataKey, label: unit && unit !== label ? `${label} (${unit})` : label,
+    const format = field.valueFormat;
+    fields.push({ format: format === "integer" || format === "compact" || format === "raw" ? format : undefined,
+      key: field.dataKey, label: unit && unit !== label ? `${label} (${unit})` : label,
       prefix: optionalText(field.valuePrefix), suffix: optionalText(field.valueSuffix) });
   }
   const rows: Chart["rows"] = [];

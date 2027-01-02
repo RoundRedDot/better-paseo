@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findSvgIconProblem } from "@getpaseo/plugin";
-import { chartPlot, parseChart } from "../../client/components/markdown/codex-chart";
+import { chartPlot, chartValue, parseChart } from "../../client/components/markdown/codex-chart";
 import { lexBlock } from "../../client/components/markdown/lex";
 
 const spec = {
@@ -11,6 +11,17 @@ const spec = {
 const marker = (content: unknown) => "\uE200genui\uE202" + JSON.stringify({ charts_widget_v2: { content } }) + "\uE201";
 
 describe("Codex chart widgets", () => {
+  it("formats selected values without altering the source data", () => {
+    for (const [valueFormat, amount, expected] of [
+      ["compact", 1250, "1.3K"], ["compact", -999950, "-1M"], ["compact", 0, "0"],
+      ["integer", -2.5, "-3"], ["raw", 12345.67, "12345.67"], ["unknown", 42.5, "42.5"],
+    ] as const) {
+      const chart = parseChart({ content: { ...spec, series: [{ dataKey: "amount", valueFormat }], data: [{ day: 1, amount }] } })!;
+      expect(chartValue(amount, chart.series[0]!.format)).toBe(expected);
+      expect(chart.rows[0]!.values[0]).toBe(amount);
+    }
+  });
+
   it("leaves incomplete, unsupported and quoted content literal", () => {
     const text = marker(spec);
     expect(lexBlock(text)[0]).toMatchObject({ kind: "chart", chart: { type: "bar" } });

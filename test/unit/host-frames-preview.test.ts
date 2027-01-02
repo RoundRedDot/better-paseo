@@ -69,6 +69,38 @@ afterEach(() => {
 });
 
 describe("HtmlFrame code fences (html / svg)", () => {
+  it.each(["web", "ios", "android"])("previews only complete standalone Codex apps on %s", (os) => {
+    platform.__rnMockOS = os;
+    const content = "<section>【A】</section>\n<script>void 0</script>";
+    const payload = JSON.stringify({ app_block: { content } });
+    const view = (text: string, codexDirectives = true) =>
+      React.createElement(MarkdownView, { text, tokens, variant: "document", streaming: true, codexDirectives });
+    act(() => { renderer = TestRenderer.create(view("Hello")); });
+    const frames = () => renderer!.root.findAll(n => String(n.type) === "HostHtmlFrame");
+    for (const marker of ["【genui|" + payload + "】", "\uE200genui\uE202" + payload + "\uE201"]) {
+      act(() => renderer!.update(view(marker, false)));
+      expect(frames()).toHaveLength(0);
+      for (const sample of ["> " + marker, "~~~\n" + marker + "\n~~~", marker + " text", marker.slice(0, -1)]) {
+        act(() => renderer!.update(view(sample)));
+        expect(frames()).toHaveLength(0);
+      }
+      act(() => renderer!.update(view("Hello\n" + marker + "\nAfter")));
+      expect(frames()).toHaveLength(1);
+      const props = frames()[0]!.props;
+      expect(props.html).toContain("script-src-attr 'none'");
+      expect(props.html.endsWith(content)).toBe(true);
+      expect(props.csp).toBeUndefined();
+      expect(props.onMessage).toBeUndefined();
+      act(() => props.onError({ type: "script", message: "fixture" }));
+      expect(frames()).toHaveLength(0);
+      expect(JSON.stringify(renderer!.toJSON())).toMatch(/Preview failed|预览失败/);
+      for (const label of ["View source", "View rendered"]) {
+        act(() => renderer!.root.findAll(n => String(n.type) === "Pressable" && n.props.accessibilityLabel === label)[0]!.props.onPress());
+      }
+      expect(frames()).toHaveLength(1);
+    }
+  });
+
   it.each(["html", "svg"])("only renders HTML edge to edge in the %s panel", (lang) => {
     platform.__rnMockOS = "web";
     updateEnhancerPreferences({ blockDetails: true });

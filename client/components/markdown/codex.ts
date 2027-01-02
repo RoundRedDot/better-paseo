@@ -18,7 +18,7 @@ export interface CodexToken {
   type: "codex";
   raw: string;
   chart?: Chart;
-  kind: "chart" | "automation" | "automation-list" | "browser" | "git-stage" | "git-commit" | "review" | "template" | "citation" | "memory" | "writing" | "followups" | "followup" | "thread";
+  kind: "app" | "chart" | "automation" | "automation-list" | "browser" | "git-stage" | "git-commit" | "review" | "template" | "citation" | "memory" | "writing" | "followups" | "followup" | "thread";
   attrs: Record<string, string>;
   body?: string;
   entries?: Array<{ source: string; note: string }>;
@@ -296,7 +296,8 @@ function writing(lexer: TokenizerThis["lexer"] | undefined, src: string, indent:
 }
 
 function widget(src: string): CodexToken | undefined {
-  const match = /^\uE200(visualize|genui)\uE202(\{[^\n\uE201]*\})\uE201(?=[ \t]*(?:\n|$))/.exec(src);
+  const match = /^\uE200(visualize|genui)\uE202(\{[^\n\uE201]*\})\uE201(?=[ \t]*(?:\n|$))/.exec(src)
+    ?? /^\u3010(genui)\|(\{[^\n]*\})\u3011(?=[ \t]*(?:\n|$))/.exec(src);
   if (!match) return undefined;
   let payload: Record<string, unknown>;
   try {
@@ -307,6 +308,13 @@ function widget(src: string): CodexToken | undefined {
   }
   if (match[1] === "genui") {
     if (Object.keys(payload).length !== 1) return undefined;
+    if ("app_block" in payload) {
+      const app = payload.app_block;
+      if (!app || typeof app !== "object" || !("content" in app)) return;
+      const body = app.content;
+      if (typeof body !== "string" || !/^\s*<[a-z!][\s\S]*>\s*$/i.test(body)) return;
+      return { type: "codex", kind: "app", raw: match[0], attrs: {}, body };
+    }
     if ("charts_widget_v2" in payload) {
       const chart = parseChart(payload.charts_widget_v2);
       return chart ? { type: "codex", kind: "chart", raw: match[0], attrs: {}, chart } : undefined;
@@ -325,7 +333,7 @@ function widget(src: string): CodexToken | undefined {
   return { type: "codex", kind: "citation", raw: match[0], target: "local", attrs: { path, purpose: "output" } };
 }
 
-const BLOCK_START = /(?:^|\n) {0,3}(?:\uE200(?:visualize|genui)\uE202\{|::browser-complete\{|::git-(?:stage|commit)\{|::code-comment\{|::artifact-template\{|::created-thread\{|:::writing\{|:codex-file-citation\{|[-*+][ \t]+:codex-followup\[|<oai-mem-citation>)/;
+const BLOCK_START = /(?:^|\n) {0,3}(?:\uE200(?:visualize|genui)\uE202\{|\u3010genui\|\{|::browser-complete\{|::git-(?:stage|commit)\{|::code-comment\{|::artifact-template\{|::created-thread\{|:::writing\{|:codex-file-citation\{|[-*+][ \t]+:codex-followup\[|<oai-mem-citation>)/;
 export function codexBlockStart(src: string): number | undefined {
   const match = BLOCK_START.exec(src);
   return match ? match.index + (match[0].startsWith("\n") ? 1 : 0) : undefined;
