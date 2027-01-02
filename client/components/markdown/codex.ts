@@ -1,3 +1,4 @@
+import { parseChart, type Chart } from "./codex-chart";
 import type { Token, TokenizerThis } from "../../vendor/marked";
 import { localPath } from "./render/local-path";
 
@@ -16,7 +17,8 @@ export interface CodexFollowup {
 export interface CodexToken {
   type: "codex";
   raw: string;
-  kind: "automation" | "automation-list" | "browser" | "review" | "template" | "citation" | "memory" | "writing" | "followups" | "followup" | "thread";
+  chart?: Chart;
+  kind: "chart" | "automation" | "automation-list" | "browser" | "review" | "template" | "citation" | "memory" | "writing" | "followups" | "followup" | "thread";
   attrs: Record<string, string>;
   body?: string;
   entries?: Array<{ source: string; note: string }>;
@@ -305,6 +307,10 @@ function widget(src: string): CodexToken | undefined {
   }
   if (match[1] === "genui") {
     if (Object.keys(payload).length !== 1) return undefined;
+    if ("charts_widget_v2" in payload) {
+      const chart = parseChart(payload.charts_widget_v2);
+      return chart ? { type: "codex", kind: "chart", raw: match[0], attrs: {}, chart } : undefined;
+    }
     const list = payload.list_automations;
     if (list && typeof list === "object" && !Array.isArray(list) && Object.keys(list).length === 0) {
       return { type: "codex", kind: "automation-list", raw: match[0], attrs: {} };

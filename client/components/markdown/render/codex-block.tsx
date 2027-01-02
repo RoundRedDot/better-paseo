@@ -1,3 +1,4 @@
+import { CodexChart } from "./codex-chart";
 import React, { useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
@@ -38,6 +39,7 @@ export function CodexBlock({ token, context, renderBody, renderTokens, open = fa
   const artifactLabel = artifact && zh ? ARTIFACT_KINDS_ZH[artifact] ?? artifact : artifact;
   const timeline = context.replyGutter !== undefined;
   const card = timeline ? timelineCardSurface(tokens) : { borderWidth: 1, borderColor: tokens.v2.border, borderRadius: 6, overflow: "hidden" as const };
+  if (token.kind === "chart") return <View style={card}><CodexChart chart={token.chart!} tokens={tokens} zh={zh} /></View>;
   if (token.kind === "automation" || token.kind === "automation-list") {
     const list = token.kind === "automation-list";
     const title = list ? (zh ? "自动化任务列表" : "Automations") : (zh ? "自动化任务" : "Automation");
