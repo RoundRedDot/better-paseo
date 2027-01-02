@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../../theme-tokens";
 import { chartColor, chartPlot, type Chart } from "../codex-chart";
@@ -49,7 +49,11 @@ export function CodexChart({ chart, tokens, zh }: { chart: Chart; tokens: Extend
       <View style={{ flex: 1, minWidth: 0 }} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
         <Pressable testID="codex-chart-plot" accessibilityRole="button" accessibilityLabel={chart.title}
           style={{ height, overflow: "hidden" }} onPress={({ nativeEvent }) => {
-            const i = plot.pick(nativeEvent.locationX * 320 / width, nativeEvent.locationY * 320 / width);
+            // Web Pressable forwards a click. The SVG ignores pointers, so offsets are plot-relative.
+            const click = nativeEvent as unknown as MouseEvent;
+            const x = Platform.OS === "web" ? click.offsetX : nativeEvent.locationX;
+            const y = Platform.OS === "web" ? click.offsetY : nativeEvent.locationY;
+            const i = plot.pick(x * 320 / width, y * 320 / width);
             if (i >= 0) select(i);
           }}>
           {width > 0 && <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0 }}>

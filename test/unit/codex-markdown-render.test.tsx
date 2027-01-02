@@ -66,7 +66,8 @@ describe("Codex messages", () => {
       const rendered = () => JSON.stringify(tree.toJSON());
       expect(rendered()).not.toContain("charts_widget_v2");
       for (const label of ["Before", "Traffic", "Sample", "42%", "<svg"]) expect(rendered()).toContain(label);
-      act(() => plot().props.onPress({ nativeEvent: { locationX: 232, locationY: 60 } }));
+      const nativeEvent = platform === "web" ? { offsetX: 232, offsetY: 60 } : { locationX: 232, locationY: 60 };
+      act(() => plot().props.onPress({ nativeEvent }));
       expect(rendered()).toContain("-12%");
       expect(rendered()).not.toContain("42%");
       act(() => tree.root.findByProps({ testID: "codex-chart-data" }).props.onPress());
