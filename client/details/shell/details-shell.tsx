@@ -53,7 +53,7 @@ import { DetailsBodyContext, createBodyScroll } from "./body-handover";
 import { createZoomControls } from "./zoom-controls";
 import { BottomDrawer } from "./bottom-drawer";
 import { FloatingPanel } from "./floating-panel";
-import { SidePanel, sideWidth } from "./side-panel";
+import { SidePanel, restoreSideWidth, sideWidth } from "./side-panel";
 import type { Entrance } from "./bottom-panel";
 import { clampDetailsZoom, DETAILS_ZOOM_DEFAULT, DETAILS_ZOOM_STEP } from "../../../shared/preferences-settings";
 
@@ -327,9 +327,10 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   // Every block can go full screen, short ones too; the side panel widens instead.
   const toggleFullscreen = useCallback(() => {
     const now = latest.current;
-    if (now.form === "side") detailsApi.setFullscreen(agentId, !now.fullscreen);
-    else setDetent(now.detent === "full" ? "fit" : "full");
-  }, [agentId, setDetent]);
+    if (now.form !== "side") return setDetent(now.detent === "full" ? "fit" : "full");
+    if (now.fullscreen) restoreSideWidth(layout.stage.width);
+    detailsApi.setFullscreen(agentId, !now.fullscreen);
+  }, [agentId, setDetent, layout.stage.width]);
   const fullscreenOn = form === "side" ? fullscreen : detent === "full";
 
   // Keep the phone timeline still while stepping through the drawer.

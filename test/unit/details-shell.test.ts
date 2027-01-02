@@ -947,6 +947,35 @@ describe("form", () => {
     expect(byTestId(phone, "details-side-rule")).toBeNull();
     expect(byTestId(phone, "details-side-native-edge")).toBeNull();
   });
+  it.each(["ios", "android"])("restores a narrower %s panel even after dragging to the width limit", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = os === "ios";
+    screen.width = 1200;
+    screen.height = 834;
+    const renderer = render(slot());
+    await act(async () => fake.api.open(AGENT, "a"));
+    const width = () => flat(byTestId(renderer, "details-side")!.props.style).width;
+    const drag = (x: number) => {
+      const handle = byTestId(renderer, "details-side-native-edge")!.props;
+      act(() => {
+        handle.onStartShouldSetPanResponderCapture(event(800, 400));
+        handle.onPanResponderGrant(event(800, 400));
+        handle.onPanResponderRelease(event(x, 400));
+      });
+    };
+    const toggle = () => act(() => seen.shell!.toggleFullscreen!());
+    drag(700);
+    toggle();
+    expect(width()).toBe(900);
+    toggle();
+    expect(width()).toBe(532);
+    drag(0);
+    expect(width()).toBe(900);
+    toggle();
+    expect(seen.shell!.fullscreen).toBe(true);
+    toggle();
+    expect(width()).toBe(432);
+  });
   it("clips the side shadow in a short iPad window", () => {
     (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = true;
     screen.width = 1194;

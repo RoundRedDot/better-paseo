@@ -150,6 +150,26 @@ describe.skipIf(!runnable)("work card, in the real web client", () => {
     expect(errors).toEqual([]);
   });
 
+  it("restores work panel width when the saved drag width reaches the limit", async () => {
+    await page.getByText(TITLE).first().click();
+    const panel = page.getByTestId("details-side");
+    const width = async () => (await panel.boundingBox())!.width;
+    const handle = panel.getByTestId("details-side-edge");
+    await handle.hover();
+    const initial = await width();
+    const edge = (await handle.boundingBox())!;
+    await page.mouse.down();
+    await page.mouse.move(5, edge.y + edge.height / 2);
+    await page.mouse.up();
+    await expect.poll(width).toBeGreaterThan(initial);
+    await panel.getByRole("button", { name: "Widen panel" }).click();
+    await panel.getByRole("button", { name: "Restore panel width" }).click();
+    await expect.poll(width).toBe(initial);
+    await panel.getByRole("button", { name: "Close details" }).click();
+    await panel.waitFor({ state: "detached" });
+    expect(errors).toEqual([]);
+  });
+
   it("opens work details while the original host row is hidden but still mounted", async () => {
     const title = page.getByText(TITLE).first();
     const sidebar = page.getByTestId("details-side");

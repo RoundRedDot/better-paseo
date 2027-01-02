@@ -46,6 +46,11 @@ export function sideWidth(stage: { width: number; height: number; sideSpace?: nu
   return wide ? Math.max(base, expanded) : base;
 }
 
+/** A saved drag at the current limit would leave Restore as wide as Widen. */
+export function restoreSideWidth(stageWidth: number): void {
+  if (sessionWidth !== null && sessionWidth >= Math.round(stageWidth * SIDE.max)) sessionWidth = null;
+}
+
 /** Tests only. */
 export function resetSideWidth(): void {
   sessionWidth = null;
