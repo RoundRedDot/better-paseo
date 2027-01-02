@@ -2050,7 +2050,7 @@ describe("notice translation", () => {
     ["android", "warning"],
   ] as const)("keeps multiline notice controls on the first line on %s (%s)", async (platform, kind) => {
     const job = kind === "translated job";
-    const warning = "The background operation needs more time to finish processing the requested changes.";
+    const warning = "Falling back from WebSockets to HTTPS transport. stream disconnected before completion: Connection reset by peer (os error 54)";
     const source = job ? "Background job bg_1 (printf example) has completed." : warning;
     const message = job ? "后台任务 bg_1 (printf example) 已完成。正在等待其他操作处理完毕，请稍候。" : warning;
     (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;

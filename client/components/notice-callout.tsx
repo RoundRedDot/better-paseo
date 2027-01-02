@@ -73,9 +73,6 @@ function levelLook(data: NoticeCalloutData, tokens: ExtendedThemeTokens): LevelL
   return { label: "Info", icon: "Info", mark: tokens.foregroundMuted, rule: null, weight: "400" };
 }
 
-/** Past this, a message is read as data rather than a sentence. */
-const INLINE_LIMIT = 120;
-
 /**
  * Marks a notice as machine text rather than a sentence: a URI scheme (`xd://`
  * included), an MCP tool id, a path run, or a comma-separated list of dotted
@@ -132,7 +129,7 @@ function NoticeCalloutContent({
   const jobStatus = job?.status ? backgroundJobStatus(job.status, language) : "";
   const localized = job ? `${jobLabel} ${job.id}${command ? ` (${command})` : ""} ${jobStatus}` : message;
   const levelLabel = job ? toolbarLabel(look.label, language) : look.label;
-  const asData = Boolean(command) || message.includes("\n") || message.length > INLINE_LIMIT || TECHNICAL.test(message);
+  const asData = Boolean(command) || message.includes("\n") || TECHNICAL.test(message);
   const [open, setOpen] = useState(false);
   const showJobSummary = job && command && !translated;
   const wrapMessage = open && !showJobSummary && (!asData || Boolean(command));
