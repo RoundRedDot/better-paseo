@@ -91,6 +91,33 @@ const TABLE: Array<[string, ToolCallPayload, Expected]> = [
     { verb: "Web search", target: "chatgpt.com/s/t_6b06f0de" },
   ],
   [
+    "an opened address takes its own title, even when another page was listed first",
+    call("web_search", { type: "search", query: "https://docs.example.com/start", toolName: "web_search", webResults: [
+      { title: "Other", url: "https://docs.example.com/other" },
+      { title: "Setup &amp; usage", url: "https://docs.example.com/start" },
+    ] }),
+    { target: "Setup & usage · docs.example.com", meta: ["2 results"] },
+  ],
+  [
+    "an unmatched page keeps its address",
+    call("web_search", { type: "search", query: "https://docs.example.com/start", toolName: "web_search",
+      webResults: [{ title: "Other", url: "https://docs.example.com/other" }] }),
+    { target: "docs.example.com/start" },
+  ],
+  [
+    "a single hit can identify a page without a query",
+    call("web_search", { type: "search", query: "", toolName: "web_search",
+      webResults: [{ title: "Setup", url: "https://docs.example.com/start" }] }),
+    { target: "Setup · docs.example.com", meta: ["1 result"] },
+  ],
+  [
+    "a missing query does not turn several results into one opened page",
+    call("web_search", { type: "search", query: "", toolName: "web_search", webResults: [
+      { title: "First", url: "https://example.com/1" }, { title: "Second", url: "https://example.com/2" },
+    ] }),
+    { target: undefined, meta: ["2 results"] },
+  ],
+  [
     "fetch · github.com · 200 · 12 KB",
     call("WebFetch", { type: "fetch", url: "https://user@github.com/a/b?x=1", code: 200, bytes: 12288 }),
     { verb: "Fetch", target: "github.com", meta: ["200", "12 KB"], tone: "default" },

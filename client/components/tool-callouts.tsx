@@ -68,6 +68,7 @@ import { toolTitleTranslationText, toolTranslationTargets, translatedTool, trans
 import { translationOffered, useTranslationSettingsState } from "../translation/settings-store";
 import { useZoomedTokens } from "../ui/text-zoom";
 import { toolbarLabel } from "../i18n/toolbar-strings";
+import { resolveLanguage } from "../i18n/settings-strings";
 import { useHostLanguageVersion } from "../i18n/host-language";
 import { useEnhancerPreferences } from "../preferences";
 import { bindSelectionScopeElement, selectionScopeDataSet, selectionViewLoading, SelectionTranslationContext } from "../translation/selection";
@@ -307,13 +308,12 @@ function ToolCalloutContent({
   // A web search for an address (Codex opening a page) names the site first:
   // its favicon in the icon slot, the domain, and an arrow out to the page.
   const webSearch = !groupCalls && data.tool === "search" && data.search?.toolName === "web_search" ? data.search : undefined;
-  const webQuery = webSearch && parseWebLink(webSearch.query) ? webSearch.query : undefined;
+  const webPage = webSearch && summary.webPage;
   const webHosts = useMemo(() => distinctHosts(webSearch?.webResults?.map((row) => row.url) ?? []), [webSearch]);
-  const webHost = webQuery ? parseWebLink(webQuery)?.host : undefined;
   const statusIcon = running ? (
     <RunningDot color={tokens.accent} />
-  ) : webHost && !failed ? (
-    <Favicon host={webHost} size={DISCLOSURE_HEADER.icon} tokens={tokens} />
+  ) : webPage && !failed ? (
+    <Favicon host={webPage.host} size={DISCLOSURE_HEADER.icon} tokens={tokens} />
   ) : (
     <RowIcon name={provider ? `provider:${provider}` : summary.agent?.icon ?? iconName}
       color={agentTone ?? (failed ? tokens.danger : summary.iconTone === "success" ? tokens.success : undefined)} />
@@ -345,8 +345,8 @@ function ToolCalloutContent({
   ) : undefined;
   const metaLead = summary.metaPath ? (
     <MetaPath path={summary.metaPath} tokens={tokens} compact={compact} />
-  ) : webQuery ? (
-    <OpenLinkButton href={webQuery} compact={compact} />
+  ) : webPage ? (
+    <OpenLinkButton href={webPage.href} compact={compact} />
   ) : webHosts.length > 0 ? (
     <FaviconStack hosts={webHosts} tokens={tokens} />
   ) : undefined;
@@ -446,8 +446,8 @@ function ToolCalloutContent({
       <RepositoryTarget target={displayTarget} tokens={tokens} />
     ) : summary.agent ? (
       <AgentRowTarget summary={summary} tokens={tokens} />
-    ) : webQuery ? (
-      <WebLinkTarget href={webQuery} tokens={tokens} budget={budget}
+    ) : webPage ? (
+      <WebLinkTarget link={webPage} tokens={tokens} budget={budget}
         fontSize={tokens.typography.block.target.size} lineHeight={tokens.typography.block.target.lineHeight} />
     ) : summary.targetIsPath && summary.target ? (
       <TargetPath
@@ -1103,6 +1103,37 @@ interface ToolBodyProps {
 
 /** Search results beyond this many rows collapse into a count. */
 const MAX_FILE_ROWS = 50;
+const MAX_WEB_ROWS = 5;
+
+function WebResults({ results, tokens, titleStyle, preview }: {
+  results: readonly { title: string; url: string }[];
+  tokens: ExtendedThemeTokens;
+  titleStyle: TextStyle;
+  preview: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const { language } = useEnhancerPreferences();
+  useHostLanguageVersion();
+  const zh = resolveLanguage(language) === "zh";
+  const more = results.length - MAX_WEB_ROWS;
+  const rows = preview || expanded ? results : results.slice(0, MAX_WEB_ROWS);
+  const metaSize = tokens.typography.block.meta.size;
+  return <>
+    {rows.map((row, index) => (
+      <WebResultRow key={`${index}:${row.url}`} title={row.title} url={row.url} tokens={tokens}
+        titleStyle={titleStyle} metaSize={metaSize} />
+    ))}
+    {!preview && more > 0 ? (
+      <Pressable testID="web-results-toggle" accessibilityRole="button" accessibilityState={{ expanded }}
+        onPress={() => setExpanded((value) => !value)} hitSlop={6}
+        style={({ pressed }) => ({ paddingVertical: space.sm, opacity: pressed ? 0.6 : 1 })}>
+        <Text selectable={false} style={[unselectable, { fontSize: metaSize, fontFamily: tokens.fontUi, color: tokens.foregroundMuted }]}>
+          {expanded ? (zh ? "收起" : "Show less") : zh ? `再显示 ${more} 条结果` : `Show ${more} more ${more === 1 ? "result" : "results"}`}
+        </Text>
+      </Pressable>
+    ) : null}
+  </>;
+}
 
 /**
  * The expanded body: the details the card always had — arguments, content
@@ -1472,10 +1503,10 @@ function ToolBodyInner({ data, tokens: given, compact, imageFile, revealFile, di
             <WebResultRow title="" url={parseWebLink(data.search.query)!.href} tokens={tokens}
               titleStyle={styles.plainText} metaSize={tokens.typography.block.meta.size} />
           ) : null}
-          {data.search.webResults?.map((row, index) => (
-            <WebResultRow key={`${index}:${row.url}`} title={row.title} url={row.url} tokens={tokens}
-              titleStyle={styles.plainText} metaSize={tokens.typography.block.meta.size} />
-          ))}
+          {data.search.webResults ? (
+            <WebResults key={data.callId ?? data.id} results={data.search.webResults} tokens={tokens}
+              titleStyle={styles.plainText} preview={preview} />
+          ) : null}
           {/* A web search's own answer: markdown prose, drawn as a fetch's result is. */}
           {data.search.annotations ? (
             <MarkdownView text={data.search.annotations.join("\n\n")} tokens={tokens} variant="compact" streaming={preview && isRunning} size={blockProseBase(tokens.typography)} />

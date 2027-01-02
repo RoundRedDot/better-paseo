@@ -38,12 +38,14 @@ vi.mock("../../client/web", async (original) => ({
 }));
 import { BlockPlacementContext } from "../../client/details/contracts";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
-import { ToolCallout } from "../../client/components/tool-callouts";
+import { ToolCallout, ToolPreviewContent } from "../../client/components/tool-callouts";
+import { toolCopyPlan } from "../../client/tools/copy";
 import { Favicon, FaviconStack } from "../../client/components/web-favicon";
 import { builtinFavicon } from "../../client/components/favicon-builtin";
 import { classifyTool } from "../../client/tools/classify";
 import { toolHasDetail } from "../../client/tools/detail";
 import { measureHostTree } from "./helpers/yoga-host-layout";
+import { nativeProseText } from "./helpers/native-prose-text";
 import { Linking, StyleSheet, View } from "./helpers/rn-mock";
 import { DISCLOSURE_HEADER } from "../../client/ui/disclosure-header";
 
@@ -61,7 +63,7 @@ function render(element: React.ReactElement) {
   return renderer!;
 }
 const byTest = (id: string) => renderer!.root.findAll((node) => node.props.testID === id && typeof node.type === "string");
-const textOf = (node: ReactTestInstance): string => node.children.map((child) => typeof child === "string" ? child : textOf(child)).join("");
+const textOf = (node: ReactTestInstance): string => nativeProseText(node) ?? node.children.map((child) => typeof child === "string" ? child : textOf(child)).join("");
 
 function webSearch(detail: Record<string, unknown>) {
   return classifyTool({ name: "web_search", status: "completed", callId: "ws_1", error: null,
@@ -72,6 +74,74 @@ beforeEach(() => { (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios"; }
 afterEach(() => { act(() => renderer?.unmount()); renderer = undefined; vi.restoreAllMocks(); });
 
 describe("web search rows", () => {
+  const results = Array.from({ length: 7 }, (_, index) => ({
+    title: `Guide ${index + 1}`, url: `https://docs.example.com/guide/${index + 1}`,
+  }));
+
+  it("keeps the site and the matched title visible on a narrow screen and opens the original URL", () => {
+    const open = vi.spyOn(Linking, "openURL");
+    const url = "https://docs.example.com/guide/long-section-name";
+    const title = "原生布局指南 · Layout and measurement in narrow windows";
+    render(<ToolCallout data={webSearch({ query: url, webResults: [{ title, url }] })} tokens={tokens} compact expanded onExpandedChange={() => {}} />);
+    const target = byTest("web-link-target")[0]!;
+    expect(textOf(target)).toBe(`${title}docs.example.com`);
+    const frames = measureHostTree(target, { width: 160, textScale: 1.25, wrapText: true });
+    const labels = target.findAll((node) => typeof node.type === "string" && node.props.numberOfLines === 1);
+    expect(labels).toHaveLength(2);
+    for (const child of labels) {
+      const frame = frames.get(child)!;
+      expect(frame.width).toBeGreaterThan(0);
+      expect(frame.left + frame.width).toBeLessThanOrEqual(160);
+    }
+    const row = byTest("web-result-row")[0]!;
+    expect(row.findAll((node) => typeof node.type === "string" && node.props.numberOfLines === 2 && textOf(node) === title)).toHaveLength(1);
+    const arrow = byTest("web-result-open")[0]!;
+    const layout = measureHostTree(row, { width: 240, textScale: 1.25, wrapText: true });
+    expect(layout.get(arrow)!.left + layout.get(arrow)!.width).toBeLessThanOrEqual(240);
+    act(() => byTest("web-link-open")[0]!.props.onPress({ stopPropagation() {} }));
+    expect(open).toHaveBeenCalledWith(url);
+  });
+
+  it("shows the host only once for a placeholder title and no query", () => {
+    const url = "https://docs.example.com/start";
+    render(<ToolCallout data={webSearch({ query: "", webResults: [{ title: url, url }] })} tokens={tokens} compact expanded onExpandedChange={() => {}} />);
+    expect(textOf(byTest("web-link-target")[0]!)).toBe("docs.example.com/start");
+    expect(textOf(byTest("web-result-row")[0]!)).toBe("docs.example.com/start");
+  });
+
+  it("folds after five results without truncating copies, annotations or the links themselves", () => {
+    const open = vi.spyOn(Linking, "openURL");
+    const data = webSearch({ query: "guides", webResults: results, annotations: ["Summary"] });
+    render(<ToolCallout data={data} tokens={tokens} compact expanded onExpandedChange={() => {}} />);
+    const rows = () => byTest("web-result-row");
+    const toggle = () => byTest("web-results-toggle")[0]!;
+    expect(rows()).toHaveLength(5);
+    expect(textOf(toggle())).toContain("2");
+    expect(textOf(renderer!.root)).toContain("Summary");
+    expect(toolCopyPlan(data, (path) => path).menu).toContainEqual(expect.objectContaining({
+      id: "files", text: results.map((result) => result.url).join("\n"),
+    }));
+    act(() => toggle().props.onPress());
+    expect(toggle().props.accessibilityState.expanded).toBe(true);
+    expect(rows()).toHaveLength(7);
+    act(() => rows()[6]!.props.onPress());
+    expect(open).toHaveBeenCalledWith(results[6]!.url);
+    act(() => toggle().props.onPress());
+    expect(rows()).toHaveLength(5);
+  });
+
+  it("needs no toggle at five results", () => {
+    render(<ToolCallout data={webSearch({ query: "guides", webResults: results.slice(0, 5) })} tokens={tokens} compact expanded onExpandedChange={() => {}} />);
+    expect(byTest("web-result-row")).toHaveLength(5);
+    expect(byTest("web-results-toggle")).toHaveLength(0);
+  });
+
+  it("keeps all hits in the scrollable preview", () => {
+    render(<ToolPreviewContent data={webSearch({ query: "guides", webResults: results })} tokens={tokens} compact={false} resolvePath={(path) => path} />);
+    expect(byTest("web-result-row")).toHaveLength(7);
+    expect(byTest("web-results-toggle")).toHaveLength(0);
+  });
+
   it("names an opened address by its site, then the rest of the address", () => {
     render(<ToolCallout data={webSearch({ query: "https://chatgpt.com/s/t_6b06f0de15fc819184d679e4b324c5c3" })} tokens={tokens} compact />);
     const [target] = byTest("web-link-target");

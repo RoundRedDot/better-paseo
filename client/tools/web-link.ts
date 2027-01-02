@@ -17,6 +17,12 @@ export interface WebLink {
 
 const HTTP_URL = /^https?:\/\/[^\s/?#]+[^\s]*$/i;
 
+/** Providers can use the address itself as a placeholder title. */
+export function webResultTitle(title: string | undefined, url: string, host: string): string | undefined {
+  const text = title?.trim();
+  return text && text !== url && text !== host ? text : undefined;
+}
+
 /** A single http(s) URL, optionally in quotes; anything else is not a link. */
 export function parseWebLink(text: string | undefined): WebLink | null {
   if (!text) return null;

@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { withAlpha, type ExtendedThemeTokens } from "./theme-tokens";
-import { parseWebLink } from "../tools/web-link";
+import { parseWebLink, webResultTitle, type WebLink } from "../tools/web-link";
 import { truncateMiddle } from "../paths/truncate-middle";
 import { DISCLOSURE_HEADER, RowIcon, RowText } from "../ui/disclosure-header";
 import { openLink } from "./open-link";
@@ -76,23 +76,25 @@ export const FaviconStack = memo(function FaviconStack({ hosts, tokens }: {
 });
 
 /**
- * A row target for a web address: the domain, then the rest of the address
- * clipped in the middle, so the site and the page's end both show. The row's
- * icon slot carries the site's favicon.
+ * Keep the domain visible beside a page title or a long path.
  */
-export function WebLinkTarget({ href, tokens, budget, fontSize, lineHeight }: {
-  href: string; tokens: ExtendedThemeTokens; budget: number; fontSize: number; lineHeight: number;
+export function WebLinkTarget({ link, tokens, budget, fontSize, lineHeight }: {
+  link: WebLink & { title?: string }; tokens: ExtendedThemeTokens; budget: number; fontSize: number; lineHeight: number;
 }) {
-  const link = parseWebLink(href);
-  if (!link) return null;
   const pathBudget = Math.max(8, budget - link.host.length);
   return (
     <View testID="web-link-target" style={styles.target}>
-      <RowText part="target" selectable={false} numberOfLines={1}
-        style={[unselectable, styles.host, { fontFamily: tokens.fontUi, fontSize, lineHeight }]}>
+      {link.title ? (
+        <RowText part="target" selectable={false} numberOfLines={1}
+          style={[unselectable, styles.path, { fontFamily: tokens.fontUi, fontSize, lineHeight }]}>
+          {link.title}
+        </RowText>
+      ) : null}
+      <RowText part={link.title ? "meta" : "target"} selectable={false} numberOfLines={1}
+        style={[unselectable, styles.host, link.title ? styles.source : null, { fontFamily: tokens.fontUi, fontSize, lineHeight }]}>
         {link.host}
       </RowText>
-      {link.path ? (
+      {!link.title && link.path ? (
         <RowText part="meta" selectable={false} numberOfLines={1}
           style={[unselectable, styles.path, { fontFamily: tokens.fontMono, fontSize, lineHeight }]}>
           {truncateMiddle(link.path, pathBudget)}
@@ -130,15 +132,16 @@ export const WebResultRow = memo(function WebResultRow({ title, url, tokens, tit
 }) {
   const link = parseWebLink(url);
   const onPress = useCallback(() => openLink(url), [url]);
-  const shownTitle = title && title !== url ? title : link ? link.host : url;
+  const host = link?.host ?? url;
+  const shownTitle = webResultTitle(title, url, host);
   return (
-    <Pressable testID="web-result-row" accessibilityRole="link" accessibilityLabel={`${shownTitle} ${link?.host ?? url}`}
+    <Pressable testID="web-result-row" accessibilityRole="link" accessibilityLabel={shownTitle ? `${shownTitle} ${host}` : url}
       onPress={onPress} style={({ pressed }) => [styles.result, pressed && { backgroundColor: tokens.row.hover }]}>
       {link ? <View style={styles.resultIcon}><Favicon host={link.host} size={16} tokens={tokens} /></View> : null}
       <View style={styles.resultText}>
-        <Text selectable={false} numberOfLines={1} style={[unselectable, titleStyle]}>{shownTitle}</Text>
-        <Text selectable={false} numberOfLines={1} style={[unselectable, { fontSize: metaSize, lineHeight: Math.round(metaSize * 1.4) }]}>
-          <Text style={{ fontFamily: tokens.fontUi, fontWeight: "500", color: withAlpha(tokens.foreground, 0.78) }}>{link?.host ?? url}</Text>
+        {shownTitle ? <Text selectable={false} numberOfLines={2} style={[unselectable, titleStyle]}>{shownTitle}</Text> : null}
+        <Text selectable={false} numberOfLines={1} style={[unselectable, shownTitle ? { fontSize: metaSize, lineHeight: Math.round(metaSize * 1.4) } : titleStyle]}>
+          <Text style={{ fontFamily: tokens.fontUi, fontWeight: "500", color: withAlpha(tokens.foreground, 0.78) }}>{host}</Text>
           {link?.path ? (
             <Text style={{ fontFamily: tokens.fontMono, fontSize: metaSize - 0.5, color: tokens.foregroundMuted }}>{link.path}</Text>
           ) : null}
@@ -159,6 +162,7 @@ const styles = StyleSheet.create({
   target: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 },
   // The weight a result row gives its domain, so both read as one style.
   host: { flexShrink: 0, maxWidth: "60%", fontWeight: "500" },
+  source: { maxWidth: "45%", fontWeight: "400" },
   path: { flexShrink: 1, minWidth: 0 },
   open: { width: 24, height: 24, alignItems: "center", justifyContent: "center", marginLeft: -DISCLOSURE_HEADER.gap },
   openCompact: { width: 28, height: 28 },

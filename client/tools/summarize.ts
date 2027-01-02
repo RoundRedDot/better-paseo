@@ -15,7 +15,7 @@
  * Pure and table-tested (`test/unit/tool-summarize.test.ts`).
  */
 import { codexApp } from "./mcp-identity";
-import { parseWebLink } from "./web-link";
+import { parseWebLink, webResultTitle, type WebLink } from "./web-link";
 import { stripAnsi } from "../copy/content";
 import type { ToolCallView } from "./classify";
 import { shortAgentId, summarizeAgentRow } from "./agent-row";
@@ -28,6 +28,7 @@ export interface ToolSummary {
   target?: string;
   /** `target` is a file path: draw it with `PathText`. */
   targetIsPath?: boolean;
+  webPage?: WebLink & { title?: string };
   meta: string[];
   /** A path shown among the meta (shell cwd, worktree directory). */
   metaPath?: string;
@@ -394,12 +395,16 @@ function summarizeKind(view: ToolCallView): ToolSummary {
       if (search?.numMatches !== undefined) meta.push(plural(search.numMatches, "match", "matches"));
       if (files === undefined && search?.webResults) meta.push(plural(search.webResults.length, "result"));
       pushDuration(meta, view);
-      // An address searched for is a page opened: name it by site, not quoted.
-      const link = search?.toolName === "web_search" ? parseWebLink(search.query) : null;
-      const webTarget = link ? clip(`${link.host}${link.path}`, TARGET_MAX) : undefined;
+      // Codex can return a single page without a display query.
+      const hits = search?.webResults;
+      const address = search?.query.trim() || (hits?.length === 1 ? hits[0]!.url : undefined);
+      const link = search?.toolName === "web_search" ? parseWebLink(address) : null;
+      const pageTitle = link ? webResultTitle(hits?.find((hit) => hit.url === link.href)?.title, link.href, link.host) : undefined;
+      const webTarget = link && (pageTitle ? `${pageTitle} · ${link.host}` : `${link.host}${link.path}`);
       return {
         verb: search?.toolName === "web_search" ? "Web search" : "Search",
-        target: webTarget ?? (search?.query ? clip(`"${search.query}"`, TARGET_MAX) : undefined),
+        webPage: link ? { ...link, title: pageTitle } : undefined,
+        target: clip(webTarget ?? (search?.query ? `"${search.query}"` : undefined), TARGET_MAX),
         meta,
         tone,
       };
