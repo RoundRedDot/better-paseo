@@ -76,13 +76,15 @@ export function placeHint(anchor: HintBox, card: { width: number; height: number
   return { ...vertical, ...alongside(anchor.left, anchor.width, card.width) };
 }
 
-/** A board tip follows the pointer, switching above it near the bottom. */
-export function placeTip(pointer: { left: number; top: number }, board: { width: number; height: number }): HintPlace {
+/** Center on the pointer unless that would clip the tip at a board edge. */
+export function placeTip(pointer: { left: number; top: number }, board: { width: number; height: number }, tipWidth: number): HintPlace {
   const below = pointer.top + POINTER_GAP;
   const vertical = below + ROOM + EDGE > board.height && pointer.top >= ROOM + POINTER_GAP + EDGE
     ? { bottom: board.height - pointer.top + POINTER_GAP }
     : { top: below };
-  return { ...vertical, ...alongside(pointer.left, 0, board.width) };
+  const maxWidth = Math.max(0, board.width - 2 * EDGE);
+  const left = Math.max(EDGE, Math.min(pointer.left - tipWidth / 2, board.width - EDGE - tipWidth));
+  return { ...vertical, left, maxWidth };
 }
 
 /** From the mark's left edge in the left half of `width`, else ending at its right edge. */
@@ -95,13 +97,14 @@ function alongside(start: number, span: number, width: number): Pick<HintPlace, 
   return { right, maxWidth: Math.max(0, width - EDGE - right) };
 }
 
-interface Shown {
+type Shown = {
   text: string;
-  place: HintPlace;
   titleAnchor: Element | null;
-  pointer?: { x: number; y: number };
   scrollable?: boolean;
-}
+} & (
+  | { pointer?: never; place: HintPlace }
+  | { pointer: { x: number; y: number }; board: HintBox }
+);
 
 /** The card's hint layer: render it last in the card, with the card's root and its texts. */
 export function CardHints(props: { root: RefObject<View | null>; texts: RefObject<CardHintTexts>; theme: PluginTheme; color: string }) {
@@ -153,16 +156,23 @@ function HintLayer(props: {
   shownRef.current = shown;
   const targetRef = useRef<Element | null>(null);
   const titleLayer = useRef<View>(null);
+  const tip = useRef<View>(null);
+  const [tipWidth, setTipWidth] = useState(0);
   const windowHeight = useWindowDimensions().height;
+  // Measure before paint, independently of pointer movement and the space to either side.
+  useLayoutEffect(() => {
+    const node = tip.current as unknown as HTMLElement | null;
+    if (node) setTipWidth(node.getBoundingClientRect().width);
+  }, [shown?.text, shown?.pointer && shown.board.width]);
   useLayoutEffect(() => {
     if (!shown?.titleAnchor) return;
     if (shown.pointer) {
       return openToolbarDetailsLayer(titleLayer.current, shown.titleAnchor, "below", undefined, undefined, {
-        ...shown.pointer, offsetX: 0, gap: POINTER_GAP,
+        ...shown.pointer, offsetX: tipWidth / 2, gap: POINTER_GAP,
       });
     }
     return openToolbarDetailsLayer(titleLayer.current, shown.titleAnchor, "below");
-  }, [shown]);
+  }, [shown, tipWidth]);
   const { root, attribute, popover } = props;
   const read = useRef(props.read);
   read.current = props.read;
@@ -234,14 +244,8 @@ function HintLayer(props: {
         const top = box.top + card.clientTop;
         if (attribute === "bctip") {
           // Only the visible tip needs to render as the pointer moves.
-          moveTip = () => {
-            const place = placeTip({ left: x - left, top: y - top }, size);
-            if (popover) place.maxWidth = Math.max(place.maxWidth, 240);
-            setShown({
-              text, place, titleAnchor: popover ? next : null,
-              pointer: popover ? { x, y } : undefined,
-            });
-          };
+          const board = { ...size, left, top };
+          moveTip = () => setShown({ text, board, pointer: { x, y }, titleAnchor: popover ? next : null });
           moveTip();
           return;
         }
@@ -343,7 +347,10 @@ function HintLayer(props: {
     };
   }, [shown]);
   if (!shown) return null;
-  const { place: at } = shown;
+  const at = shown.pointer
+    ? placeTip({ left: shown.pointer.x - shown.board.left, top: shown.pointer.y - shown.board.top }, shown.board, tipWidth)
+    : shown.place;
+  const maxWidth = popover ? Math.max(at.maxWidth, 240) : at.maxWidth;
   const maxHintHeight = shown.scrollable
     ? Math.max(120, Math.min(TITLE_HINT_MAX_HEIGHT, Math.round((windowHeight > 0 ? windowHeight : 900) * TITLE_HINT_VIEWPORT_RATIO)))
     : undefined;
@@ -356,6 +363,7 @@ function HintLayer(props: {
   );
   const content = (
     <View
+      ref={shown.pointer ? tip : undefined}
       pointerEvents={shown.scrollable ? "auto" : "none"}
       style={[
         {
@@ -365,7 +373,8 @@ function HintLayer(props: {
           right: shown.titleAnchor ? undefined : at.right,
           top: shown.titleAnchor ? undefined : at.top,
           bottom: shown.titleAnchor ? undefined : at.bottom,
-          maxWidth: at.maxWidth,
+          ...(shown.pointer ? { width: "max-content" } : null),
+          maxWidth,
           ...(shown.scrollable ? { maxHeight: maxHintHeight, overflow: "hidden" as const } : { paddingHorizontal: 8, paddingVertical: 4 }),
           ...tipChrome(props.theme),
         } as ViewStyle,
@@ -386,7 +395,7 @@ function HintLayer(props: {
     </View>
   );
   if (!shown.titleAnchor) return content;
-  return <View ref={titleLayer} pointerEvents={shown.scrollable ? "auto" : "none"} style={{ position: "absolute", left: at.left, right: at.right, top: at.top, bottom: at.bottom, maxWidth: at.maxWidth, ...(popover || shown.scrollable ? { paddingTop: GAP, paddingBottom: GAP } : null) }}>{content}</View>;
+  return <View ref={titleLayer} pointerEvents={shown.scrollable ? "auto" : "none"} style={{ position: "absolute", left: at.left, right: at.right, top: at.top, bottom: at.bottom, maxWidth, ...(popover || shown.scrollable ? { paddingTop: GAP, paddingBottom: GAP } : null) }}>{content}</View>;
 }
 
 /** The toolbars' preview entrance: a fade with a short drift away from the mark. RNW compiles keyframes only through `StyleSheet.create`. */

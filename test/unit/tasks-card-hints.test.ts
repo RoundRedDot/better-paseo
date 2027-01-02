@@ -27,13 +27,18 @@ describe("placeHint", () => {
 describe("placeTip", () => {
   const BOARD = { width: 1600, height: 900 };
 
-  it("leaves room for the pointer and stays within the board on either side", () => {
-    expect(placeTip({ left: 16, top: 60 }, BOARD)).toEqual({ top: 76, left: 16, maxWidth: 1578 });
-    expect(placeTip({ left: 1598, top: 10 }, BOARD)).toEqual({ top: 26, right: 6, maxWidth: 1588 });
+  it.each([120, 799, 800, 801, 1480])("centers a tip at x=%i without switching sides", (left) => {
+    expect(placeTip({ left, top: 60 }, BOARD, 162)).toEqual({ top: 76, left: left - 81, maxWidth: 1588 });
   });
 
-  it("opens above a pointer near the bottom of the board", () => {
-    expect(placeTip({ left: 1540, top: 860 }, BOARD)).toEqual({ bottom: 56, right: 60, maxWidth: 1534 });
+  it("shifts only the overflow at each edge and limits long tips to the usable width", () => {
+    expect(placeTip({ left: 16, top: 60 }, BOARD, 162)).toMatchObject({ left: 6 });
+    expect(placeTip({ left: 1598, top: 10 }, BOARD, 162)).toMatchObject({ left: 1432 });
+    expect(placeTip({ left: 140, top: 10 }, CARD, 326)).toMatchObject({ left: 6, maxWidth: 326 });
+  });
+
+  it("still opens above the pointer near the bottom of the board", () => {
+    expect(placeTip({ left: 1540, top: 860 }, BOARD, 90)).toEqual({ bottom: 56, left: 1495, maxWidth: 1588 });
   });
 });
 

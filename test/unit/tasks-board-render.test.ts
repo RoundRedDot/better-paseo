@@ -6950,7 +6950,11 @@ describe("Tasks board, toolbar tips", () => {
     };
     act(() => {
       renderer = TestRenderer.create(screen(false), {
-        createNodeMock: (element: React.ReactElement) => ((element.props as { collapsable?: boolean }).collapsable === false ? root : null),
+        createNodeMock: (element: React.ReactElement) => {
+          const props = element.props as { testID?: string; collapsable?: boolean };
+          if (props.testID === "board-tip") return { getBoundingClientRect: () => ({ width: 150 }) };
+          return props.collapsable === false ? root : null;
+        },
       });
     });
     layOut(1600);
@@ -6964,9 +6968,9 @@ describe("Tasks board, toolbar tips", () => {
     move(1340);
     act(() => { vi.advanceTimersByTime(1); });
     expect(textOf(tip()[0]!)).toBe(BOARD_STRINGS.en.markFilteredRead);
-    expect(StyleSheet.flatten(tip()[0]!.props.style)).toMatchObject({ top: 88, right: 460, zIndex: 40 });
+    expect(StyleSheet.flatten(tip()[0]!.props.style)).toMatchObject({ top: 88, left: 1065, zIndex: 40 });
     move(1700);
-    expect(StyleSheet.flatten(tip()[0]!.props.style)).toMatchObject({ top: 88, right: 100 });
+    expect(StyleSheet.flatten(tip()[0]!.props.style)).toMatchObject({ top: 88, left: 1425 });
     act(() => listeners.get("pointerdown")!({}));
     expect(tip()).toHaveLength(0);
     // A card's marks are not the toolbar's.

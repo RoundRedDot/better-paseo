@@ -90,7 +90,7 @@ afterEach(async () => {
 
 async function render(element: React.ReactElement) {
   await act(async () => {
-    renderer = TestRenderer.create(element, { createNodeMock: (node) => ({ props: node.props, measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) => callback(10, 20, 30, 40) }) });
+    renderer = TestRenderer.create(element, { createNodeMock: (node) => ({ props: node.props, getBoundingClientRect: () => ({ width: 160 }), measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) => callback(10, 20, 30, 40) }) });
   });
   return renderer!.root;
 }
@@ -567,7 +567,7 @@ describe("sidebar tips in the board layer", () => {
     await act(async () => { vi.advanceTimersByTime(399); });
     expect(shown()).toHaveLength(0);
     await act(async () => { vi.advanceTimersByTime(1); });
-    expect(StyleSheet.flatten(shown()[0]!.props.style)).toMatchObject({ bottom: 36, right: 70, zIndex: 40 });
+    expect(StyleSheet.flatten(shown()[0]!.props.style)).toMatchObject({ bottom: 36, left: 834, zIndex: 40 });
     expect(shown()[0]!.find((node) => (node.type as unknown) === "Text").children).toEqual(["打开文件夹"]);
     for (const event of ["scroll", "pointerdown", "wheel"]) {
       await act(async () => listeners.get(event)!({}));

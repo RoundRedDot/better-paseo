@@ -330,15 +330,19 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await button.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
         const bounds = (await button.boundingBox())!;
         const tip = page.getByTestId("board-tip").filter({ hasText: /^Open \(Enter\)$/ });
-        for (const fraction of [0.2, 0.8]) {
+        for (const fraction of [0.2, 0.5, 0.96]) {
           const x = bounds.x + bounds.width * fraction;
           const y = bounds.y + bounds.height / 2;
           await page.mouse.move(x, y);
           await tip.waitFor({ timeout: 3000 });
+          const right = await tip.evaluate((node) => (node as HTMLElement).offsetParent!.getBoundingClientRect().right);
           await expect.poll(async () => {
             const box = (await tip.boundingBox())!;
-            return Math.max(Math.abs(box.x + box.width - x), Math.abs(box.y + box.height - y));
-          }).toBeLessThanOrEqual(20);
+            const expected = Math.min(x - box.width / 2, right - 6 - box.width);
+            return Math.abs(box.x - expected);
+          }).toBeLessThanOrEqual(1.5);
+          const box = (await tip.boundingBox())!;
+          expect(Math.abs(box.y + box.height - y)).toBeLessThanOrEqual(20);
         }
         await capture("tab-open");
         await button.click();
